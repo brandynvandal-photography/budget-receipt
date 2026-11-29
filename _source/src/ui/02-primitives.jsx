@@ -8,6 +8,37 @@ function MoneySplit({ cents, className }) {
     </span>
   );
 }
+// The one money field. Text input with the decimal keypad, a "$" drawn in
+// (CSS .money), and the shared typing rule: digits + one point + two
+// decimals; commas and stray characters are dropped, so "1,500" works.
+// allowNegative lets a leading minus through (refunds / taking savings back).
+// Handlers get the usual e.target.value, already cleaned, so it drops into
+// any existing onChange/onBlur. Controlled with `value`, else `defaultValue`.
+function MoneyInput({ value, defaultValue, onChange, onBlur, allowNegative, className, ...rest }) {
+  const controlled = value !== undefined;
+  const [inner, setInner] = useState(defaultValue != null ? String(defaultValue) : "");
+  const v = controlled ? (value == null ? "" : String(value)) : inner;
+  const clean = (raw) => {
+    const neg = !!allowNegative && /^\s*[-\u2212]/.test(raw);
+    return (neg ? "-" : "") + cleanMoneyInput(raw);
+  };
+  return (
+    <input
+      {...rest}
+      className={"money" + (className ? " " + className : "")}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      value={v}
+      onChange={(e) => {
+        const c = clean(e.target.value);
+        if (!controlled) setInner(c);
+        if (onChange) onChange({ target: { value: c } });
+      }}
+      onBlur={onBlur ? () => onBlur({ target: { value: v } }) : undefined}
+    />
+  );
+}
 // Count-up / tween for money values. Animates 0 -> value once on first paint
 // of the session, then previous -> next whenever the value changes (e.g. after
 // logging a transaction). Snaps instantly under prefers-reduced-motion.

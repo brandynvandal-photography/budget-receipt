@@ -288,11 +288,8 @@ function Settings(p) {
                   ? "Typical take-home per check"
                   : "Direct deposit per paycheck"}
               </label>
-              <input
+              <MoneyInput
                 key={"pc" + rev}
-                type="number"
-                inputMode="decimal"
-                step="0.01"
                 defaultValue={pay.amount ? (pay.amount / 100).toFixed(2) : ""}
                 placeholder="e.g. 2500"
                 onBlur={(e) => {
@@ -361,10 +358,8 @@ function Settings(p) {
             <label>
               Amount per month<span className="f-sub">set aside on the 1st, before anything else</span>
             </label>
-            <input
+            <MoneyInput
               key={"ms" + rev}
-              type="number"
-              inputMode="decimal"
               defaultValue={((settings.monthlySavings || 0) / 100).toFixed(0)}
               onBlur={(e) => {
                 const c = C.parseDollars(e.target.value);
@@ -379,10 +374,8 @@ function Settings(p) {
             <label>
               Savings goal<span className="f-sub">shows progress on the Saved up tile</span>
             </label>
-            <input
+            <MoneyInput
               key={"sg" + rev}
-              type="number"
-              inputMode="decimal"
               defaultValue={((settings.savingsGoal || 0) / 100).toFixed(0)}
               onBlur={setMoney("savingsGoal")}
             />
@@ -396,10 +389,8 @@ function Settings(p) {
               Savings starting point
               <span className="f-sub">{`what's in savings before any "set aside" entries`}</span>
             </label>
-            <input
+            <MoneyInput
               key={"ss" + rev}
-              type="number"
-              inputMode="decimal"
               defaultValue={((settings.savedStart || 0) / 100).toFixed(0)}
               onBlur={setMoney("savedStart")}
             />
@@ -408,10 +399,8 @@ function Settings(p) {
             <label>
               Keep at least<span className="f-sub">a bank floor the decider won't let you drop under</span>
             </label>
-            <input
+            <MoneyInput
               key={"bf" + rev}
-              type="number"
-              inputMode="decimal"
               defaultValue={((settings.balanceFloor || 0) / 100).toFixed(0)}
               onBlur={setMoney("balanceFloor")}
             />
@@ -634,7 +623,7 @@ function Settings(p) {
               <option value="system">{tr("set_language_system")}</option>
               {Object.keys(LANG_NAMES).map((code) => (
                 <option key={code} value={code}>
-                  {LANG_NAMES[code]}
+                  {LANG_NAMES[code] + (code === "en" ? "" : " \u00b7 partial")}
                 </option>
               ))}
             </select>

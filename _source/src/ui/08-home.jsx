@@ -506,7 +506,7 @@ function SimpleHome(p) {
     heroMode === "month"
       ? [
           [moneyTight(monthIncomeC), "in"],
-          [moneyTight(monthSpendC), "spent"],
+          [moneyTight(monthSpendC), "out"],
           reservedC > 0 ? [moneyTight(reservedC), "bills due"] : null,
         ]
       : [

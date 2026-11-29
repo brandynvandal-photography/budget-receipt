@@ -191,10 +191,8 @@ function Onboarding({ settings, setSetting, setTab }) {
               Never let my bank drop below
               <span className="f-sub">We'll warn you before a buy crosses it.</span>
             </label>
-            <input
-              type="number"
-              inputMode="decimal"
-              placeholder="$  e.g. 200"
+            <MoneyInput
+              placeholder="e.g. 200"
               value={floor}
               onChange={(e) => setFloor(e.target.value)}
             />
@@ -236,10 +234,8 @@ function Onboarding({ settings, setSetting, setTab }) {
                   gap: 8,
                 }}
               >
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  placeholder="$/hr"
+                <MoneyInput
+                  placeholder="per hour"
                   value={hrRate}
                   onChange={(e) => setHrRate(e.target.value)}
                   style={{
@@ -281,10 +277,8 @@ function Onboarding({ settings, setSetting, setTab }) {
                     : "Take-home per check — makes your first answers real."}
                 </span>
               </label>
-              <input
-                type="number"
-                inputMode="decimal"
-                placeholder="$  e.g. 1,500"
+              <MoneyInput
+                placeholder="e.g. 1,500"
                 value={payAmt}
                 onChange={(e) => setPayAmt(e.target.value)}
               />
@@ -413,11 +407,9 @@ function CommitmentsSetup({ settings, setSetting }) {
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
-        <input
+        <MoneyInput
           className="cm-in cm-amt-in"
-          type="number"
-          inputMode="decimal"
-          placeholder="$"
+          placeholder="0"
           value={amt}
           onChange={(e) => setAmt(e.target.value)}
         />

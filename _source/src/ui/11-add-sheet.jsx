@@ -396,18 +396,16 @@ function AddSheet({
               </div>
             ) : null}
             <div className="f-grid">
-              <input
+              <MoneyInput
+                allowNegative={kind !== "income"}
                 className="full"
-                type="number"
-                inputMode="decimal"
-                step="0.01"
                 autoFocus={true}
                 placeholder={
                   kind === "income"
-                    ? "How much? $"
+                    ? "How much?"
                     : kind === "save"
-                      ? "Amount to set aside $ (negative = take back out)"
-                      : "Amount $ (negative = refund)"
+                      ? "Amount (minus to take back out)"
+                      : "Amount (minus for a refund)"
                 }
                 value={form.amount}
                 onChange={(e) =>
