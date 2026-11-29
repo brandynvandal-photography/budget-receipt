@@ -2,14 +2,18 @@
   "name": "in-my-stash",
   "version": "2026.7.23-45",
   "private": true,
-  "description": "In My Stash — stash or spend? A bank-truth personal budgeting web app (single-file PWA).",
+  "description": "In My Stash \u2014 stash or spend? A bank-truth personal budgeting web app (single-file PWA).",
   "scripts": {
     "build": "node build.js",
-    "check": "node build.js --check",
+    "check": "node build.js --check && node test.js",
     "test": "node test.js",
-    "serve": "npx --yes serve dist -l 5173"
+    "serve": "npx --yes serve dist -l 5173",
+    "deploy": "node build.js --check && node test.js && node deploy.js"
   },
   "engines": {
     "node": ">=18"
+  },
+  "devDependencies": {
+    "sucrase": "3.35.0"
   }
 }

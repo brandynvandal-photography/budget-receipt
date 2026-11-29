@@ -3,26 +3,48 @@
  *
  * The app ships as ONE self-contained index.html (React + all modules + CSS
  * inlined, so it works offline and from a home-screen icon). This script
- * stitches src/ + vendor/ into dist/index.html using the @@INCLUDE:path@@
- * markers in src/index.template.html, then copies public/ (service worker,
- * manifest, icons, legal pages, CNAME) next to it.
+ * stitches src/ + vendor/ into dist/index.html using the markers in
+ * src/index.template.html, then copies public/ (service worker, manifest,
+ * icons, legal pages, CNAME) next to it.
+ *
+ *   @@INCLUDE:path@@  -> the file, verbatim
+ *   @@JSX:dir@@       -> every dir/*.jsx in filename order, concatenated into
+ *                        one script and compiled from JSX with sucrase. The
+ *                        files share one top-level scope (like the old single
+ *                        app.js), so order matters: setup first, boot last.
  *
  *   node build.js           -> dist/
- *   node build.js --check   -> also verify dist/index.html is byte-identical
- *                              to reference-live-index.html (the live build
- *                              this project was recovered from)
+ *   node build.js --check   -> also syntax-check every inline <script>
  */
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const vm = require("vm");
+const { transform } = require("sucrase");
 
 const ROOT = __dirname;
 const DIST = path.join(ROOT, "dist");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
+function compileJsxDir(rel) {
+  const dir = path.join(ROOT, rel);
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".jsx")).sort();
+  if (!files.length) throw new Error("no .jsx files in " + rel);
+  const src = files.map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("");
+  const out = transform(src, {
+    transforms: ["jsx"],
+    production: true,
+    jsxPragma: "React.createElement",
+    jsxFragmentPragma: "React.Fragment",
+  }).code;
+  return "/* app UI (compiled from src/ui/*.jsx) */\n" + out;
+}
+
 const template = read("src/index.template.html");
-const html = template.replace(/@@INCLUDE:([^@]+)@@/g, (_, rel) => read(rel));
-if (html.includes("@@INCLUDE:")) throw new Error("unresolved include marker");
+const html = template
+  .replace(/@@INCLUDE:([^@]+)@@/g, (_, rel) => read(rel))
+  .replace(/@@JSX:([^@]+)@@/g, (_, rel) => compileJsxDir(rel));
+if (/@@(INCLUDE|JSX):/.test(html)) throw new Error("unresolved include marker");
 
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });
@@ -35,10 +57,7 @@ const sha = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 
 console.log("wrote dist/index.html  " + (Buffer.byteLength(html) / 1024).toFixed(1) + " KB  sha256:" + sha(html));
 
 if (process.argv.includes("--check")) {
-  const ref = fs.readFileSync(path.join(ROOT, "reference-live-index.html"), "utf8");
-  if (ref !== html) {
-    console.error("CHECK FAILED: dist/index.html differs from reference-live-index.html");
-    process.exit(1);
-  }
-  console.log("check: byte-identical to the live build (sha256:" + sha(ref) + ")");
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  scripts.forEach((s, i) => new vm.Script(s, { filename: "inline-script-" + i + ".js" }));
+  console.log("check: " + scripts.length + " inline scripts parse");
 }
