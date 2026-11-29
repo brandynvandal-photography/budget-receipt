@@ -145,7 +145,9 @@ function Activity(p) {
             : "Plaid Pass ended — renew at inmystash.com/pass, then redeem in Settings",
         };
       if (needsRelogin) return { bad: true, msg: "Your bank needs a quick re-login" };
-      return { bad: true, msg: "Bank sync failed: " + bankErr.slice(0, 60) };
+      if (/relay_unreachable|offline/.test(bankErr))
+        return { bad: true, msg: relayErrorText(bankErr).replace(" — please try again later.", " — retrying automatically.") };
+      return { bad: true, msg: relayErrorText(bankErr, "Bank sync failed.") };
     }
     let t = 0;
     try {

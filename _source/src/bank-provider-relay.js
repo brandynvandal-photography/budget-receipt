@@ -47,6 +47,11 @@
         if (!r.ok) throw new Error((j && j.error) || ("http_" + r.status));
         return j;
       });
+    }, function () {
+      // fetch itself failed: offline, DNS, the relay down or unreachable.
+      // Browsers word this differently ("Failed to fetch", "Load failed");
+      // one code lets the UI say so plainly.
+      throw new Error(typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "relay_unreachable");
     });
   }
   var relay = {

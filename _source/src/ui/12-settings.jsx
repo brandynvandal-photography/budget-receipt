@@ -147,9 +147,10 @@ function Settings(p) {
   const deviceSyncLine = !deviceSync.on
     ? "Sync turns on automatically once this device has connected a bank."
     : deviceSync.err
-    ? "Last sync attempt failed: " +
-      deviceSync.err +
-      (deviceSync.at ? " · last good sync " + relTime(deviceSync.at) : "")
+    ? (/relay_unreachable|offline/.test(deviceSync.err)
+        ? relayErrorText(deviceSync.err).replace(" bank service", " sync service")
+        : relayErrorText(deviceSync.err, "Last sync attempt failed.")) +
+      (deviceSync.at ? " Last good sync " + relTime(deviceSync.at) + "." : "")
     : deviceSync.at
       ? "Last synced " + relTime(deviceSync.at)
       : "Not synced from this device yet";

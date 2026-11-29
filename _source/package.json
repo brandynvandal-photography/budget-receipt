@@ -1,6 +1,6 @@
 {
   "name": "in-my-stash",
-  "version": "2026.11.29-46",
+  "version": "2026.11.29-47",
   "private": true,
   "description": "In My Stash \u2014 stash or spend? A bank-truth personal budgeting web app (single-file PWA).",
   "scripts": {

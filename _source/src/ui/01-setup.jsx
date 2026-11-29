@@ -208,7 +208,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-11-29.46";
+const BUILD_ID = "2026-11-29.47";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -527,6 +527,22 @@ const centsToField = (c) => (c == null || c === 0 ? "" : c % 100 === 0 ? String(
 // Cents only when there are some: "$984.50", "$200". For arithmetic shown
 // to the person (the hero breakdown), so the parts visibly add up.
 const moneyTight = (cents) => (Math.round(cents) % 100 === 0 ? fmt0(cents) : money(cents));
+// Plain-language text for a bank-service (relay / Plaid) failure. Known
+// causes get a sentence that says whose problem it is; anything else keeps
+// the fallback plus the raw code, so a report can quote the real reason.
+function relayErrorText(e, fallback) {
+  const code = String((e && e.message) || e || "");
+  if (code === "offline" || (typeof navigator !== "undefined" && navigator.onLine === false))
+    return "You're offline. Connect to the internet and try again.";
+  if (/relay_unreachable/.test(code))
+    return "Can't reach the In My Stash bank service right now. It isn't your bank or your login — please try again later.";
+  if (/plaid_sdk/.test(code))
+    return "Plaid's sign-in window didn't load. Check your connection, or allow this page in any content or ad blocker, then try again.";
+  if (/http_429|rate/i.test(code)) return "Too many tries in a row. Wait a minute, then try again.";
+  if (/http_5\d\d|internal|server/i.test(code))
+    return "The bank service hit a problem on its side. Try again in a few minutes.";
+  return (fallback || "Something went wrong. Try again.") + (code ? " (" + code.slice(0, 60) + ")" : "");
+}
 // "Today", "Tomorrow", "Yesterday", else "Tue, Nov 18" — for lists of dated
 // entries. Dates are local YYYY-MM-DD strings, compared as calendar days.
 function relDate(iso) {
