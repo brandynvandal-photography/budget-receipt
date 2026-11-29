@@ -675,39 +675,6 @@ function PocketMark({ size }) {
     </svg>
   );
 }
-// Savings jar: a mason jar whose liquid rises as you save and drains as you
-// spend. level 0..1; the liquid animates between levels (reduced-motion snaps).
-function Jar({ level, size, tint, tid }) {
-  const w = size || 26;
-  const lv = Math.max(0, Math.min(1, level || 0));
-  const fill = tint || "var(--accent)";
-  const clip = "jarclip-" + (tid || "j");
-  return (
-    <svg width={w} height={Math.round((w * 48) / 34)} viewBox="0 0 34 48" aria-hidden={true}>
-      <defs>
-        <clipPath id={clip}>
-          <rect x={6.5} y={13.5} width={21} height={29} rx={4.5} />
-        </clipPath>
-      </defs>
-      <g clipPath={"url(#" + clip + ")"}>
-        <rect
-          className="jar-liq"
-          x={6.5}
-          y={13.5}
-          width={21}
-          height={29}
-          fill={fill}
-          style={{
-            transform: "translateY(" + ((1 - lv) * 29).toFixed(1) + "px)",
-          }}
-        />
-      </g>
-      <rect x={4.5} y={12} width={25} height={32} rx={6} fill="none" stroke="var(--ink2)" strokeWidth={1.8} />
-      <rect x={8} y={3.5} width={18} height={6} rx={2.2} fill="none" stroke="var(--ink2)" strokeWidth={1.8} />
-      <path d="M8.5 12 L8.5 9.5 M25.5 12 L25.5 9.5" stroke="var(--ink2)" strokeWidth={1.8} />
-    </svg>
-  );
-}
 const ICONS = {
   home: (on) => (
     <svg

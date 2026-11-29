@@ -1,41 +1,63 @@
 function NetChart({ income, txns, dataMonths, month, setMonth }) {
-  const months = dataMonths.slice(-8);
-  const nets = months.map((m) => ({
-    m,
-    net: C.netForMonth(income, txns, m),
-  }));
-  const maxAbs = Math.max(1, ...nets.map((d) => Math.abs(d.net)));
-  // one jar per month: fuller = ended further ahead; a low red jar = behind.
+  // Net per month (money in minus money out) as columns from one zero line.
+  // Polarity is the job: ahead = mint, behind = red, and the sign is always
+  // printed too, so it never rests on color alone. Only the selected month
+  // carries a value label; hover/focus shows the rest. The "By month" list
+  // below the chart is its table view.
+  const months = dataMonths.slice(-6);
+  const rows = months.map((m) => {
+    const net = C.netForMonth(income, txns, m);
+    const inc = C.monthIncome(income, m);
+    return { m, net, inc, out: inc - net };
+  });
+  const maxPos = Math.max(0, ...rows.map((d) => d.net));
+  const maxNeg = Math.max(0, ...rows.map((d) => -d.net));
+  const span = Math.max(1, maxPos + maxNeg);
+  const H = 132; // plot height in px
+  const zeroY = Math.round((H * maxPos) / span);
+  const signed = (c) => (c > 0 ? "+" : c < 0 ? "\u2212" : "") + fmt0(Math.abs(c));
   return (
-    <div
-      className="jarchart"
-      role="img"
-      aria-label={"Monthly net: " + nets.map((d) => monthShort(d.m) + " " + fmt0(d.net)).join(", ")}
-    >
-      {nets.map((d) => {
-        const sel = d.m === month;
-        const neg = d.net < 0;
-        const level = neg ? 0.12 : Math.max(0.06, Math.min(1, d.net / maxAbs));
-        return (
-          <button
-            key={d.m}
-            type="button"
-            className={"jarcol" + (sel ? " on" : "") + (neg ? " neg" : "")}
-            onClick={() => setMonth(d.m)}
-            title={monthLabel(d.m) + ": " + money(d.net)}
-            aria-label={monthLabel(d.m) + " " + money(d.net)}
-          >
-            <span className="jarcol-val">{sel ? fmt0(d.net) : ""}</span>
-            <Jar
-              level={level}
-              size={30}
-              tint={neg ? "#ff8f8f" : sel ? "#45e0a6" : "rgba(69,224,166,.55)"}
-              tid={"nc-" + d.m}
-            />
-            <span className="jarcol-label">{monthShort(d.m)}</span>
-          </button>
-        );
-      })}
+    <div className="netchart" role="group" aria-label="Money in minus money out, by month">
+      <div className="nc-plot" style={{ height: H + "px", marginBottom: maxNeg > 0 ? "22px" : 0 }}>
+        <div className="nc-zero" style={{ top: zeroY + "px" }} aria-hidden="true" />
+        {rows.map((d) => {
+          const sel = d.m === month;
+          const neg = d.net < 0;
+          const h = d.net === 0 ? 0 : Math.max(3, Math.round((Math.abs(d.net) / span) * H));
+          return (
+            <button
+              key={d.m}
+              type="button"
+              className={"nc-col" + (sel ? " on" : "") + (neg ? " neg" : "")}
+              aria-pressed={sel}
+              aria-label={monthLabel(d.m) + ": " + signed(d.net) + " (" + fmt0(d.inc) + " in, " + fmt0(d.out) + " out)"}
+              onClick={() => setMonth(d.m)}
+            >
+              <span
+                className="nc-bar"
+                style={neg ? { top: zeroY + "px", height: h + "px" } : { top: zeroY - h + "px", height: h + "px" }}
+              />
+              {sel && (
+                <span className="nc-val" style={neg ? { top: zeroY + h + 4 + "px" } : { top: zeroY - h - 20 + "px" }}>
+                  {signed(d.net)}
+                </span>
+              )}
+              <span className="nc-tip" role="tooltip">
+                <b>{monthLabel(d.m)}</b>
+                <span>{signed(d.net)}</span>
+                <span>{fmt0(d.inc) + " in \u00b7 " + fmt0(d.out) + " out"}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="nc-axis" aria-hidden="true">
+        {rows.map((d) => (
+          <span key={d.m} className={d.m === month ? "on" : ""}>
+            {monthShort(d.m)}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
@@ -95,7 +117,7 @@ function Trends(p) {
           fmt0(trim) +
           "/mo — about " +
           fmt0(trim * 12) +
-          " a year toward the jar."
+          " a year toward your stash."
         );
       }
     }
@@ -155,7 +177,7 @@ function Trends(p) {
       top.name +
       " at " +
       fmt0(top.cents) +
-      ". Small trims here move the jar fastest."
+      ". Small trims here grow your stash fastest."
     );
   }, [catRows, txns, dataMonths, month, p.runway, p.burn]);
   const savePts = useMemo(() => {

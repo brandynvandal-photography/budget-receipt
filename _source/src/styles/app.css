@@ -632,12 +632,7 @@ body{background:linear-gradient(180deg,#16413a 0px,#10302b 300px,#0a1614 680px) 
 @keyframes bar-in{from{transform:scaleY(0)}to{transform:scaleY(1)}}
 
 /* savings jars: liquid rises as you save, drains as you spend */
-.jar-liq{transition:transform .7s cubic-bezier(.22,.61,.36,1)}
 .jarrow{display:flex;align-items:center;justify-content:center;gap:9px;margin-top:6px}
-.tilerow.jar-center{grid-template-columns:1fr auto 1fr;align-items:stretch;gap:10px}
-.tilerow.jar-center > svg{align-self:center}
-.tilerow.jar-center .minitile{display:flex;flex-direction:column;justify-content:center}
-.jarhero{display:flex;align-items:center;justify-content:center;gap:12px}
 
 /* hero bubbles: active card has depth, neighbors recede */
 .swipe-cell .bubble{transition:transform .35s cubic-bezier(.22,.61,.36,1),opacity .35s ease;
@@ -650,7 +645,6 @@ body{background:linear-gradient(180deg,#16413a 0px,#10302b 300px,#0a1614 680px) 
   .wm-stash,.wm-spend,.wm-or,.wm-q{animation:none;transform:none;opacity:1}
   .wm-stash.wm-win,.wm-spend.wm-win{animation:none;transform:none}
   .swipe-cell .bubble{transition:none;transform:none;opacity:1}
-  .jar-liq{transition:none}
 }
 
 .sw-update{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9999;display:flex;align-items:center;gap:12px;background:var(--page);border:1px solid var(--ring);border-radius:12px;padding:9px 10px 9px 15px;box-shadow:0 14px 36px rgba(0,0,0,.45);font-size:var(--t-sub);font-weight:600;color:var(--ink)}
@@ -711,18 +705,9 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,la
 @keyframes bp-pop{from{transform:translateY(14px) scale(.95);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){.billprompt-scrim,.billprompt-bubble{animation:none}}
 .actmonth{max-width:132px}
-.jarchart{display:flex;align-items:flex-end;justify-content:space-around;gap:2px;padding:8px 2px 2px}
-.jarcol{background:none;border:none;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;padding:5px 2px 3px;border-radius:12px;flex:1;min-width:0}
-.jarcol-val{font-size:var(--t-caption2);font-weight:700;color:var(--ink);height:14px;line-height:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
 /* label weight is CONSTANT (bold) — only color changes on selection. A
    weight flip changes glyph metrics mid-transition and Safari can leave
    stale paint ("part of the e") behind when the selection moves. */
-.jarcol-label{font-size:var(--t-caption2);font-weight:700;color:var(--muted)}
-.jarcol svg{transition:transform .16s ease;transform:translateZ(0);backface-visibility:hidden;-webkit-backface-visibility:hidden}
-.jarcol.on{background:rgba(255,255,255,.05)}
-.jarcol.on .jarcol-label{color:var(--ink)}
-.jarcol.on svg{transform:scale(1.14) translateZ(0)}
-.jarcol.neg.on{background:rgba(255,143,143,.1)}
 /* iOS "liquid glass": translucent, backdrop-blurred surfaces with a light top edge */
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
   .tabbar{background:color-mix(in srgb, var(--surface) 62%, transparent);-webkit-backdrop-filter:blur(26px) saturate(1.7);backdrop-filter:blur(26px) saturate(1.7);border:1px solid rgba(255,255,255,.12);box-shadow:0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.10)}
@@ -919,3 +904,27 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,la
 .es-actions{display:flex;flex-direction:column;gap:8px;margin-top:16px}
 .es-actions .btn{width:100%;min-height:44px;justify-content:center}
 .btn.danger{background:transparent;color:var(--crit);border:1px solid rgba(255,143,143,.45)}
+
+/* Trends: net-per-month columns from one zero line */
+.netchart{margin:6px 0 2px}
+.nc-plot{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;margin-top:22px}
+.nc-zero{position:absolute;left:0;right:0;height:1px;background:var(--baseline);pointer-events:none}
+.nc-col{position:relative;height:100%;padding:0;border:0;border-radius:10px;background:none;cursor:pointer;color:inherit;font:inherit}
+.nc-col:hover,.nc-col:focus-visible{background:rgba(255,255,255,.04)}
+.nc-col.on{background:rgba(255,255,255,.06)}
+.nc-bar{position:absolute;left:50%;width:min(24px,60%);transform:translateX(-50%);background:var(--accent);opacity:.55;border-radius:4px 4px 0 0}
+.nc-col.neg .nc-bar{background:var(--neg);border-radius:0 0 4px 4px}
+.nc-col.on .nc-bar{opacity:1}
+.nc-val{position:absolute;left:50%;transform:translateX(-50%);font-size:var(--t-footnote);font-weight:800;color:var(--ink);
+  white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none}
+.nc-tip{display:none;position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);z-index:3;
+  flex-direction:column;gap:1px;min-width:120px;padding:8px 10px;border-radius:10px;background:#0d1d1a;border:1px solid var(--grid);
+  box-shadow:0 8px 24px rgba(0,0,0,.4);font-size:var(--t-caption);color:var(--ink2);text-align:left;white-space:nowrap;pointer-events:none}
+.nc-tip b{color:var(--ink);font-size:var(--t-footnote)}
+.nc-col:first-child .nc-tip{left:0;transform:none}
+.nc-col:last-child .nc-tip{left:auto;right:0;transform:none}
+@media (hover:hover){.nc-col:hover .nc-tip{display:flex}}
+.nc-col:focus-visible .nc-tip{display:flex}
+.nc-axis{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;margin-top:6px;text-align:center;
+  font-size:var(--t-caption);font-weight:600;color:var(--muted)}
+.nc-axis .on{color:var(--ink)}

@@ -4,7 +4,7 @@ function Funds({ sinkingFunds, catById, adjustFund }) {
     <div>
       <h2 className="screen-title">Rainy-day funds</h2>
       <p className="screen-sub">
-        Big bills you can see coming. Save a little monthly so the repair bill lands on a full jar, not your
+        Big bills you can see coming. Save a little monthly so the repair bill lands on a full fund, not your
         cushion.
       </p>
       {sinkingFunds.map((f) => {
