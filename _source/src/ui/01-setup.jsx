@@ -3,7 +3,7 @@ const { useState, useEffect, useMemo, useCallback, useRef, Component } = React;
 const C = window.BudgetCore;
 const SEED = window.BudgetSeed;
 const STORE = window.BudgetStorage;
-const SCHEMA_VERSION = 12;
+const SCHEMA_VERSION = 13;
 const MIGRATIONS = [
   function v1_to_v2(data) {
     if (!data.sinkingFunds) data.sinkingFunds = JSON.parse(JSON.stringify(SEED.sinkingFunds));
@@ -129,6 +129,18 @@ const MIGRATIONS = [
     });
     data.schemaVersion = 12;
   },
+  function v12_to_v13(data) {
+    // _c = when an entry was created. The bank-balance anchor used to compare
+    // _m (last modified), so re-categorizing an old manual entry made it count
+    // as brand-new spending against the balance. Existing entries take their
+    // last-modified time as the best known creation time.
+    ["txns", "income"].forEach((k) =>
+      (data[k] || []).forEach((r) => {
+        if (r && r._c == null && r._m != null) r._c = r._m;
+      }),
+    );
+    data.schemaVersion = 13;
+  },
 ];
 const SYNC_KEY = "budget:sync:v1";
 function loadSyncCfg() {
@@ -152,6 +164,10 @@ function applyMigrations(data) {
   data.schemaVersion = SCHEMA_VERSION;
   return data;
 }
+// When an entry was created (falls back to last-modified for entries from
+// builds before _c existed). Anchored balances count only entries born after
+// the anchor, so editing an old entry never re-counts it.
+const createdAt = (x) => (x && x._c != null ? x._c : (x && x._m) || 0);
 function validShape(d) {
   return (
     d &&
@@ -516,6 +532,15 @@ function relDate(iso) {
   if (n === 1) return "Tomorrow";
   if (n === -1) return "Yesterday";
   return shortDate(iso);
+}
+// "just now", "5 min ago", "2:14 PM", "Tue 2:14 PM" — for sync status lines.
+function relTime(ms) {
+  const age = Date.now() - ms;
+  if (age < 60e3) return "just now";
+  if (age < 3600e3) return Math.round(age / 60e3) + " min ago";
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return age < 20 * 3600e3 && d.getDate() === new Date().getDate() ? time : d.toLocaleDateString([], { weekday: "short" }) + " " + time;
 }
 function shortDate(iso) {
   const d = new Date(iso + "T12:00");

@@ -111,7 +111,7 @@ function AnimatedMoneySplit({ cents, className }) {
 // Swipe-left-to-delete list row (native mobile idiom). Horizontal drags
 // track the finger 1:1; vertical swipes stay with the page scroll. Release
 // past halfway snaps open a Delete button; tapping elsewhere closes it.
-// Desktop keeps the DeleteX button — this is touch-only enhancement.
+// Every row also opens an edit sheet with Delete, so this is a touch shortcut.
 const SWIPE_OPEN = 84;
 function SwipeRow({ className, onDelete, children }) {
   const [dx, setDx] = useState(0);

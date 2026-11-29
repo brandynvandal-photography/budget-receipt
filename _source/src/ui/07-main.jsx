@@ -2063,7 +2063,7 @@ function Main({
       const after = (t) =>
         !String(t.id || "").startsWith("rec") &&
         !String(t.id || "").startsWith("sf-") &&
-        ((t._m || 0) > (anch._ts || 0) || t.date > anch.asOf);
+        (createdAt(t) > (anch._ts || 0) || t.date > anch.asOf);
       return (
         anch.cents +
         txns.reduce(
@@ -2089,7 +2089,7 @@ function Main({
     const affects = (x) =>
       !String(x.id || "").startsWith("rec") &&
       !String(x.id || "").startsWith("sf-") &&
-      ((x._m || 0) > (anchor._ts || 0) || x.date > anchor.asOf);
+      (createdAt(x) > (anchor._ts || 0) || x.date > anchor.asOf);
     const inflow = income.reduce((sum, e) => (affects(e) ? sum + e.amount : sum), 0);
     const outflow = txns.reduce((sum, t) => (!t.isTransfer && affects(t) ? sum + t.amount : sum), 0);
     return anchor.cents + inflow - outflow;
@@ -2188,6 +2188,7 @@ function Main({
           categoryId: t.categoryId || null,
           merchant: t.merchant || "",
           _m: Date.now(),
+          _c: Date.now(),
         },
       ],
     }));
@@ -2208,6 +2209,7 @@ function Main({
             amount: r.cents,
             source: r.label,
             _m: Date.now(),
+            _c: Date.now(),
           });
         } else {
           const amount = r.kind === "refund" ? -r.cents : r.cents;
@@ -2218,6 +2220,7 @@ function Main({
             categoryId: r.categoryId || null,
             merchant: r.label,
             _m: Date.now(),
+            _c: Date.now(),
           });
           learn(map, r.label, r.categoryId);
         }
@@ -2244,6 +2247,7 @@ function Main({
           amount: cents,
           source: t.merchant || "Deposit",
           _m: Date.now(),
+          _c: Date.now(),
         },
       ],
     }));

@@ -1,22 +1,3 @@
-function DeleteX({ onDelete }) {
-  // Single tap deletes immediately — the undo toast is the safety net, so the
-  // old two-tap "arm then confirm" (which made a single tap look like nothing
-  // happened) is gone.
-  return (
-    <button
-      className="delx"
-      aria-label="Delete"
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        buzz(10);
-        onDelete();
-      }}
-    >
-      ×
-    </button>
-  );
-}
 // Label normalizer for the transfer-classification map: lowercase, strip
 // digits/punctuation, collapse spaces — "Transfer from Savings ****1234" and
 // "TRANSFER FROM SAVINGS 5678" learn as the same pattern.
@@ -73,11 +54,6 @@ function Activity(p) {
   const monthOptions = Array.from(new Set([CURRENT_MONTH, ...(dataMonths || [])]))
     .sort()
     .reverse();
-  const opts = categories.map((c) => (
-    <option key={c.id} value={c.id}>
-      {c.icon} {c.name}
-    </option>
-  ));
   const savingIds = {};
   categories.forEach((c) => {
     if (c.class === "SAVING") savingIds[c.id] = 1;
@@ -126,55 +102,7 @@ function Activity(p) {
     .filter((e) => e.isTransfer && e.account && (showAll || C.monthOf(e.date) === month) && matchIn(e))
     .slice()
     .sort(sortFn);
-  const xferRow = (r, isInc) => (
-    <div
-      key={"x-" + r.id}
-      className="txrow"
-      style={{
-        opacity: 0.62,
-      }}
-    >
-      <div className="rowic">⇄</div>
-      <div className="tx-main">
-        <div className="tx-merch">{(isInc ? r.source : r.merchant) || "Transfer"}</div>
-        <div className="tx-date">
-          {monthShort(C.monthOf(r.date))} {+r.date.slice(8, 10)}
-          {" · transfer, not counted"}
-        </div>
-      </div>
-      <span className="tx-amt">
-        {isInc ? "+" : ""}
-        {money(Math.abs(r.amount))}
-      </span>
-      <button
-        className="btn quiet"
-        style={{
-          padding: "4px 10px",
-          fontSize: "var(--t-caption)",
-          flex: "none",
-        }}
-        onClick={() => (isInc ? reclassIncome(r.id, true) : reclassTxn(r.id, true))}
-      >
-        Count it
-      </button>
-      <DeleteX onDelete={() => (isInc ? deleteIncome(r.id) : deleteTxn(r.id))} />
-    </div>
-  );
-  const xferHead = (list, label) => (
-    <div
-      className="planline"
-      style={{
-        marginTop: 12,
-      }}
-    >
-      <span className="pl-name">
-        {"⇄ "}
-        {label}
-      </span>
-      <span className="pl-amt">{fmt0(list.reduce((s, r) => s + Math.abs(r.amount), 0))}</span>
-    </div>
-  );
-  // WHERE the month's "out" went — so the header number is explainable at a
+  // WHERE the month's "out" went — so the summary is explainable at a
   // glance: real purchases vs plan bills still held vs money set aside.
   const outPurch = txns.reduce(
     (s, t) =>
@@ -189,25 +117,263 @@ function Activity(p) {
   );
   const outBills = txns.reduce(
     (s, t) =>
-      C.monthOf(t.date) === month &&
-      !t.isTransfer &&
-      !t.billCovered &&
-      String(t.id || "").startsWith("recbill")
+      C.monthOf(t.date) === month && !t.isTransfer && !t.billCovered && String(t.id || "").startsWith("recbill")
         ? s + t.amount
         : s,
     0,
   );
   const outSaved = Math.max(0, monthSpendC - outPurch - outBills);
-  const uncatFirst = spendList;
+  const catById = {};
+  categories.forEach((c) => (catById[c.id] = c));
+  const goSettings = (grp) => {
+    try {
+      localStorage.setItem("stash.open", grp);
+    } catch (e) {}
+    p.setTab("settings");
+  };
+  const hasBankFeed = (p.settings.bankLinks || []).some((l) => l.provider === "simplefin" || l.provider === "plaid");
+  const bankErr = p.bankSyncErr ? String(p.bankSyncErr) : "";
+  const needsRelogin = /not_found|decrypt_failed|unauthorized|item_login|invalid_access/i.test(bankErr);
+  const bankStatus = (() => {
+    if (bankErr) {
+      if (bankErr === "__preparing__") return { bad: false, msg: "Your bank is preparing transactions — retrying automatically" };
+      if (bankErr.indexOf("plaid_pass_expired") >= 0)
+        return {
+          bad: true,
+          msg: nativePlaidBridge()
+            ? "Plaid Pass ended — see Settings › Banks & sync"
+            : "Plaid Pass ended — renew at inmystash.com/pass, then redeem in Settings",
+        };
+      if (needsRelogin) return { bad: true, msg: "Your bank needs a quick re-login" };
+      return { bad: true, msg: "Bank sync failed: " + bankErr.slice(0, 60) };
+    }
+    let t = 0;
+    try {
+      t = +localStorage.getItem("stash.relay.lastSync") || 0;
+    } catch (e) {}
+    let msg = t ? "Bank synced " + relTime(t) : "Bank not synced yet";
+    const links2 = (p.settings.bankLinks || []).filter((l) => l.provider === "simplefin" || l.provider === "plaid");
+    const youngest = Math.max.apply(null, links2.map((l) => l.connectedAt || 0));
+    const hasBankRows = (p.txns || []).some((x) => x && x.account) || (p.income || []).some((x) => x && x.account);
+    if (!hasBankRows && youngest > 0 && Date.now() - youngest < 24 * 36e5)
+      msg += " · history can take a few hours to arrive";
+    return { bad: false, msg };
+  })();
+
+  // ── the edit sheet: everything you can do to one row, in one place ──
+  // (category, "it's a transfer", count-it-after-all, delete). Swipe-left
+  // still deletes as a shortcut; this makes every action reachable by tap,
+  // mouse and keyboard too.
+  const [edit, setEdit] = useState(null); // { r, kind: "spend"|"income"|"save"|"xfer-spend"|"xfer-income" }
+  const closeEdit = () => setEdit(null);
+  const pickCategory = (t, cid) => {
+    recategorize(t.id, cid);
+    if (cid === "bills" && Math.abs(t.amount) > 0)
+      setBillPrompt({
+        txnId: t.id,
+        merchant: t.merchant || "Bill",
+        amount: Math.abs(t.amount),
+        day: +t.date.slice(8, 10) || 1,
+      });
+    buzz(6);
+    closeEdit();
+  };
+  const editSheet = edit && (() => {
+    const { r, kind } = edit;
+    const isInc = kind === "income" || kind === "xfer-income";
+    const title = (isInc ? r.source || "Deposit" : r.merchant || (kind === "save" ? "Savings" : "Unnamed")) || "Entry";
+    const del = () => {
+      if (isInc) deleteIncome(r.id);
+      else deleteTxn(r.id);
+      closeEdit();
+    };
+    return (
+      <div>
+        <div className="sheet-bg" onClick={closeEdit} />
+        <DragSheetShell close={closeEdit}>
+          <h3>{title}</h3>
+          <div className="es-meta">
+            <span className={"es-amt" + (isInc || r.amount < 0 ? " pos" : "")}>
+              {isInc ? "+" + money(r.amount) : r.amount < 0 ? "+" + money(-r.amount) : money(r.amount)}
+            </span>
+            <span>{shortDate(r.date)}</span>
+            {r.account && <span>from your bank</span>}
+          </div>
+          {kind === "spend" && (
+            <div>
+              <div className="es-h">Category</div>
+              <div className="catgrid" role="group" aria-label="Category">
+                {categories.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={"catopt" + (r.categoryId === c.id ? " on" : "")}
+                    aria-pressed={r.categoryId === c.id}
+                    onClick={() => pickCategory(r, c.id)}
+                  >
+                    <span className="catopt-ic" aria-hidden="true">
+                      {c.icon}
+                    </span>
+                    <span className="catopt-n">{c.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="es-actions">
+            {kind === "spend" && (
+              <button
+                className="btn quiet"
+                onClick={() => {
+                  reclassTxn(r.id, false);
+                  closeEdit();
+                }}
+              >
+                {"⇄ It's a transfer — don't count it"}
+              </button>
+            )}
+            {kind === "income" && r.account && (
+              <button
+                className="btn quiet"
+                onClick={() => {
+                  reclassIncome(r.id, false);
+                  closeEdit();
+                }}
+              >
+                {"⇄ It's a transfer, not income"}
+              </button>
+            )}
+            {(kind === "xfer-spend" || kind === "xfer-income") && (
+              <button
+                className="btn primary"
+                onClick={() => {
+                  if (kind === "xfer-income") reclassIncome(r.id, true);
+                  else reclassTxn(r.id, true);
+                  closeEdit();
+                }}
+              >
+                Count it after all
+              </button>
+            )}
+            <button className="btn danger" onClick={del}>
+              Delete
+            </button>
+          </div>
+          <div className="hint">Tip: swipe a row left to delete it quickly. You can undo right after.</div>
+        </DragSheetShell>
+      </div>
+    );
+  })();
+
+  // ── rows ──
+  const byDate = sortBy === "date";
+  const dayGroups = (list, signed) => {
+    // newest-first lists become day sections with a total; the amount sort
+    // stays one flat list (the date moves into each row instead)
+    if (!byDate) return [{ key: "all", label: null, total: null, rows: list }];
+    const out = [];
+    list.forEach((r) => {
+      const g = out.length && out[out.length - 1].key === r.date ? out[out.length - 1] : null;
+      if (g) g.rows.push(r);
+      else out.push({ key: r.date, label: relDate(r.date), rows: [r] });
+    });
+    out.forEach((g) => (g.total = g.rows.reduce((s, r) => s + signed(r), 0)));
+    return out;
+  };
+  const row = (r, kind) => {
+    const isInc = kind === "income" || kind === "xfer-income";
+    const xfer = kind === "xfer-spend" || kind === "xfer-income";
+    const cat = kind === "spend" || kind === "save" ? catById[r.categoryId] : null;
+    const un = kind === "spend" && r.categoryId == null;
+    const isBill = String(r.id || "").startsWith("recbill");
+    const icon = xfer ? "⇄" : isInc ? "\u{1F4B5}" : isBill ? "\u{1F9FE}" : cat ? cat.icon : "❓";
+    const name = (isInc ? r.source || "Deposit" : r.merchant || (kind === "save" ? "Savings" : "Unnamed")) || "Entry";
+    const subBits = [];
+    if (!byDate) subBits.push(shortDate(r.date));
+    if (xfer) subBits.push("transfer · not counted");
+    else if (kind === "save") subBits.push(r.amount < 0 ? "taken back out" : "set aside");
+    else if (r.amount < 0) subBits.push("refund");
+    const amt =
+      kind === "save"
+        ? (r.amount < 0 ? "−" : "+") + money(Math.abs(r.amount))
+        : isInc
+          ? "+" + money(r.amount)
+          : r.amount < 0
+            ? "+" + money(-r.amount)
+            : money(r.amount);
+    const open = () => setEdit({ r, kind });
+    const body = (
+      <div className={"actrow" + (un ? " uncat" : "") + (xfer ? " muted" : "")}>
+        <span className="ar-ic" aria-hidden="true">
+          {icon}
+        </span>
+        <span className="ar-main">
+          <span className="ar-name">{name}</span>
+          <span className="ar-sub">
+            {kind === "spend" && (
+              <span className={"ar-chip" + (un ? " warn" : "")}>{un ? "Choose a category" : cat ? cat.name : "Other"}</span>
+            )}
+            {subBits.length > 0 && <span>{subBits.join(" · ")}</span>}
+          </span>
+        </span>
+        <span className={"ar-amt" + (isInc || r.amount < 0 || (kind === "save" && r.amount > 0) ? " pos" : "")}>{amt}</span>
+      </div>
+    );
+    return (
+      <SwipeRow key={kind + r.id} onDelete={() => (isInc ? deleteIncome(r.id) : deleteTxn(r.id))} className="actrow-wrap">
+        <button type="button" className="actrow-btn" onClick={open} aria-label={name + ", " + amt + ", " + relDate(r.date) + ". Edit"}>
+          {body}
+        </button>
+      </SwipeRow>
+    );
+  };
+  const listCard = (groups, kind, empty, extra) =>
+    groups.length === 0 || (groups.length === 1 && groups[0].rows.length === 0) ? (
+      <section className="card actlist">
+        {empty}
+        {extra}
+      </section>
+    ) : (
+      <section className="card actlist">
+        {groups.map((g) => (
+          <div key={g.key} className="daygroup">
+            {g.label && (
+              <div className="dayhead">
+                <span>{g.label}</span>
+                <span className="dh-total">{(kind === "income" ? "+" : "") + money(Math.abs(g.total))}</span>
+              </div>
+            )}
+            {g.rows.map((r) => row(r, kind))}
+          </div>
+        ))}
+        {extra}
+      </section>
+    );
+  const xferSection = (list, label, kind) =>
+    list.length > 0 && (
+      <div className="daygroup">
+        <div className="dayhead">
+          <span>{"⇄ " + label}</span>
+          <span className="dh-total">{money(list.reduce((s, r) => s + Math.abs(r.amount), 0))}</span>
+        </div>
+        {list.map((r) => row(r, kind))}
+      </div>
+    );
+  const emptyMsg = (ic, a, b) => (
+    <div className="empty">
+      <span className="e-ic">{ic}</span>
+      {a}
+      <br />
+      {b}
+    </div>
+  );
+  const inMonth = showAll ? "" : " in " + monthLabel(month);
+
   return (
     <div>
       <h2 className="screen-title">Activity</h2>
       {billPrompt && (
-        <div
-          className="billprompt-bubble billprompt-inline"
-          role="group"
-          aria-label="Is this a recurring bill?"
-        >
+        <div className="billprompt-bubble billprompt-inline" role="group" aria-label="Is this a recurring bill?">
           <div className="bt-msg">Is “{billPrompt.merchant}” a recurring bill?</div>
           <div className="bt-row">
             <label className="bt-day">
@@ -236,157 +402,83 @@ function Activity(p) {
           </div>
           <div className="bt-sub">
             {money(billPrompt.amount)}
-            {" · held back every month until you remove it in Settings → Recurring & upcoming"}
+            {" · held back every month until you remove it in Settings → Bills & upcoming"}
           </div>
         </div>
       )}
-      <Swiper labels={["In the bank", "Saved up", "Safety net"]}>
-        <div className="bubble">
-          <div className="bub-label">In the bank</div>
-          {p.availableNow != null ? (
-            <AnimatedMoneySplit
-              cents={p.availableNow}
-              className={"bank-val" + (p.availableNow < 0 ? " overspent" : "")}
-            />
-          ) : (
-            <button
-              className="pill-link"
-              style={{
-                marginTop: 6,
-              }}
-              onClick={() => {
-                try {
-                  localStorage.setItem("stash.open", "banks");
-                } catch (e) {}
-                p.setTab("settings");
-              }}
-            >
-              Connect a bank →
-            </button>
-          )}
-          <div className="bub-chips">
-            {(p.settings.paycheck || {}).amount > 0 ? (
-              <span className="chip chip-in">{money(p.settings.paycheck.amount) + " per paycheck"}</span>
+      <section className="card actsum" aria-label="Your money">
+        <div className="statrow">
+          <div className="stat">
+            <div className="stat-l">In the bank</div>
+            {p.availableNow != null ? (
+              <div className={"stat-v" + (p.availableNow < 0 ? " neg" : "")}>{money(p.availableNow)}</div>
             ) : (
-              <span className="chip chip-in">{fmt0(monthIncomeC) + " in"}</span>
-            )}
-            <span className="chip chip-out">{fmt0(outPurch) + " spent"}</span>
-            {outBills > 0 ? <span className="chip">{fmt0(outBills) + " bills held"}</span> : null}
-            {outSaved > 0 ? <span className="chip chip-save">{fmt0(outSaved) + " set aside"}</span> : null}
-          </div>
-          {(p.settings.bankLinks || []).some((l) => l.provider === "simplefin" || l.provider === "plaid") && (
-            <div
-              className="bub-cap"
-              style={{
-                marginTop: 6,
-              }}
-            >
-              {(function () {
-                if (p.bankSyncErr) {
-                  const es = String(p.bankSyncErr);
-                  if (es === "__preparing__")
-                    return "your bank is preparing transactions — will retry automatically";
-                  if (es.indexOf("plaid_pass_expired") >= 0)
-                    return nativePlaidBridge()
-                      ? "Plaid Pass ended — see Settings › Banks & sync"
-                      : "Plaid Pass ended — renew at inmystash.com/pass, then redeem in Settings";
-                  if (/not_found|decrypt_failed|unauthorized|item_login|invalid_access/i.test(es))
-                    return "this bank needs a quick re-login";
-                  return "sync failed: " + es.slice(0, 40);
-                }
-                let t = 0;
-                try {
-                  t = +localStorage.getItem("stash.relay.lastSync") || 0;
-                } catch (e) {}
-                let base = t
-                  ? "synced " +
-                    new Date(t).toLocaleTimeString([], {
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })
-                  : "not synced yet";
-                const links2 = (p.settings.bankLinks || []).filter(
-                  (l) => l.provider === "simplefin" || l.provider === "plaid",
-                );
-                const youngest = Math.max.apply(
-                  null,
-                  links2.map((l) => l.connectedAt || 0),
-                );
-                const hasBankRows =
-                  (p.txns || []).some((x) => x && x.account) || (p.income || []).some((x) => x && x.account);
-                if (!hasBankRows && youngest > 0 && Date.now() - youngest < 24 * 36e5)
-                  base += " · new connection: transaction history can take a few hours to arrive";
-                return base;
-              })()}
-              {p.bankSyncErr &&
-              /not_found|decrypt_failed|unauthorized|item_login|invalid_access/i.test(String(p.bankSyncErr))
-                ? [
-                    " \u00b7 ",
-                    <button
-                      key="rc"
-                      className="linklike"
-                      onClick={() => {
-                        try {
-                          localStorage.setItem("stash.reconnect", "1");
-                        } catch (e) {}
-                        p.setTab("settings");
-                      }}
-                    >
-                      Reconnect
-                    </button>,
-                  ]
-                : null}
-              {" \u00b7 "}
-              <button className="linklike" onClick={p.bankSyncNow}>
-                Sync now
+              <button className="linklike stat-link" onClick={() => goSettings("banks")}>
+                Connect a bank
               </button>
-            </div>
+            )}
+          </div>
+          <div className="stat">
+            <div className="stat-l">Saved up</div>
+            <div className="stat-v">{fmt0(p.savedTotal)}</div>
+          </div>
+          <div className="stat">
+            <div className="stat-l">Safety net</div>
+            <div className="stat-v">{p.runway === Infinity || !(p.runway > 0) ? "—" : p.runway.toFixed(1) + " mo"}</div>
+          </div>
+        </div>
+        <div className="sumline">
+          <span>
+            <b>{fmt0(monthIncomeC)}</b> in
+          </span>
+          <span>
+            <b>{fmt0(outPurch)}</b> spent
+          </span>
+          {outBills > 0 && (
+            <span>
+              <b>{fmt0(outBills)}</b> bills held
+            </span>
           )}
+          {outSaved > 0 && (
+            <span>
+              <b>{fmt0(outSaved)}</b> set aside
+            </span>
+          )}
+          <span className="sum-when">{monthLabel(month)}</span>
         </div>
-        <div className="bubble">
-          <div className="bub-label">Saved up</div>
-          <AnimatedFmt0 className="bank-val" cents={p.savedTotal} />
-          <div className="bub-cap">
-            {(function () {
-              var names = Object.keys(p.sfMap || {}).filter(function (a) {
-                return (p.sfMap || {})[a] === "save";
-              });
-              return names.length ? names.join(" + ") : "your savings, all in one place";
-            })()}
+        {hasBankFeed && (
+          <div className={"syncline" + (bankStatus.bad ? " bad" : "")} role="status">
+            <span className="sync-dot" aria-hidden="true" />
+            <span className="sync-msg">{bankStatus.msg}</span>
+            {needsRelogin && (
+              <button
+                className="linklike"
+                onClick={() => {
+                  try {
+                    localStorage.setItem("stash.reconnect", "1");
+                  } catch (e) {}
+                  p.setTab("settings");
+                }}
+              >
+                Reconnect
+              </button>
+            )}
+            <button className="linklike" onClick={p.bankSyncNow}>
+              Sync now
+            </button>
           </div>
-        </div>
-        <div className="bubble">
-          <div className="bub-label">Safety net</div>
-          <div className="bank-val">
-            {p.runway === Infinity || !(p.runway > 0) ? "\u2014" : p.runway.toFixed(1) + " mo"}
-          </div>
-          <div className="bub-cap">
-            {p.runway === Infinity || p.runway > 0 ? "if income stopped" : "stash something to start one"}
-          </div>
-        </div>
-      </Swiper>
-      <div className="seg" role="group" aria-label="Filter activity">
-        <button
-          className={view === "spend" ? "on" : ""}
-          aria-pressed={view === "spend"}
-          onClick={() => setView("spend")}
-        >
-          Spending
-        </button>
-        <button
-          className={view === "income" ? "on" : ""}
-          aria-pressed={view === "income"}
-          onClick={() => setView("income")}
-        >
-          Income
-        </button>
-        <button
-          className={view === "save" ? "on" : ""}
-          aria-pressed={view === "save"}
-          onClick={() => setView("save")}
-        >
-          Savings
-        </button>
+        )}
+      </section>
+      <div className="seg" role="group" aria-label="Show">
+        {[
+          ["spend", "Spending"],
+          ["income", "Income"],
+          ["save", "Savings"],
+        ].map(([k, l]) => (
+          <button key={k} className={view === k ? "on" : ""} aria-pressed={view === k} onClick={() => setView(k)}>
+            {l}
+          </button>
+        ))}
       </div>
       <div className="actbar">
         <select
@@ -400,7 +492,7 @@ function Activity(p) {
               setMonth(v);
             }
           }}
-          aria-label="Filter by month"
+          aria-label="Month"
         >
           <option value="all">All months</option>
           {monthOptions.map((m) => (
@@ -413,154 +505,25 @@ function Activity(p) {
           className="actsearch"
           type="search"
           inputMode="search"
-          placeholder="🔍 Search"
+          placeholder="Search"
+          aria-label="Search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
-        <select
-          className="actsort"
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
-          aria-label="Sort"
-        >
+        <select className="actsort" value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="Sort">
           <option value="date">Newest</option>
-          <option value="amount">Amount ↓</option>
+          <option value="amount">Largest</option>
         </select>
       </div>
       {view === "spend" &&
-        (() => {
-          const isBill = (t) => String(t.id || "").startsWith("recbill");
-          const billRows = uncatFirst.filter(isBill);
-          const manualRows = uncatFirst.filter((t) => !isBill(t));
-          const sum = (l) => l.reduce((s, t) => s + t.amount, 0);
-          const spendRow = (t) => {
-            const un = t.categoryId == null;
-            return (
-              <SwipeRow
-                key={t.id}
-                onDelete={() => deleteTxn(t.id)}
-                className={"txrow txrow-2line" + (un ? " uncat" : "")}
-              >
-                <div className="txrow-line">
-                  <div className="rowic">{isBill(t) ? "\u25F7" : "$"}</div>
-                  <div className="tx-main">
-                    <div className="tx-merch">{t.merchant || "Unnamed"}</div>
-                    <div className="tx-date">
-                      {monthShort(C.monthOf(t.date))} {+t.date.slice(8, 10)}
-                      {t.amount < 0 ? " \xB7 refund" : ""}
-                    </div>
-                  </div>
-                  <span className={"tx-amt" + (t.amount < 0 ? " refund" : "")}>
-                    {t.amount < 0 ? "+" + money(-t.amount) : money(t.amount)}
-                  </span>
-                  <DeleteX onDelete={() => deleteTxn(t.id)} />
-                </div>
-                <select
-                  className="catpick"
-                  value={t.categoryId || ""}
-                  onChange={(e) => {
-                    const cid = e.target.value;
-                    if (cid === "__xfer") {
-                      reclassTxn(t.id, false);
-                      return;
-                    }
-                    recategorize(t.id, cid);
-                    if (cid === "bills" && Math.abs(t.amount) > 0)
-                      setBillPrompt({
-                        txnId: t.id,
-                        merchant: t.merchant || "Bill",
-                        amount: Math.abs(t.amount),
-                        day: +t.date.slice(8, 10) || 1,
-                      });
-                  }}
-                  aria-label="Category"
-                >
-                  {opts}
-                  <option value="__xfer">⇄ Transfer — don't count</option>
-                </select>
-              </SwipeRow>
-            );
-          };
-          const xferBlock = excludedSpend.length > 0 && [
-            xferHead(excludedSpend, "Transfers (not spending)"),
-            ...excludedSpend.map((t) => xferRow(t, false)),
-          ];
-          if (uncatFirst.length === 0 && !excludedSpend.length)
-            return (
-              <section className="card">
-                <div className="empty">
-                  <span className="e-ic">🧾</span>Nothing logged{showAll ? "" : " in " + monthLabel(month)}
-                  {" yet."}
-                  <br />
-                  Tap + to add your first expense.
-                </div>
-              </section>
-            );
-          return (
-            <section className="card">
-              {uncatFirst.map(spendRow)}
-              {xferBlock}
-            </section>
-          );
-        })()}
-      {view === "save" && (
-        <Acc title="Savings" cap={fmt0(p.savedTotal) + " total"} defaultOpen={true}>
-          <div className="planline">
-            <span className="pl-name">In savings now</span>
-            <span className="pl-amt">{fmt0(p.savedTotal)}</span>
-          </div>
-          {(p.savingsFeed || [])
-            .filter((r) => showAll || C.monthOf(r.date) === month)
-            .map((r) => (
-              <div key={"sfr-" + r.id} className="txrow">
-                <div className="rowic">↥</div>
-                <div className="tx-main">
-                  <div className="tx-merch">{r.label}</div>
-                  <div className="tx-date">
-                    {monthShort(C.monthOf(r.date))} {+r.date.slice(8, 10)}
-                    {" · from your bank"}
-                  </div>
-                </div>
-                <span className="tx-amt refund">+{money(r.cents)}</span>
-              </div>
-            ))}
-          {saveList.length === 0 &&
-            !(p.savingsFeed || []).some((r) => showAll || C.monthOf(r.date) === month) && (
-              <div className="empty">
-                <span className="e-ic">🧯</span>Nothing set aside{showAll ? "" : " in " + monthLabel(month)}.
-                <br />
-                Savings from your connected accounts land here automatically — nothing to log.
-              </div>
-            )}
-          {saveList.map((t) => (
-            <SwipeRow key={t.id} onDelete={() => deleteTxn(t.id)} className="txrow">
-              <div className="rowic">★</div>
-              <div className="tx-main">
-                <div className="tx-merch">{t.merchant || "Savings"}</div>
-                <div className="tx-date">
-                  {monthShort(C.monthOf(t.date))} {+t.date.slice(8, 10)}
-                  {t.amount < 0 ? " \xB7 taken back out" : " \xB7 set aside"}
-                </div>
-              </div>
-              <span className={"tx-amt" + (t.amount > 0 ? " refund" : "")}>
-                {t.amount > 0 ? "+" : "\u2212"}
-                {money(Math.abs(t.amount))}
-              </span>
-              <DeleteX onDelete={() => deleteTxn(t.id)} />
-            </SwipeRow>
-          ))}
-        </Acc>
-      )}
+        listCard(
+          dayGroups(spendList, (t) => t.amount),
+          "spend",
+          !excludedSpend.length && emptyMsg("\u{1F9FE}", "Nothing spent" + inMonth + " yet.", q2 ? "Try a different search." : "Card spending shows up here once your bank syncs."),
+          xferSection(excludedSpend, "Transfers (not spending)", "xfer-spend"),
+        )}
       {view === "income" && (
-        <Acc
-          title="Income"
-          cap={
-            incomeList.length +
-            (incomeList.length === 1 ? " deposit · " : " deposits · ") +
-            fmt0(incomeList.reduce((s, e) => s + e.amount, 0))
-          }
-          defaultOpen={true}
-        >
+        <div>
           {(p.settings.monthlyIncome || 0) > 0 && (
             <div className="planline">
               <span className="pl-name">Monthly plan income</span>
@@ -570,51 +533,50 @@ function Activity(p) {
               </span>
             </div>
           )}
-          {incomeList.length === 0 && (
-            <div className="empty">
-              <span className="e-ic">💵</span>No deposits logged{showAll ? "" : " in " + monthLabel(month)}.
-              <br />
-              Tap + to log cash you were paid — card deposits sync automatically.
-            </div>
+          {listCard(
+            dayGroups(incomeList, (e) => e.amount),
+            "income",
+            !excludedIncome.length && emptyMsg("\u{1F4B5}", "No deposits" + inMonth + ".", "Tap + to log cash you were paid — card deposits sync automatically."),
+            xferSection(excludedIncome, "Transfers (not income)", "xfer-income"),
           )}
-          {incomeList.map((e) => (
-            <SwipeRow key={e.id} onDelete={() => deleteIncome(e.id)} className="txrow">
-              <div className="rowic">↓</div>
-              <div className="tx-main">
-                <div className="tx-merch">{e.source || "Deposit"}</div>
-                <div className="tx-date">
-                  {monthShort(C.monthOf(e.date))} {+e.date.slice(8, 10)}
-                </div>
-              </div>
-              <span className="tx-amt refund">+{money(e.amount)}</span>
-              {e.account && (
-                <button
-                  className="btn quiet"
-                  style={{
-                    padding: "4px 8px",
-                    fontSize: "var(--t-caption)",
-                    flex: "none",
-                  }}
-                  title="Not income — it's a transfer"
-                  aria-label="Reclassify as transfer"
-                  onClick={(ev) => {
-                    ev.stopPropagation();
-                    reclassIncome(e.id, false);
-                  }}
-                >
-                  ⇄
-                </button>
-              )}
-              <DeleteX onDelete={() => deleteIncome(e.id)} />
-            </SwipeRow>
-          ))}
-          {excludedIncome.length > 0 && [
-            xferHead(excludedIncome, "Transfers (not income)"),
-            ...excludedIncome.map((e) => xferRow(e, true)),
-          ]}
-        </Acc>
+        </div>
       )}
-      {false}
+      {view === "save" && (
+        <div>
+          <div className="planline">
+            <span className="pl-name">In savings now</span>
+            <span className="pl-amt">{fmt0(p.savedTotal)}</span>
+          </div>
+          {(p.savingsFeed || []).some((r) => showAll || C.monthOf(r.date) === month) && (
+            <section className="card actlist">
+              <div className="dayhead">
+                <span>From your bank</span>
+              </div>
+              {(p.savingsFeed || [])
+                .filter((r) => showAll || C.monthOf(r.date) === month)
+                .map((r) => (
+                  <div key={"sfr-" + r.id} className="actrow">
+                    <span className="ar-ic" aria-hidden="true">
+                      {"⬆"}
+                    </span>
+                    <span className="ar-main">
+                      <span className="ar-name">{r.label}</span>
+                      <span className="ar-sub">{shortDate(r.date)}</span>
+                    </span>
+                    <span className="ar-amt pos">+{money(r.cents)}</span>
+                  </div>
+                ))}
+            </section>
+          )}
+          {listCard(
+            dayGroups(saveList, (t) => t.amount),
+            "save",
+            !(p.savingsFeed || []).some((r) => showAll || C.monthOf(r.date) === month) &&
+              emptyMsg("\u{1F9EF}", "Nothing set aside" + inMonth + ".", "Savings from your connected accounts land here automatically."),
+          )}
+        </div>
+      )}
+      {editSheet && ReactDOM.createPortal(editSheet, document.body)}
     </div>
   );
 }
