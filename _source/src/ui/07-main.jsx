@@ -2622,20 +2622,13 @@ function Main({
     adjustFund,
     rev,
   };
-  const TABS = simpleMode
-    ? [
-        ["home", tr("nav_home"), "home"],
-        ["activity", tr("nav_activity"), "activity"],
-        ["trends", tr("nav_trends"), "trends"],
-        ["settings", tr("nav_settings"), "settings"],
-      ]
-    : [
-        ["home", "Home", "\u2302"],
-        ["budget", "Budget", "\u25A6"],
-        ["activity", "Activity", "\u21C5"],
-        ["funds", "Funds", "\u25CD"],
-        ["settings", "Settings", "\u2699"],
-      ];
+  const TABS = [
+    ["home", tr("nav_home"), "home"],
+    ["activity", tr("nav_activity"), "activity"],
+    ["trends", tr("nav_trends"), "trends"],
+    ["settings", tr("nav_settings"), "settings"],
+  ];
+  // Retired tabs (Budget, Funds) from old links/state land on Home.
   const effTab = simpleMode && (tab === "budget" || tab === "funds") ? "home" : tab;
   if (locked && lockRec && lockRec.enabled)
     return (
@@ -2674,8 +2667,8 @@ function Main({
     );
   return (
     <div className="shell">
-      <header className="top">
-        <LogoMark />
+      <header className={"top" + (effTab === "home" ? "" : " compact")}>
+        <LogoMark compact={effTab !== "home"} />
       </header>
       {month !== CURRENT_MONTH && effTab === "trends" && (
         <button className="backnow" onClick={() => setMonth(CURRENT_MONTH)}>
@@ -2687,8 +2680,7 @@ function Main({
         </button>
       )}
       <div key={effTab} className="tab-pane">
-        {effTab === "home" &&
-          (simpleMode ? (
+        {effTab === "home" && (
             <SimpleHome
               {...shared}
               {...{
@@ -2702,10 +2694,7 @@ function Main({
                 },
               }}
             />
-          ) : (
-            <Home {...shared} />
-          ))}
-        {effTab === "budget" && <Budget {...shared} />}
+        )}
         {effTab === "activity" && (
           <Activity
             {...shared}
@@ -2730,7 +2719,6 @@ function Main({
           />
         )}
         {effTab === "trends" && <Trends {...shared} sfHist={data.sfHist || {}} />}
-        {effTab === "funds" && <Funds {...shared} />}
         {effTab === "settings" && (
           <Settings
             {...shared}

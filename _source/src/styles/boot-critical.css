@@ -1,7 +1,7 @@
 
-  html,body{margin:0;background:#0d0d0d}
+  html,body{margin:0;background:#0a1614}
   #boot-splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;
-    justify-content:center;gap:18px;background:#0d0d0d;z-index:99999;
+    justify-content:center;gap:18px;background:#0a1614;z-index:99999;
     font:600 15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#8ba39a}
   #boot-splash .bs-mark{font-weight:800;font-size:26px;letter-spacing:-.02em;color:#f2f6f4}
   #boot-splash .bs-mark span{color:#45e0a6}

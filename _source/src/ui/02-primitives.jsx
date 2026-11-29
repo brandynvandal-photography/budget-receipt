@@ -633,16 +633,13 @@ function TypeOn({ text }) {
 // Wordmark: "stash." resting above a jar-shaped cast shadow — a visual pun on
 // squirreling money into a jar. The jar is a flat silhouette, skewed and
 // theme-toned so it reads as a shadow the word throws, not a separate icon.
-function LogoMark() {
+// Wordmark with the pocket emblem (the brand's one metaphor: the pocket you
+// stash into). Full size on Home; compact on the other tabs, where the
+// screen title is the real heading.
+function LogoMark({ compact }) {
   return (
-    <div className="logo">
-      <svg className="logo-jar" viewBox="0 0 40 54" aria-hidden={true}>
-        <rect className="lj-lid" x={8.5} y={2} width={23} height={7.4} rx={2.7} />
-        <path
-          className="lj-body"
-          d="M13 9.4 H27 V13.8 C31 14.8 34.6 17.4 34.6 22 V46.8 C34.6 50.6 32 52 28.4 52 H11.6 C8 52 5.4 50.6 5.4 46.8 V22 C5.4 17.4 9 14.8 13 13.8 Z"
-        />
-      </svg>
+    <div className={"logo" + (compact ? " compact" : "")}>
+      <PocketMark size={compact ? 22 : 32} />
       <span className="logo-word">
         inmy<span className="logo-accent">stash</span>
       </span>
