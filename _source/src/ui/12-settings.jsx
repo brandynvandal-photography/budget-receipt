@@ -290,7 +290,7 @@ function Settings(p) {
               </label>
               <MoneyInput
                 key={"pc" + rev}
-                defaultValue={pay.amount ? (pay.amount / 100).toFixed(2) : ""}
+                defaultValue={centsToField(pay.amount)}
                 placeholder="e.g. 2500"
                 onBlur={(e) => {
                   const c = C.parseDollars(e.target.value);
@@ -360,7 +360,7 @@ function Settings(p) {
             </label>
             <MoneyInput
               key={"ms" + rev}
-              defaultValue={((settings.monthlySavings || 0) / 100).toFixed(0)}
+              defaultValue={centsToField(settings.monthlySavings)}
               onBlur={(e) => {
                 const c = C.parseDollars(e.target.value);
                 if (c != null) {
@@ -376,7 +376,7 @@ function Settings(p) {
             </label>
             <MoneyInput
               key={"sg" + rev}
-              defaultValue={((settings.savingsGoal || 0) / 100).toFixed(0)}
+              defaultValue={centsToField(settings.savingsGoal)}
               onBlur={setMoney("savingsGoal")}
             />
           </div>
@@ -391,7 +391,7 @@ function Settings(p) {
             </label>
             <MoneyInput
               key={"ss" + rev}
-              defaultValue={((settings.savedStart || 0) / 100).toFixed(0)}
+              defaultValue={centsToField(settings.savedStart)}
               onBlur={setMoney("savedStart")}
             />
           </div>
@@ -401,7 +401,7 @@ function Settings(p) {
             </label>
             <MoneyInput
               key={"bf" + rev}
-              defaultValue={((settings.balanceFloor || 0) / 100).toFixed(0)}
+              defaultValue={centsToField(settings.balanceFloor)}
               onBlur={setMoney("balanceFloor")}
             />
           </div>

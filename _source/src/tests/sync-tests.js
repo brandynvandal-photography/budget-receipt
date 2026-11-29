@@ -20,6 +20,14 @@
     var b = mk({ updatedAt: 1, txns: [{ id: "t2", date: "2026-07-02", amount: 200 }], income: [] });
     var m = S.mergeData(a, b);
     eq("merge unions txns from both devices", m.txns.length, 2);
+
+    /* _c (created) survives an edit made on a build that doesn't know it */
+    var cNew = mk({ updatedAt: 2, txns: [{ id: "t9", date: "2026-07-01", amount: 100, _m: 50, _c: 10 }], income: [] });
+    var cOld = mk({ updatedAt: 3, txns: [{ id: "t9", date: "2026-07-01", amount: 120, _m: 90 }], income: [] });
+    var mc = S.mergeData(cNew, cOld);
+    eq("newer edit wins the record", mc.txns[0].amount, 120);
+    eq("creation stamp carried over from the older copy", mc.txns[0]._c, 10);
+    eq("same, merged the other way round", S.mergeData(cOld, cNew).txns[0]._c, 10);
     ok("merge keeps chronological order", m.txns[0].id === "t1" && m.txns[1].id === "t2");
 
     /* tombstones: a delete on one device sticks everywhere */

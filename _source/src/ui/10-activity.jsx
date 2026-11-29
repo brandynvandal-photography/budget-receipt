@@ -340,7 +340,11 @@ function Activity(p) {
             {g.label && (
               <div className="dayhead">
                 <span>{g.label}</span>
-                <span className="dh-total">{(kind === "income" ? "+" : "") + money(Math.abs(g.total))}</span>
+                <span className="dh-total">
+                  {kind === "spend"
+                    ? (g.total < 0 ? "+" : "") + money(Math.abs(g.total))
+                    : (g.total < 0 ? "\u2212" : "+") + money(Math.abs(g.total))}
+                </span>
               </div>
             )}
             {g.rows.map((r) => row(r, kind))}

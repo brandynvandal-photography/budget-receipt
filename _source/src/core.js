@@ -298,7 +298,8 @@
   function parseDollars(str) {
     if (str == null) return null;
     var s = String(str).trim().replace(/[$,]/g, "");
-    if (!/^-?\d*\.?\d+$/.test(s)) return null;
+    // "12." (a trailing point, as typed) is 12.00; "." and "abc" are garbage
+    if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
     var n = Math.round(parseFloat(s) * 100);
     return isFinite(n) ? n : null;
   }

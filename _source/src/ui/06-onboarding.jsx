@@ -1,10 +1,10 @@
 function Onboarding({ settings, setSetting, setTab }) {
   const [step, setStep] = useState(0);
-  const [floor, setFloor] = useState(settings.balanceFloor ? (settings.balanceFloor / 100).toFixed(0) : "");
+  const [floor, setFloor] = useState(centsToField(settings.balanceFloor));
   const pay0 = settings.paycheck || {};
   const [payDate, setPayDate] = useState(pay0.payDate || "");
   const [sched, setSched] = useState(pay0.schedule || "biweekly");
-  const [payAmt, setPayAmt] = useState(pay0.amount ? (pay0.amount / 100).toFixed(0) : "");
+  const [payAmt, setPayAmt] = useState(centsToField(pay0.amount));
   // How money comes in: regular paycheck / hourly (varies) / freelance (no payday)
   const [iMode, setIMode] = useState(settings.incomeMode || "paycheck");
   const [hrRate, setHrRate] = useState("");

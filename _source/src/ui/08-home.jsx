@@ -174,7 +174,9 @@ function SimpleHome(p) {
   const wholeDollars = (c) => fmt0(Math.floor(Math.max(0, c || 0) / 100) * 100);
   const shortBy = (c) => fmt0(Math.ceil(Math.max(0, c || 0) / 100) * 100);
   const leftOrShort = (c) => (c < 0 ? shortBy(-c) + " short" : wholeDollars(c) + " left");
-  const freeNow = vLeft - reservedC;
+  // Unclamped: an overdrawn or below-floor bank shows as "short" rather than
+  // $0 (the engine still gets the clamped buffer, as before).
+  const freeNow = payHorizon || flHorizon ? availableNow - floorC - reservedC : vLeft - reservedC;
   const vLeftShown = freeNow;
   const freeAfter = v ? freeNow - cents : null;
   // Two rates make the pace actionable: what you're spending per day now
@@ -183,6 +185,9 @@ function SimpleHome(p) {
   const perDayLeft = periodDaysN > 0 ? Math.floor(Math.max(0, freeNow) / periodDaysN) : vPerDay;
   const rcDays = periodDaysN > 0 ? periodDaysN : null;
   const rcPerDayAfter = v && rcDays ? Math.max(0, Math.floor(freeAfter / rcDays)) : null;
+  // Projection without this buy, as the engine judged it (it already holds
+  // back bills when there's no bank).
+  const projNoBuy = v && v.projAfter != null ? v.projAfter + cents : vProjIn;
   const billsNote = reservedC > 0 ? " That's after " + wholeDollars(reservedC) + " for bills still due." : "";
   const copy =
     v &&
@@ -193,7 +198,7 @@ function SimpleHome(p) {
         sub:
           floorC > 0
             ? "That would drop your bank to " +
-              fmt0(v.bankAfter || 0) +
+              moneyTight(v.bankAfter || 0) +
               " — under the " +
               wholeDollars(floorC) +
               " floor you set."
@@ -280,8 +285,8 @@ function SimpleHome(p) {
             : "Even") +
           " without this you'd " +
           (payHorizon
-            ? "be " + leftOrShort(vProjIn == null ? 0 : vProjIn) + " at payday."
-            : "end " + monthLabel(month) + " " + leftOrShort(vProjIn == null ? 0 : vProjIn) + "."),
+            ? "be " + leftOrShort(projNoBuy == null ? 0 : projNoBuy) + " at payday."
+            : "end " + monthLabel(month) + " " + leftOrShort(projNoBuy == null ? 0 : projNoBuy) + "."),
       },
       bigday: {
         ic: "△",
@@ -306,7 +311,7 @@ function SimpleHome(p) {
       float: {
         ic: v.verdict === "RED" ? "✕" : "△",
         head: v.verdict === "RED" ? tr("v_stash") : tr("v_need"),
-        sub: "That would leave " + fmt0(v.bankAfter || 0) + " in the bank — under what next month's bills need.",
+        sub: "That would leave " + moneyTight(v.bankAfter || 0) + " in the bank — under what next month's bills need.",
       },
       reserved: {
         ic: v.verdict === "RED" ? "✕" : "△",
@@ -332,7 +337,7 @@ function SimpleHome(p) {
               "." +
               billsNote) +
           (leniency <= 1 && (settings.savingsGoal || 0) > 0 && savedTotal < settings.savingsGoal
-            ? " Or stash it — " + fmt0(cents) + " closer to your " + fmt0(settings.savingsGoal) + " goal."
+            ? " Or stash it — " + moneyTight(cents) + " closer to your " + fmt0(settings.savingsGoal) + " goal."
             : ""),
       },
     }[v.reason];
@@ -629,7 +634,9 @@ function SimpleHome(p) {
       txns
         .filter((t) => !String(t.id || "").startsWith("rec") && !t.isTransfer)
         .map((t) => ({ t, inc: false })),
-      (income || []).filter((e) => !String(e.id || "").startsWith("rec")).map((e) => ({ t: e, inc: true })),
+      (income || [])
+        .filter((e) => !String(e.id || "").startsWith("rec") && !e.isTransfer)
+        .map((e) => ({ t: e, inc: true })),
     )
     .sort((a, b) => (a.t.date < b.t.date ? 1 : a.t.date > b.t.date ? -1 : (b.t._m || 0) - (a.t._m || 0)))
     .slice(0, 3);

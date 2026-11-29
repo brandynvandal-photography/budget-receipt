@@ -521,6 +521,9 @@ function tr(key) {
   return (d && d[key]) || STRINGS.en[key] || key;
 }
 const money = (cents) => C.fmt(cents);
+// Cents -> text for a money field: "200", "200.50". Never rounds, so
+// focusing and leaving a field can't change the stored amount.
+const centsToField = (c) => (c == null || c === 0 ? "" : c % 100 === 0 ? String(c / 100) : (c / 100).toFixed(2));
 // Cents only when there are some: "$984.50", "$200". For arithmetic shown
 // to the person (the hero breakdown), so the parts visibly add up.
 const moneyTight = (cents) => (Math.round(cents) % 100 === 0 ? fmt0(cents) : money(cents));

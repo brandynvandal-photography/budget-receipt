@@ -31,8 +31,15 @@
       var cur = byId[item.id];
       if (!cur) { byId[item.id] = item; out.push(item); return; }
       if ((item._m || 0) > (cur._m || 0)) {
+        // _c (created) never changes; a copy edited on an older build lacks
+        // it, so carry it over or the bank anchor would re-count the entry
+        if (item._c == null && cur._c != null) item = Object.assign({}, item, { _c: cur._c });
         out[out.indexOf(cur)] = item;
         byId[item.id] = item;
+      } else if (cur._c == null && item._c != null) {
+        var kept = Object.assign({}, cur, { _c: item._c });
+        out[out.indexOf(cur)] = kept;
+        byId[item.id] = kept;
       }
     }
     (newerList || []).forEach(consider);

@@ -80,6 +80,8 @@
         return importVaultAes().then(function (k) { return crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, k, ct); })
           .then(function (buf) { return new TextDecoder().decode(buf); });
       }).then(function (v) { pullFailed = false; snapMark(true); return v; }, function (e) {
+        // No snapshot yet (fresh account): the cloud is empty, not unknown.
+        if (/not_found|http_404/.test(String((e && e.message) || e))) { pullFailed = false; snapMark(true); return null; }
         // Still resolves null (callers expect that), but remembers it FAILED:
         // a failed pull is "unknown", not "the cloud is empty" — the app must
         // not push over the cloud copy until a pull succeeds.

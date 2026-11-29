@@ -244,6 +244,11 @@
     })();
     eq("parseDollars rejects garbage (no NaN cents)", C.parseDollars("abc"), null);
     eq("parseDollars handles $1,234", C.parseDollars("$1,234"), 123400);
+    eq("parseDollars accepts a trailing point (12.)", C.parseDollars("12."), 1200);
+    eq("parseDollars accepts .5", C.parseDollars(".5"), 50);
+    eq("parseDollars accepts -12.50", C.parseDollars("-12.50"), -1250);
+    eq("parseDollars rejects a lone point", C.parseDollars("."), null);
+    eq("parseDollars rejects 1.2.3", C.parseDollars("1.2.3"), null);
     (function () {
       var sinkTotal = seed.sinkingFunds.reduce(function (s, f) { return s + C.monthlySetAside(f.annualEstimate); }, 0);
       ok("break-even floor includes fund set-asides", sinkTotal === C.c(660), "sink=" + sinkTotal);
