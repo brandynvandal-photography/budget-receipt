@@ -1,0 +1,37 @@
+#!/usr/bin/env node
+/* Runs the app's shared test suites in Node — the SAME suites the in-app
+ * "Run self-check" button runs (money math, receipt parser, sync merge).
+ * Modules are loaded into the global scope exactly like the browser does
+ * (each file attaches itself to globalThis), in the same order as the page.
+ */
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const load = (rel) => vm.runInThisContext(fs.readFileSync(path.join(__dirname, rel), "utf8"), { filename: rel });
+[
+  "src/core.js",
+  "src/seed-hosted.js",
+  "src/sync.js",
+  "src/tests/sync-tests.js",
+  "src/receipt.js",
+  "src/tests/receipt-tests.js",
+  "src/tests/browsertests.js",
+].forEach(load);
+
+const G = globalThis;
+const seed = G.BudgetTestSeed || G.BudgetSeed;
+const suites = [
+  ["money math", G.runBudgetTests(G.BudgetCore, seed)],
+  ["receipt parser", G.runReceiptTests(G.BudgetReceipt, seed.categories)],
+  ["sync merge", G.runSyncTests(G.BudgetSync)],
+];
+
+let pass = 0, fail = 0;
+for (const [name, r] of suites) {
+  pass += r.pass; fail += r.fail;
+  console.log((r.fail ? "✕ " : "✓ ") + name + ": " + r.pass + " passed" + (r.fail ? ", " + r.fail + " failed" : ""));
+  r.log.filter((l) => l[0] === "fail").forEach((l) => console.log("    FAIL " + l[1]));
+}
+console.log((fail ? "✕ " : "✓ ") + "total: " + pass + " passed, " + fail + " failed");
+process.exit(fail ? 1 : 0);

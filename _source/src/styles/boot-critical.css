@@ -1,0 +1,11 @@
+
+  html,body{margin:0;background:#0d0d0d}
+  #boot-splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:18px;background:#0d0d0d;z-index:99999;
+    font:600 15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#8ba39a}
+  #boot-splash .bs-mark{font-weight:800;font-size:26px;letter-spacing:-.02em;color:#f2f6f4}
+  #boot-splash .bs-mark span{color:#45e0a6}
+  #boot-splash .bs-dot{width:26px;height:26px;border-radius:50%;
+    border:2.5px solid rgba(69,224,166,.25);border-top-color:#45e0a6;animation:bs-spin .8s linear infinite}
+  @keyframes bs-spin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion: reduce){#boot-splash .bs-dot{animation:none;border-top-color:rgba(69,224,166,.25)}}

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<style id="boot-critical">@@INCLUDE:src/styles/boot-critical.css@@</style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="In My Stash" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#16413a" />
+<!-- Single-file app needs inline script/style; the real protection here is
+     connect-src — the ONLY hosts this page may talk to (relay, GitHub sync,
+     Plaid, OCR assets). Anything else is blocked at the browser. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://cdn.plaid.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://stash-relay.inmystash.workers.dev https://api.github.com https://*.plaid.com https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; frame-src https://*.plaid.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'" />
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+<link rel="icon" type="image/png" href="apple-touch-icon.png" />
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="robots" content="noindex" />
+<title>In My Stash</title>
+<style>@@INCLUDE:src/styles/app.css@@</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="boot-splash" aria-hidden="true"><div class="bs-mark">inmy<span>stash.</span></div><div class="bs-dot"></div></div>
+<script>@@INCLUDE:vendor/react.production.min.js@@</script>
+<script>@@INCLUDE:vendor/react-dom.production.min.js@@</script>
+<script>@@INCLUDE:src/core.js@@</script>
+<script>@@INCLUDE:src/storage-web.js@@</script>
+<script>@@INCLUDE:src/seed-hosted.js@@</script>
+<script>@@INCLUDE:src/sync.js@@</script>
+<!-- demo/mock bank provider removed — production builds connect real banks only -->
+<script>@@INCLUDE:src/bank-provider-relay.js@@</script>
+<script>@@INCLUDE:src/tests/sync-tests.js@@</script>
+<script>@@INCLUDE:src/receipt.js@@</script>
+<script>@@INCLUDE:src/tests/receipt-tests.js@@</script>
+<script>@@INCLUDE:src/tests/browsertests.js@@</script>
+<script>@@INCLUDE:src/app.js@@</script>
+<script>@@INCLUDE:src/sw-register.js@@</script>
+</body>
+</html>

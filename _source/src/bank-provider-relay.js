@@ -1,0 +1,103 @@
+/* BankProviderRelay — the REAL, SimpleFIN-backed provider (talks to the
+   deployed Cloudflare relay). The app keeps the mock as the default; a
+   Settings toggle (settings.bankProviderMode === "relay") switches BankConnect
+   to this. mode:"redirect" — real linking opens the bank's own login at the
+   SimpleFIN bridge; Stash never sees credentials. See stash-relay/ for the
+   backend + INTEGRATION.md. */
+(function (root) {
+  "use strict";
+  var RELAY_BASE = "https://stash-relay.inmystash.workers.dev";
+  function b64(bytes) { var s = ""; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s); }
+  function b64url(bytes) { return b64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+  function rnd(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return a; }
+  // Key custody: with the app-lock ON these secrets live only in MEMORY —
+  // installed after PIN unlock from settings.relayKeys inside the encrypted
+  // store — so no plaintext copy sits on disk next to the encrypted ledger.
+  // Without a lock they persist in localStorage as before.
+  var memKeys = {};
+  function keep(name, gen) {
+    if (memKeys[name]) return memKeys[name];
+    var v = null;
+    try { v = localStorage.getItem(name); } catch (e) {}
+    if (!v) { v = gen(); if (!root.__stashLockOn) { try { localStorage.setItem(name, v); } catch (e) {} } }
+    memKeys[name] = v;
+    return v;
+  }
+  root.__stashInstallRelayKeys = function (keys, lockOn) {
+    root.__stashLockOn = !!lockOn;
+    var NAMES = { userSecret: "stash.relay.userSecret", vaultKey: "stash.relay.vaultKey" };
+    Object.keys(NAMES).forEach(function (k) {
+      if (keys && keys[k]) {
+        memKeys[NAMES[k]] = keys[k];
+        if (!lockOn) { try { localStorage.setItem(NAMES[k], keys[k]); } catch (e) {} }
+      }
+    });
+    if (lockOn) { try { localStorage.removeItem(NAMES.userSecret); localStorage.removeItem(NAMES.vaultKey); } catch (e) {} }
+  };
+  root.__stashHasRelayId = function () { var v = null; try { v = localStorage.getItem("stash.relay.userSecret"); } catch (e) {} return !!(memKeys["stash.relay.userSecret"] || v); };
+  var userSecret = function () { return keep("stash.relay.userSecret", function () { return b64url(rnd(32)); }); };
+  var vaultKey = function () { return keep("stash.relay.vaultKey", function () { return b64(rnd(32)); }); };
+  function callApi(method, path, body) {
+    return fetch(RELAY_BASE + path, {
+      method: method,
+      headers: { "Authorization": "Bearer " + userSecret(), "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error((j && j.error) || ("http_" + r.status));
+        return j;
+      });
+    });
+  }
+  var relay = {
+    provider: "simplefin", label: "SimpleFIN", readOnly: true, mode: "redirect",
+    startLink: function () { return callApi("POST", "/link/start").then(function (r) { return { session: {}, mode: "redirect", connectUrl: r.connectUrl }; }); },
+    complete: function (session, cred) { return callApi("POST", "/connections", { setupToken: cred && cred.setupToken, vaultKey: vaultKey() }); },
+    listAccounts: function () { return callApi("GET", "/connections").then(function (r) { return r.connections || []; }); },
+    fetchTransactions: function (connectionId, sinceISO) {
+      var days = 90; if (sinceISO) { var d = Math.ceil((Date.now() - new Date(sinceISO).getTime()) / 864e5); if (d > 0) days = Math.min(365, d); }
+      return callApi("POST", "/connections/" + connectionId + "/transactions", { vaultKey: vaultKey(), sinceDays: days }).then(function (r) { return { transactions: r.transactions || [], balances: r.balances || [], institutions: r.institutions || [] }; });
+    },
+    disconnect: function (connectionId) { return callApi("DELETE", "/connections/" + connectionId, { vaultKey: vaultKey() }).catch(function () { return true; }); },
+    redeem: function (code) { return callApi("POST", "/entitlement", { code: code }); },
+    // Background device sync: the FULL store is AES-GCM-encrypted HERE with
+    // the device vault key before upload — the relay only ever holds
+    // ciphertext it cannot read (vaultKey is never sent on these calls).
+    snapPush: function (plain) {
+      return importVaultAes().then(function (k) {
+        var iv = rnd(12);
+        return crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, k, new TextEncoder().encode(plain)).then(function (ct) {
+          return callApi("PUT", "/snapshot", { blob: b64(iv) + "." + b64(new Uint8Array(ct)) });
+        });
+      });
+    },
+    snapPull: function () {
+      return callApi("GET", "/snapshot").then(function (r) {
+        if (!r || !r.blob) return null;
+        var parts = String(r.blob).split(".");
+        var iv = Uint8Array.from(atob(parts[0]), function (c) { return c.charCodeAt(0); });
+        var ct = Uint8Array.from(atob(parts[1]), function (c) { return c.charCodeAt(0); });
+        return importVaultAes().then(function (k) { return crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, k, ct); })
+          .then(function (buf) { return new TextDecoder().decode(buf); });
+      }).catch(function () { return null; });
+    },
+  };
+  function importVaultAes() {
+    var raw = Uint8Array.from(atob(vaultKey()), function (c) { return c.charCodeAt(0); });
+    return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+  }
+  root.BankProviderRelay = relay;
+
+  // Plaid provider — no per-user account: the user just logs into their bank via
+  // Plaid Link. Shares the relay's fetch/disconnect (same Worker endpoints,
+  // same on-device keys); only the LINK step differs (mode "plaid-link"). The
+  // client loads Plaid's Link SDK on demand and opens it with the link token.
+  root.BankProviderPlaid = {
+    provider: "plaid", label: "Plaid", readOnly: true, mode: "plaid-link",
+    startLink: function () { return callApi("POST", "/plaid/link-token").then(function (r) { return { mode: "plaid-link", linkToken: r.linkToken }; }); },
+    complete: function (session, cred) { return callApi("POST", "/connections", { publicToken: cred && cred.publicToken, institution: cred && cred.institution, vaultKey: vaultKey() }); },
+    listAccounts: relay.listAccounts,
+    fetchTransactions: relay.fetchTransactions,
+    disconnect: relay.disconnect,
+  };
+})(typeof globalThis !== "undefined" ? globalThis : (typeof self !== "undefined" ? self : this));
