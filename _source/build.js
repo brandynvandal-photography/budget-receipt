@@ -57,7 +57,8 @@ const sha = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 
 console.log("wrote dist/index.html  " + (Buffer.byteLength(html) / 1024).toFixed(1) + " KB  sha256:" + sha(html));
 
 if (process.argv.includes("--check")) {
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  // any <script ...> ... </script ...>, any case (only our own output is scanned)
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi)].map((m) => m[1]);
   scripts.forEach((s, i) => new vm.Script(s, { filename: "inline-script-" + i + ".js" }));
   console.log("check: " + scripts.length + " inline scripts parse");
 }
