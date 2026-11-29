@@ -69,7 +69,7 @@
         return crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, k, new TextEncoder().encode(plain)).then(function (ct) {
           return callApi("PUT", "/snapshot", { blob: b64(iv) + "." + b64(new Uint8Array(ct)) });
         });
-      });
+      }).then(function (r) { snapMark(true); return r; }, function (e) { snapMark(false, e); throw e; });
     },
     snapPull: function () {
       return callApi("GET", "/snapshot").then(function (r) {
@@ -79,9 +79,26 @@
         var ct = Uint8Array.from(atob(parts[1]), function (c) { return c.charCodeAt(0); });
         return importVaultAes().then(function (k) { return crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, k, ct); })
           .then(function (buf) { return new TextDecoder().decode(buf); });
-      }).catch(function () { return null; });
+      }).then(function (v) { pullFailed = false; snapMark(true); return v; }, function (e) {
+        // Still resolves null (callers expect that), but remembers it FAILED:
+        // a failed pull is "unknown", not "the cloud is empty" — the app must
+        // not push over the cloud copy until a pull succeeds.
+        pullFailed = true; snapMark(false, e); return null;
+      });
     },
+    lastPullFailed: function () { return pullFailed; },
   };
+  // Device-sync status for Settings › Sync across devices (and the
+  // diagnostic report): last good round-trip time, last error.
+  var pullFailed = false;
+  function snapMark(ok, err) {
+    try {
+      var st = JSON.parse(localStorage.getItem("stash.snap.status") || "{}") || {};
+      if (ok) { st.at = Date.now(); st.err = ""; }
+      else { st.err = String((err && err.message) || err || "error").slice(0, 80); st.errAt = Date.now(); }
+      localStorage.setItem("stash.snap.status", JSON.stringify(st));
+    } catch (e) {}
+  }
   function importVaultAes() {
     var raw = Uint8Array.from(atob(vaultKey()), function (c) { return c.charCodeAt(0); });
     return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);

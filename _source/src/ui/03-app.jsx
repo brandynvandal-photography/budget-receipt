@@ -117,6 +117,13 @@ function App() {
       snapRef.current.pulled = true;
       P.snapPull()
         .then((remoteStr) => {
+          // A FAILED pull (offline, relay down) is "unknown", not "empty":
+          // don't push over the cloud copy — retry the pull on the next
+          // change or when the app comes back to the foreground.
+          if (P.lastPullFailed && P.lastPullFailed()) {
+            snapRef.current.pulled = false;
+            return;
+          }
           let remote = null;
           try {
             remote = remoteStr ? JSON.parse(remoteStr) : null;
@@ -148,6 +155,16 @@ function App() {
     }
     if (snapRef.current.pullDone) schedulePush();
   }, [data, bootLoaded, rev]);
+  // Foreground: if the boot pull failed, try again now (the snapshot effect
+  // re-runs on rev and pulls while snapRef.pulled is false).
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === "visible" && !snapRef.current.pullDone && !snapRef.current.pulled)
+        setRev((n) => n + 1);
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
   useEffect(() => {
     let live = true;
     STORE.load()

@@ -1327,6 +1327,11 @@ function Main({
     );
     L.push("connections: " + (links.join(" | ") || "none"));
     L.push("roles: " + JSON.stringify(data.sfMap || {}));
+    const ds = deviceSyncStatus();
+    L.push(
+      "device sync: " +
+        (ds.on ? (ds.at ? "last ok " + new Date(ds.at).toISOString() : "never ok") + (ds.err ? " · last error: " + ds.err : "") : "off"),
+    );
     L.push("anchor: " + JSON.stringify(settings.bankAnchor || null));
     const flg = (x) =>
       [x.isTransfer ? "XFER" : "", x.billCovered ? "COVERED" : "", x.xferExempt ? "PINNED" : ""]

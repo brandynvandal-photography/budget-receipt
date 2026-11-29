@@ -542,6 +542,16 @@ function relTime(ms) {
   const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return age < 20 * 3600e3 && d.getDate() === new Date().getDate() ? time : d.toLocaleDateString([], { weekday: "short" }) + " " + time;
 }
+// Device sync (relay snapshot) status recorded by BankProviderRelay:
+// { at: last good round-trip ms, err: last error message ("" when fine) }.
+function deviceSyncStatus() {
+  let st = {};
+  try {
+    st = JSON.parse(localStorage.getItem("stash.snap.status") || "{}") || {};
+  } catch (e) {}
+  const on = !!(window.__stashHasRelayId && window.__stashHasRelayId());
+  return { on, at: st.at || 0, err: on ? st.err || "" : "" };
+}
 function shortDate(iso) {
   const d = new Date(iso + "T12:00");
   return d.toLocaleDateString(CURRENT_LANG === "en" ? "en-US" : CURRENT_LANG, { weekday: "short", month: "short", day: "numeric" });

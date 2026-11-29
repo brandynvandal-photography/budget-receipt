@@ -417,25 +417,6 @@ body{background:linear-gradient(180deg,#16413a 0px,#10302b 300px,#0a1614 680px) 
 .foot,.footnote{color:var(--muted)}
 
 /* collapsible settings sections */
-.card.acc{padding:0;overflow:hidden}
-.acc-head{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;
-  background:transparent;border:none;padding:16px;cursor:pointer;text-align:left;
-  font:inherit;color:var(--ink)}
-.acc-txt{display:flex;flex-direction:column;gap:3px;min-width:0}
-.acc-title{font-size:var(--t-body);font-weight:700;letter-spacing:-.01em;color:var(--ink)}
-.acc-cap{font-size:var(--t-footnote);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.acc-chev{color:var(--muted);flex:0 0 auto;transition:transform .18s ease}
-.acc.open > .acc-head .acc-chev{transform:rotate(180deg)}
-.acc.open .acc-head{padding-bottom:8px}
-.acc-body{padding:0 16px 16px}
-.acc-body .hint{font-size:var(--t-caption);color:var(--muted);margin-top:10px}
-/* nested dropdowns (groups inside a group) */
-.acc .acc{background:transparent;border:none;border-radius:0;margin-bottom:0;
-  border-top:1px solid var(--grid);overflow:visible}
-.acc .acc .acc-head{padding:13px 2px}
-.acc .acc.open .acc-head{padding-bottom:6px}
-.acc .acc .acc-body{padding:0 2px 14px}
-.acc .acc .acc-title{font-size:var(--t-sub)}
 
 /* ===== interactive polish (v41): animated numbers + live decider ===== */
 .bank-val,.mt-val{font-variant-numeric:tabular-nums}
@@ -714,7 +695,6 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,la
   .sheet{background:color-mix(in srgb, var(--surface) 80%, transparent);-webkit-backdrop-filter:blur(32px) saturate(1.6);backdrop-filter:blur(32px) saturate(1.6);box-shadow:inset 0 1px 0 rgba(255,255,255,.09), 0 -10px 44px rgba(0,0,0,.45)}
   .lockgate,.onboard{background:color-mix(in srgb, var(--page) 78%, transparent);-webkit-backdrop-filter:blur(28px);backdrop-filter:blur(28px)}
   .card{background:color-mix(in srgb, var(--surface) 74%, transparent);-webkit-backdrop-filter:blur(14px) saturate(1.25);backdrop-filter:blur(14px) saturate(1.25);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
-  .acc .acc{background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
   .bill-toast,.sw-update,.undo-toast{-webkit-backdrop-filter:blur(20px) saturate(1.5);backdrop-filter:blur(20px) saturate(1.5)}
   .addbtn{box-shadow:0 8px 24px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.25)}
 }
@@ -728,8 +708,8 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,la
    reads as faint. */
 @media (prefers-contrast: more){
   :root{--ring:rgba(255,255,255,.30);--grid:#4a6a60;--muted:#c4dbd1;--ink2:#e1eee8}
-  button,input,select,.card,.acc{border-color:var(--ink2)}
-  .verdict b,.acc-title{letter-spacing:0}
+  button,input,select,.card{border-color:var(--ink2)}
+  .verdict b,.navrow-t{letter-spacing:0}
 }
 @media (prefers-reduced-motion:reduce){.lock-dots.shake{animation:none}.lock-key:active{transform:none}}
 /* iOS/macOS "Reduce Motion": collapse every transition and animation to a
@@ -928,3 +908,17 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,la
 .nc-axis{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;margin-top:6px;text-align:center;
   font-size:var(--t-caption);font-weight:600;color:var(--muted)}
 .nc-axis .on{color:var(--ink)}
+/* Settings: grouped rows, one level deep; each row opens a page */
+.setgroup{padding:6px 16px 4px;margin-bottom:14px}
+.setgroup-h{margin:10px 0 2px;font-size:var(--t-caption);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.setgroup .navrow{border-top:1px solid var(--grid)}
+.setgroup .setgroup-h + .navrow{border-top:0}
+.setpage{padding:16px;margin-bottom:14px}
+.setpage .setgroup-h{margin-top:0;margin-bottom:8px}
+.backlink{display:inline-flex;align-items:center;gap:6px;min-height:40px;margin-top:6px;padding:0 4px 0 0;border:0;background:none;
+  color:var(--accent);font:inherit;font-size:var(--t-sub);font-weight:650;cursor:pointer}
+.backlink span{font-size:var(--t-title3);line-height:1}
+.backlink + .screen-title{margin-top:2px}
+.setpage .syncline{margin-top:12px}
+.setpage .hint,.setpage .sub{font-size:var(--t-footnote);color:var(--muted);line-height:1.5;margin-top:10px}
+.setpage .btn-row .hint{flex-basis:100%;margin-top:2px}
