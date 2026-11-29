@@ -9,14 +9,12 @@ inmystash.com.
 
 This project was **recovered from the live production build** (build
 `2026-07-23.45`, deployed 2026-09-10) by splitting its single `index.html`
-back into modules. `npm run check` proves the rebuild is byte-identical to
-`reference-live-index.html`.
+back into modules, then (build .46) converting the compiled UI back to JSX:
+a codemod turned every `React.createElement` into JSX and the result was
+proven AST-equivalent to the live build before any change was made. It now
+lives in this repo under `_source/` (GitHub Pages skips `_`-prefixed
+folders, so it is not served).
 
-What that means:
-- `src/app.js` is the UI **as compiled from JSX** (plain JS with
-  `React.createElement`, comments preserved). It's fully editable. Converting
-  it back to JSX is optional — if you do, add esbuild and a compile step, and
-  keep `npm run check` meaningful by regenerating the reference afterward.
 - Releases were previously built from a **separate private source repo**
   (release commits say `QA-promoted, source <sha>`; latest source sha
   `53a087830bff85b216db94633777ae5ccb2f3dc3`). That repo also holds the
@@ -26,16 +24,18 @@ What that means:
 
 ## Commands
 
+    npm install     # once: sucrase (the JSX compiler) is the only dependency
     npm run build   # src/ + vendor/ -> dist/index.html (+ public/ files)
-    npm run check   # build, then verify byte-identical to the live build
+    npm run check   # build, syntax-check every inline script, run the tests
     npm test        # money-math, receipt-parser and sync-merge suites (node)
+    npm run deploy  # check, then copy dist/ to the repo root (the live site)
     npm run serve   # serve dist/ on http://localhost:5173
 
-No dependencies to install. Node 18+.
+Node 18+.
 
 ## Layout
 
-    src/index.template.html   page shell; @@INCLUDE:path@@ markers, CSP, boot splash
+    src/index.template.html   page shell; @@INCLUDE:path@@ and @@JSX:dir@@ markers, CSP, boot splash
     src/styles/boot-critical.css, src/styles/app.css
     vendor/                   React 18 + ReactDOM UMD (inlined so the app works offline)
     src/core.js               BudgetCore — integer-cents money math, verdicts, projections
@@ -45,8 +45,18 @@ No dependencies to install. Node 18+.
                               settingsTs plan clock) + legacy GitHub transport
     src/bank-provider-relay.js BankProviderRelay — client for the Cloudflare relay
     src/receipt.js            on-device OCR parsing (Tesseract.js loaded from jsdelivr)
-    src/app.js                all UI (App, Main, SimpleHome, Activity, AddSheet, Settings,
-                              BankConnect, Onboarding, LockGate, …)
+    src/ui/*.jsx              all UI, one file per area, concatenated IN FILENAME ORDER into
+                              one script and compiled by sucrase (they share one top-level
+                              scope, like the old app.js — no imports/exports):
+                                01-setup      constants, MIGRATIONS, strings, formatters, helpers
+                                02-primitives MoneySplit, MoneyInput, SwipeRow, DragSheetShell, Fab,
+                                              InboxSheet, animations, LogoMark/PocketMark, icons
+                                03-app        App: load/save, PIN gate, device-sync snapshot effect
+                                04-lock 05-banks 06-onboarding (+ CommitmentsSetup)
+                                07-main       Main: derived money state, mutations, tab routing
+                                08-home       SimpleHome    09-trends  NetChart, Trends
+                                10-activity   Activity      11-add-sheet  AddSheet (+ OCR)
+                                12-settings   Settings      13-boot    mount
     src/sw-register.js        service-worker registration
     src/tests/*.js            shared suites, also run by the in-app "Run self-check"
     public/                   sw.js, manifest, icons, privacy.html, terms.html, CNAME
@@ -67,8 +77,18 @@ the page loads them in template order. Keep that order.
   stale. Changing the plan revives a deleted current-month deposit.
 - **The Monthly plan syncs by its own clock** (`settingsTs`), not the blob's
   `updatedAt` (auto-writes bump that).
-- **Schema changes need a migration** in `MIGRATIONS` (app.js; currently
-  `SCHEMA_VERSION = 12`). Bump `BUILD_ID` for every release.
+- **Schema changes need a migration** in `MIGRATIONS` (01-setup.jsx; currently
+  `SCHEMA_VERSION = 13`). Bump `BUILD_ID` for every release.
+- **Entries carry `_c` (created) and `_m` (modified).** Bank/savings anchors
+  count entries *created* after the anchor (`createdAt()`); `_m` is only the
+  sync clock. Comparing `_m` made edited old entries re-count (fixed in .46).
+- **Home has one money basis:** free to spend = bank − floor − bills still due
+  (or the month's in − out − bills without a bank). The headline, the answer
+  tiles and every verdict sentence use it. Answers are whole dollars; amounts
+  you have are floored, shortfalls rounded up.
+- **Design tokens** live at the top of `app.css` (one theme: pine, always
+  dark). Use `var(--t-*)` type steps and the colour tokens; muted text is
+  tuned for 4.5:1 contrast. Money fields use `MoneyInput`.
 - **The public repo must never contain personal data.** `seed-hosted.js`
   stays synthetic. Scan before deploying.
 - Verify UI changes in a real headless browser (Playwright) before shipping,
@@ -91,7 +111,8 @@ the page loads them in template order. Keep that order.
 ## Known problem: device sync is unreliable (fix next)
 
 Device sync now rides the relay snapshot (`snapPull` / `snapPush`, the
-snapshot effect in `App` in app.js). Defects found in build .45:
+snapshot effect in `App`, 03-app.jsx). Defects found in build .45 — #3 is
+partly fixed in .46 (see below):
 
 1. **Pull happens once per launch** (`snapRef.current.pulled`) — plus a full
    reload on the first foreground of a new day. An open/resumed app never sees
@@ -101,7 +122,11 @@ snapshot effect in `App` in app.js). Defects found in build .45:
    any change without pulling first, so a stale device clobbers newer changes.
    Fix: pull → merge → push, with a version/etag check on `PUT /snapshot`
    (needs relay support; retry on conflict).
-3. **Errors are swallowed.** `snapPull` returns null on any failure and the
+3. **Errors are swallowed.** *(.46: the relay client now records the last
+   good round-trip and last error — shown in Settings › Sync across devices
+   and the diagnostic report — and a failed pull no longer leads to a push;
+   the pull is retried on the next change or foreground. Still open: push
+   without a version check, see #2.)* `snapPull` returns null on any failure and the
    push `.catch(() => {})`s. Worse: a failed pull leaves `remoteHadData`
    false, so the empty-store guard doesn't protect the cloud copy. Fix: treat a
    failed pull as "unknown" and never push until a pull succeeds; surface
@@ -116,7 +141,8 @@ snapshot effect in `App` in app.js). Defects found in build .45:
 
 ## Deploying
 
-Run `npm run build`, then publish the contents of `dist/` to the root of
-`brandynvandal-photography/budget-receipt` (GitHub Pages; custom domain via
-`CNAME` → app.inmystash.com). The service worker serves HTML network-first,
+`npm run deploy` builds, checks, and copies `dist/` to the root of this repo
+(`brandynvandal-photography/budget-receipt`, GitHub Pages from `main`; custom
+domain via `CNAME` → app.inmystash.com). Commit the root files with the
+source change. The service worker serves HTML network-first,
 so a deploy shows up on next launch.

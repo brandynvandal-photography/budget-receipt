@@ -403,18 +403,21 @@ function CommitmentsSetup({ settings, setSetting }) {
       <div className="cm-add">
         <input
           className="cm-in cm-name-in"
+          aria-label="Bill name"
           placeholder="Name (e.g. Rent)"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <MoneyInput
           className="cm-in cm-amt-in"
-          placeholder="0"
+          placeholder="Amount"
+          aria-label="Amount"
           value={amt}
           onChange={(e) => setAmt(e.target.value)}
         />
         <input
           className="cm-in cm-day-in"
+          aria-label="Day of the month it's due"
           type="number"
           inputMode="numeric"
           min={1}

@@ -826,3 +826,9 @@ input.money{padding-left:28px !important;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='16'%3E%3Ctext x='0' y='13' font-family='system-ui,-apple-system,sans-serif' font-size='15' font-weight='600' fill='%239abaad'%3E$%3C/text%3E%3C/svg%3E") !important;
   background-repeat:no-repeat !important;background-position:12px 50% !important;background-size:10px 16px !important;
   font-variant-numeric:tabular-nums}
+/* Connection source: label above a full-width select that can shrink (the
+   long option text used to push it ~100px past the card edge) */
+.bank-src{flex-wrap:wrap;gap:6px 10px}
+.bank-src select{flex:1 1 200px;min-width:0;max-width:100%;text-overflow:ellipsis}
+.setpage{overflow-wrap:anywhere}
+@media (max-width:360px){.ask-card .ask-title{font-size:var(--t-title3);padding:0 34px}}
