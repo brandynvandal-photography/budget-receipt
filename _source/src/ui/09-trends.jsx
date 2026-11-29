@@ -205,7 +205,7 @@ function Trends(p) {
             className="sub"
             style={{
               marginTop: 6,
-              fontSize: 14,
+              fontSize: "var(--t-sub)",
               color: "var(--ink2)",
             }}
           >

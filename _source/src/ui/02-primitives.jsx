@@ -402,7 +402,7 @@ function InboxSheet({ rows, unmapped, categories, merchantMap, importInbox, clos
                     <div
                       style={{
                         color: "var(--muted)",
-                        fontSize: 12,
+                        fontSize: "var(--t-caption)",
                       }}
                     >
                       {bc != null ? money(bc) : ""}
@@ -455,7 +455,7 @@ function InboxSheet({ rows, unmapped, categories, merchantMap, importInbox, clos
                       style={{
                         alignSelf: "center",
                         color: "var(--muted)",
-                        fontSize: 12,
+                        fontSize: "var(--t-caption)",
                       }}
                     >
                       {monthShort(C.monthOf(r.date))} {+r.date.slice(8, 10)}

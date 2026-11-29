@@ -150,7 +150,7 @@ function Activity(p) {
         className="btn quiet"
         style={{
           padding: "4px 10px",
-          fontSize: 12,
+          fontSize: "var(--t-caption)",
           flex: "none",
         }}
         onClick={() => (isInc ? reclassIncome(r.id, true) : reclassTxn(r.id, true))}
@@ -592,7 +592,7 @@ function Activity(p) {
                   className="btn quiet"
                   style={{
                     padding: "4px 8px",
-                    fontSize: 12,
+                    fontSize: "var(--t-caption)",
                     flex: "none",
                   }}
                   title="Not income — it's a transfer"

@@ -286,7 +286,6 @@ function SimpleHome(p) {
   const daysLeft = inProgress ? Math.max(0, daysInMo - dayNum) : 0;
   const [amt, setAmt] = useState("");
   const [bucket, setBucket] = useState(null);
-  const [askFocus, setAskFocus] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const askRef = useRef(null);
   const cents = C.parseDollars(amt.replace(/\.$/, ""));
@@ -371,10 +370,18 @@ function SimpleHome(p) {
     trajectory,
     daysLeft: payHorizon ? daysToPay : inProgress ? daysRemaining : null,
   };
+  // ONE basis for every number on Home: "free to spend" = what the horizon
+  // has (bank − floor until payday / rest of month, or the month's in − out
+  // without a bank) MINUS the bills still due. The headline, the "after
+  // this" tile, the per-day tile and every verdict sentence are measured
+  // against it, so the screen never shows two different "what's left"s.
+  // Month horizon with a real bank used to ignore the bill hold in the month
+  // math (only the bank check saw it) — feed the engine the same free figure.
+  const monthWithBank = !payHorizon && !flHorizon && availableNow != null;
+  const vLeftIn = monthWithBank ? vLeft - reservedC : vLeft;
+  const vProjIn = monthWithBank && vProjected != null ? vProjected - reservedC : vProjected;
   const v =
-    cents != null && cents > 0 && bucket
-      ? C.simpleVerdict(cents, vLeft, vProjected, vPerDay, leniency, vCtx)
-      : null;
+    cents != null && cents > 0 && bucket ? C.simpleVerdict(cents, vLeftIn, vProjIn, vPerDay, leniency, vCtx) : null;
   const prevVerdict = useRef(null);
   useEffect(() => {
     const cur = v ? v.verdict : null;
@@ -385,65 +392,66 @@ function SimpleHome(p) {
   }, [v && v.verdict]);
   const periodTail = payHorizon ? "until payday" : "this month";
   const periodDaysN = payHorizon ? daysToPay : daysRemaining;
-  // A negative figure never reads as one on a phone (the sign wraps away); say it in words.
-  const shortfall = (c) => (c < 0 ? money(-c) + " short" : money(c) + " left");
-  // Rates and thresholds read as whole dollars, floored so they never overstate.
+  // Whole dollars everywhere on this screen's answers. Amounts you HAVE are
+  // floored (never overstate); amounts you're SHORT are rounded up (never
+  // understate). Real account and transaction amounts keep their cents.
   const wholeDollars = (c) => fmt0(Math.floor(Math.max(0, c || 0) / 100) * 100);
-  const vLeftShown = availableNow == null ? vLeft - reservedC : vLeft;
+  const shortBy = (c) => fmt0(Math.ceil(Math.max(0, c || 0) / 100) * 100);
+  const leftOrShort = (c) => (c < 0 ? shortBy(-c) + " short" : wholeDollars(c) + " left");
+  const freeNow = vLeft - reservedC;
+  const vLeftShown = freeNow;
+  const freeAfter = v ? freeNow - cents : null;
   // Two rates make the pace actionable: what you're spending per day now
   // (the projection's own rate) and what's left per day for the stretch.
   const paceNow = dayNum >= 3 ? C.paceRate(variableSpendMTD, dayNum, burn) : null;
-  const perDayLeft =
-    periodDaysN > 0 && vLeftShown != null ? Math.floor(Math.max(0, vLeftShown) / periodDaysN) : vPerDay;
+  const perDayLeft = periodDaysN > 0 ? Math.floor(Math.max(0, freeNow) / periodDaysN) : vPerDay;
+  const rcDays = periodDaysN > 0 ? periodDaysN : null;
+  const rcPerDayAfter = v && rcDays ? Math.max(0, Math.floor(freeAfter / rcDays)) : null;
+  const billsNote = reservedC > 0 ? " That's after " + wholeDollars(reservedC) + " for bills still due." : "";
   const copy =
     v &&
     {
       bank: {
-        ic: "\u2715",
+        ic: "✕",
         head: tr("v_stash"),
         sub:
-          (settings.balanceFloor || 0) > 0
-            ? "That would drop you to " +
-              money(v.bankAfter || 0) +
-              " \u2014 under the " +
-              money(settings.balanceFloor) +
+          floorC > 0
+            ? "That would drop your bank to " +
+              fmt0(v.bankAfter || 0) +
+              " — under the " +
+              wholeDollars(floorC) +
               " floor you set."
-            : "That's more than what's in the bank \u2014 you have " + money(v.bank || 0) + " right now.",
+            : "That's more than what's in the bank — you have " + wholeDollars(v.bank || 0) + " right now.",
       },
       cushion: {
-        ic: "\u2715",
+        ic: "✕",
         head: tr("v_stash"),
         sub:
-          "Even your safety net can't cover this \u2014 bank + savings comes to " + money(totalCushion) + ".",
+          "Even your safety net can't cover this — bank + savings comes to " + wholeDollars(totalCushion) + ".",
       },
       net: {
-        ic: "\u25b3",
+        ic: "△",
         head: tr("v_safetynet"),
         sub:
-          "An emergency is what it's for \u2014 you'd have " +
-          money(v.netAfter || 0) +
+          "An emergency is what it's for — you'd have " +
+          wholeDollars(v.netAfter || 0) +
           " of cover left" +
-          (v.runwayAfter != null && v.runwayAfter !== Infinity
-            ? " (\u2248 " + v.runwayAfter.toFixed(1) + " mo)"
-            : "") +
+          (v.runwayAfter != null && v.runwayAfter !== Infinity ? " (≈ " + v.runwayAfter.toFixed(1) + " mo)" : "") +
           ".",
       },
       dent: {
-        ic: "\u25B3",
+        ic: "△",
         head: tr("v_pinch"),
-        sub:
-          "It fits your budget, but it drops your safety net below your " +
-          settings.targetRunway +
-          "-month goal.",
+        sub: "It fits, but it drops your safety net below your " + settings.targetRunway + "-month goal.",
       },
       squeeze: {
-        ic: "\u25B3",
+        ic: "△",
         head: tr("v_pinch"),
         sub:
           "It fits, but it cuts what you can spend each day from " +
           wholeDollars(perDayLeft) +
           " to " +
-          wholeDollars(v.perDayAfter) +
+          wholeDollars(rcPerDayAfter) +
           " for the " +
           periodDaysN +
           " days " +
@@ -451,44 +459,38 @@ function SimpleHome(p) {
           ".",
       },
       left: {
-        ic: "\u2715",
+        ic: "✕",
         head: tr("v_stash"),
         sub:
-          "That's more than you have left \u2014 you'd be " +
-          money(-v.leftAfter) +
-          " past " +
-          (payHorizon
-            ? "your buffer until payday"
-            : flHorizon
-              ? "what's in the bank this month"
-              : v.heldManual > 0
-                ? "what's left after bills held"
-                : "what came in this month") +
-          ".",
+          "That's more than you have free — you'd be " +
+          shortBy(-freeAfter) +
+          " short " +
+          periodTail +
+          (reservedC > 0 ? ", counting " + wholeDollars(reservedC) + " for bills still due." : "."),
       },
       pace: {
-        ic: "\u2715",
+        ic: "✕",
         head: tr("v_stash"),
         sub:
           (payHorizon ? "It would tip you into the red: " : "It would tip the month into the red: ") +
           (paceNow != null ? "at about " + fmt0(paceNow) + "/day" : "at your pace") +
           (payHorizon
-            ? " you'd be " + shortfall(v.projAfter) + " at payday."
-            : " you'd end " + monthLabel(month) + " " + shortfall(v.projAfter) + ".") +
+            ? " you'd be " + leftOrShort(v.projAfter) + " at payday."
+            : " you'd end " + monthLabel(month) + " " + leftOrShort(v.projAfter) + ".") +
           (perDayLeft != null ? " Skip it and " + wholeDollars(perDayLeft) + "/day keeps you even." : ""),
       },
       mostleft: {
-        ic: "\u25B3",
+        ic: "△",
         head: tr("v_pinch"),
         sub:
-          "It's most of what's left \u2014 only " +
-          money(v.leftAfter) +
-          " would remain " +
+          "It's most of what's free — only " +
+          wholeDollars(freeAfter) +
+          " would stay free " +
           (payHorizon ? "until payday" : "for the rest of " + monthLabel(month)) +
           ".",
       },
       trend: {
-        ic: v.verdict === "RED" ? "\u2715" : "\u25B3",
+        ic: v.verdict === "RED" ? "✕" : "△",
         head: v.verdict === "RED" ? tr("v_stash") : tr("v_need"),
         sub:
           (paceNow != null
@@ -496,87 +498,78 @@ function SimpleHome(p) {
               fmt0(paceNow) +
               "/day. " +
               wholeDollars(perDayLeft) +
-              "/day is what's left " +
+              "/day is what's free " +
               periodTail +
               ", so even"
             : "Even") +
           " without this you'd " +
           (payHorizon
-            ? "be " + shortfall(vProjected == null ? 0 : vProjected) + " at payday."
-            : "end " + monthLabel(month) + " " + shortfall(vProjected == null ? 0 : vProjected) + "."),
+            ? "be " + leftOrShort(vProjIn == null ? 0 : vProjIn) + " at payday."
+            : "end " + monthLabel(month) + " " + leftOrShort(vProjIn == null ? 0 : vProjIn) + "."),
       },
       bigday: {
-        ic: "\u25B3",
+        ic: "△",
         head: tr("v_pinch"),
         sub:
           "That's " +
           (perDayLeft ? Math.round(cents / perDayLeft) : 0) +
-          " days of budget in one go \u2014 about " +
+          " days of budget in one go — about " +
           wholeDollars(perDayLeft) +
-          "/day is left " +
+          "/day is free " +
           periodTail +
           ".",
       },
       want: {
-        ic: "\u25B3",
+        ic: "△",
         head: tr("v_pinch"),
         sub:
-          "That's a big bite of your cash for a want \u2014 you'd have " +
-          money(v.bankAfter || 0) +
-          " left in the bank.",
+          "That's a big bite for a want — " +
+          (freeNow > 0 ? Math.round((cents / freeNow) * 100) + "% of the " + wholeDollars(freeNow) + " you have free " + periodTail : "more than you have free " + periodTail) +
+          ".",
       },
       float: {
-        ic: v.verdict === "RED" ? "\u2715" : "\u25B3",
+        ic: v.verdict === "RED" ? "✕" : "△",
         head: v.verdict === "RED" ? tr("v_stash") : tr("v_need"),
-        sub:
-          "That would leave " +
-          money(v.bankAfter || 0) +
-          " in the bank \u2014 under what next month's bills need.",
+        sub: "That would leave " + fmt0(v.bankAfter || 0) + " in the bank — under what next month's bills need.",
       },
       reserved: {
-        ic: v.verdict === "RED" ? "\u2715" : "\u25B3",
+        ic: v.verdict === "RED" ? "✕" : "△",
         head: v.verdict === "RED" ? tr("v_stash") : tr("v_need"),
         sub:
           "This dips into the " +
-          money(v.reservedAfter || 0) +
-          " set aside for bills still due this month \u2014 you'd have " +
-          money(v.bankAfter || 0) +
-          " in the bank.",
+          wholeDollars(reservedC) +
+          " held for bills still due — you'd be " +
+          shortBy(-freeAfter) +
+          " short when they come out.",
       },
       ok: {
-        ic: "\u2713",
+        ic: "✓",
         head: tr("v_spend"),
         sub:
-          (leniency > 1 && cents > (vPerDay || 0) * 3
-            ? "Essentials get some slack \u2014 you'd have " +
-              money(v.leftAfter) +
-              " left " +
+          (freeAfter < 0
+            ? "Emergencies come first — this dips " + shortBy(-freeAfter) + " into money held for bills."
+            : (leniency > 1 && cents > (vPerDay || 0) * 3 ? "Essentials get some slack — you'd" : "You'd") +
+              " still have " +
+              wholeDollars(freeAfter) +
+              " free " +
               periodTail +
-              "."
-            : "You'd still have " + money(v.leftAfter) + " left " + periodTail + ".") +
+              "." +
+              billsNote) +
           (leniency <= 1 && (settings.savingsGoal || 0) > 0 && savedTotal < settings.savingsGoal
-            ? " Or stash it \u2014 " +
-              money(cents) +
-              " closer to your " +
-              fmt0(settings.savingsGoal) +
-              " goal."
-            : "") +
-          (v.heldManual > 0 ? " That's after " + money(v.heldManual) + " held for bills." : ""),
+            ? " Or stash it — " + fmt0(cents) + " closer to your " + fmt0(settings.savingsGoal) + " goal."
+            : ""),
       },
     }[v.reason];
   // Survival stance: say plainly why the answer is firmer than the month math.
   if (copy && v.stance === "survival") {
-    if (v.tier === "hard" && v.verdict === "AMBER")
-      copy.sub += " Your safety net is thin right now \u2014 plan for it.";
+    if (v.tier === "hard" && v.verdict === "AMBER") copy.sub += " Your safety net is thin right now — plan for it.";
     else if (v.tier === "soft") copy.sub += " Money's tight this stretch.";
   }
   // The receipt under every answer: the same three numbers each time, so the
-  // answer turns into a plan — what's left after this, the pace to hold for
-  // the days that remain (days-to-payday lives here now, not on the top
-  // card), and the amount that would still get a green answer.
-  const rcDays = periodDaysN > 0 ? periodDaysN : null;
-  const rcPerDayAfter = v && rcDays ? Math.max(0, Math.floor(v.leftAfter / rcDays)) : null;
-  const rcFine = v ? C.maxGreen(vLeft, vProjected, vPerDay, leniency, vCtx, Math.max(cents, vLeft, 0)) : null;
+  // answer turns into a plan — what's free after this, the pace to hold for
+  // the days that remain, and the largest amount that would still get a
+  // green answer.
+  const rcFine = v ? C.maxGreen(vLeftIn, vProjIn, vPerDay, leniency, vCtx, Math.max(cents, vLeftIn, 0)) : null;
   const rcBucketFor =
     {
       emergency: "for an emergency",
@@ -604,16 +597,20 @@ function SimpleHome(p) {
     <div className="tilerow receipt" aria-label="What this does">
       <div className="minitile">
         <div className="mt-label">{tr("r_after")}</div>
-        <div className="mt-val">
-          {v.leftAfter < 0 ? fmt0(-v.leftAfter) + " short" : wholeDollars(v.leftAfter)}
+        <div className={"mt-val" + (freeAfter < 0 ? " neg" : "")}>
+          {freeAfter < 0 ? shortBy(-freeAfter) + " short" : wholeDollars(freeAfter)}
         </div>
         <div className="mt-note">
-          {v.leftAfter < 0 ? "past what's left" : "of " + wholeDollars(vLeftShown)}
+          {freeAfter < 0
+            ? reservedC > 0
+              ? "for bills due"
+              : "past what's free"
+            : "of " + wholeDollars(freeNow) + " free"}
         </div>
       </div>
       <div className="minitile">
         <div className="mt-label">{tr("r_perday")}</div>
-        <div className="mt-val">{rcPerDayAfter != null ? wholeDollars(rcPerDayAfter) : "\u2014"}</div>
+        <div className="mt-val">{rcPerDayAfter != null ? wholeDollars(rcPerDayAfter) : "—"}</div>
         <div className="mt-note">{rcDaysNote}</div>
       </div>
       <div className="minitile">
@@ -637,11 +634,7 @@ function SimpleHome(p) {
   const logAsk = () => {
     if (!(cents > 0) || !addTxn) return;
     const cat = BUCKET_CAT[bucket] || "gen";
-    const bl = (
-      C.SPEND_BUCKETS.find((b) => b.id === bucket) || {
-        label: "Spend",
-      }
-    ).label;
+    const bl = (C.SPEND_BUCKETS.find((b) => b.id === bucket) || { label: "Spend" }).label;
     addTxn({
       date: TODAY,
       merchant: "Asked · " + bl,
@@ -666,21 +659,18 @@ function SimpleHome(p) {
     setBucket(null);
   };
   const buckets = C.SPEND_BUCKETS;
-  // jar levels: savings fills toward the goal; the month's jar drains as
-  // spending eats the income (empty + red once overspent)
-  const savingsLevel =
-    (settings.savingsGoal || 0) > 0 ? savedTotal / settings.savingsGoal : savedTotal > 0 ? 0.55 : 0;
   const goSet = (grp) => {
     try {
       localStorage.setItem("stash.open", grp);
     } catch (e) {}
     p.setTab("settings");
   };
+  const hasBankLink = (settings.bankLinks || []).length > 0;
   // "Make answers real": the onboarding's closing checklist, carried onto Home
   // until each item is done or the person hides it (a synced setting, so it
   // hides on every device).
   const ckItems = [];
-  if (!(settings.bankLinks || []).length && availableNow == null && !(monthIncomeC > 0))
+  if (!hasBankLink && availableNow == null && !(monthIncomeC > 0))
     ckItems.push({
       k: "in",
       t: "Log your income, or connect a bank",
@@ -688,12 +678,7 @@ function SimpleHome(p) {
       go: () => goSet("banks"),
     });
   if ((settings.incomeMode || "paycheck") !== "freelance" && !(settings.paycheck || {}).payDate)
-    ckItems.push({
-      k: "pay",
-      t: "Set your payday",
-      s: "Paces every answer to your next check.",
-      go: () => goSet("plan"),
-    });
+    ckItems.push({ k: "pay", t: "Set your payday", s: "Paces every answer to your next check.", go: () => goSet("plan") });
   if (!(settings.commitments || []).length)
     ckItems.push({
       k: "bills",
@@ -710,161 +695,220 @@ function SimpleHome(p) {
     });
   const checklistCard =
     !settings.checklistHidden && ckItems.length ? (
-      <section className="card" aria-label="Next steps">
+      <section className="card listcard" aria-labelledby="ck-h">
+        <h3 className="card-h" id="ck-h">
+          Next steps
+        </h3>
         {ckItems.map((it) => (
-          <button
-            key={it.k}
-            className="row"
-            style={{
-              display: "block",
-              width: "100%",
-              textAlign: "left",
-              background: "none",
-              border: 0,
-              padding: "9px 0",
-              cursor: "pointer",
-              color: "inherit",
-              font: "inherit",
-            }}
-            onClick={it.go}
-          >
-            <div className="row-line">
-              <span className="row-name">{it.t}</span>
-              <span className="row-amt">›</span>
-            </div>
-            <div className="sub">{it.s}</div>
+          <button key={it.k} className="navrow" onClick={it.go}>
+            <span className="navrow-txt">
+              <span className="navrow-t">{it.t}</span>
+              <span className="navrow-s">{it.s}</span>
+            </span>
+            <span className="navrow-chev" aria-hidden="true">
+              ›
+            </span>
           </button>
         ))}
-        <div
-          className="btn-row"
-          style={{
-            marginTop: 4,
-          }}
-        >
+        <div className="btn-row">
           <button className="btn quiet" onClick={() => setSetting("checklistHidden", true)}>
             Hide this
           </button>
         </div>
       </section>
     ) : null;
-  const leftLevel = monthIncomeC > 0 ? monthNet / monthIncomeC : 0;
+
+  // ── Hero: free to spend, with the arithmetic that produced it ──────────
+  const heroMode = payHorizon ? "pay" : flHorizon ? "fl" : "month";
+  const heroLabel =
+    heroMode === "pay"
+      ? "Free to spend until payday"
+      : heroMode === "fl"
+        ? "Free to spend · rest of " + monthLabel(month)
+        : "Left to spend · " + monthLabel(month);
+  const heroParts =
+    heroMode === "month"
+      ? [
+          [moneyTight(monthIncomeC), "in"],
+          [moneyTight(monthSpendC), "spent"],
+          reservedC > 0 ? [moneyTight(reservedC), "bills due"] : null,
+        ]
+      : [
+          [moneyTight(availableNow), "in the bank"],
+          floorC > 0 ? [moneyTight(floorC), "floor"] : null,
+          reservedC > 0 ? [moneyTight(reservedC), "bills due"] : null,
+        ];
+  // Nothing to measure yet (no bank, nothing logged): say how to get a number
+  // instead of showing a confident $0.00.
+  const heroEmpty = availableNow == null && monthIncomeC === 0 && monthSpendC === 0;
+  const heroBreakdown = heroParts.filter(Boolean);
+  const payDateLabel = nextPay ? shortDate(nextPay) : null;
+  const heroPace =
+    periodDaysN > 0 && freeNow > 0
+      ? "≈ " +
+        wholeDollars(perDayLeft) +
+        "/day for " +
+        (heroMode === "pay"
+          ? daysToPay + (daysToPay === 1 ? " day" : " days") + " · payday " + payDateLabel
+          : periodDaysN + (periodDaysN === 1 ? " day" : " days") + " left in " + monthLabel(month))
+      : freeNow < 0
+        ? "Bills still due are more than what's free right now."
+        : null;
+  const hero = (
+    <section className="card hero-free" aria-label={heroLabel}>
+      <div className="hf-label">{heroLabel}</div>
+      {heroEmpty ? (
+        <div className="hf-empty">
+          Log income with <b>+</b> or connect a bank, and this shows what's free to spend.
+        </div>
+      ) : freeNow < 0 ? (
+        <div className="hf-val neg">{shortBy(-freeNow) + " short"}</div>
+      ) : (
+        <AnimatedMoneySplit cents={Math.max(0, freeNow)} className="hf-val" />
+      )}
+      {!heroEmpty && heroBreakdown.length > 1 && (
+        <div className="hf-math" aria-label="How this is worked out">
+          {heroBreakdown.map(([val, lab], i) => (
+            <span key={lab} className="hf-term">
+              {i > 0 && <span className="hf-op">{"−"}</span>}
+              <b>{val}</b> {lab}
+            </span>
+          ))}
+        </div>
+      )}
+      {!heroEmpty && heroPace && <div className="hf-pace">{heroPace}</div>}
+      {availableNow == null && !heroEmpty && (
+        <div className="hf-note">
+          {"From what you’ve logged. "}
+          {!hasBankLink && (
+            <button className="linklike" onClick={() => goSet("banks")}>
+              Connect a bank
+            </button>
+          )}
+          {!hasBankLink && " for your real balance."}
+        </div>
+      )}
+      {heroEmpty && !hasBankLink && (
+        <div className="btn-row">
+          <button className="btn primary" onClick={() => goSet("banks")}>
+            Connect a bank
+          </button>
+        </div>
+      )}
+    </section>
+  );
+
+  // ── Coming up: what the hero is holding back, in date order ───────────
+  const upcoming = [];
+  commitList.forEach((c) => {
+    if (!(c.amount > 0) || (c.dueDay || 1) < todayDay) return;
+    const d = Math.min(c.dueDay || 1, daysInMo);
+    upcoming.push({ key: c.id, date: CURRENT_MONTH + "-" + String(d).padStart(2, "0"), name: c.name, cents: c.amount, kind: "bill" });
+  });
+  if (nextPay && !freelance)
+    upcoming.push({ key: "pay", date: nextPay, name: "Payday", cents: rcPayAmt > 0 ? rcPayAmt : null, kind: "pay" });
+  upcoming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  if (autoBillsC > 0)
+    upcoming.push({ key: "auto", date: null, name: "Usual bills, from your history", cents: autoBillsC, kind: "bill" });
+  const comingCard =
+    upcoming.length > 0 ? (
+      <section className="card listcard" aria-labelledby="cu-h">
+        <div className="card-hrow">
+          <h3 className="card-h" id="cu-h">
+            Coming up
+          </h3>
+          <button className="linklike" onClick={() => goSet("bills")}>
+            Edit bills
+          </button>
+        </div>
+        <ul className="minilist">
+          {upcoming.map((u) => (
+            <li key={u.key} className={"ml-row" + (u.kind === "pay" ? " ml-pay" : "")}>
+              <span className="ml-ic" aria-hidden="true">
+                {u.kind === "pay" ? "\u{1F4B5}" : "\u{1F9FE}"}
+              </span>
+              <span className="ml-main">
+                <span className="ml-name">{u.name}</span>
+                <span className="ml-sub">{u.date ? relDate(u.date) : "later this month"}</span>
+              </span>
+              <span className={"ml-amt" + (u.kind === "pay" ? " pos" : "")}>
+                {u.cents == null ? "" : (u.kind === "pay" ? "+" : "") + money(u.cents)}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {reservedC > 0 && (
+          <div className="card-foot">
+            <span>Held back from free to spend</span>
+            <b>{wholeDollars(reservedC)}</b>
+          </div>
+        )}
+      </section>
+    ) : null;
+
+  // ── Recent: the last few real entries (plan placeholders skipped) ─────
+  const catById = p.catById || {};
+  const recent = []
+    .concat(
+      txns
+        .filter((t) => !String(t.id || "").startsWith("rec") && !t.isTransfer)
+        .map((t) => ({ t, inc: false })),
+      (income || []).filter((e) => !String(e.id || "").startsWith("rec")).map((e) => ({ t: e, inc: true })),
+    )
+    .sort((a, b) => (a.t.date < b.t.date ? 1 : a.t.date > b.t.date ? -1 : (b.t._m || 0) - (a.t._m || 0)))
+    .slice(0, 3);
+  const recentCard =
+    recent.length > 0 ? (
+      <section className="card listcard" aria-labelledby="rc-h">
+        <div className="card-hrow">
+          <h3 className="card-h" id="rc-h">
+            Recent
+          </h3>
+          <button className="linklike" onClick={() => p.setTab("activity")}>
+            See all
+          </button>
+        </div>
+        <ul className="minilist">
+          {recent.map(({ t, inc }) => {
+            const cat = !inc && catById[t.categoryId];
+            return (
+              <li key={(inc ? "i" : "t") + t.id} className="ml-row">
+                <span className="ml-ic" aria-hidden="true">
+                  {inc ? "\u{1F4B5}" : cat ? cat.icon : "\u{1F9FE}"}
+                </span>
+                <span className="ml-main">
+                  <span className="ml-name">{inc ? t.source || "Deposit" : t.merchant || (cat ? cat.name : "Spending")}</span>
+                  <span className="ml-sub">{relDate(t.date)}</span>
+                </span>
+                <span className={"ml-amt" + (inc || t.amount < 0 ? " pos" : "")}>
+                  {inc ? "+" + money(t.amount) : t.amount < 0 ? "+" + money(-t.amount) : money(t.amount)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    ) : null;
+
   return (
     <div className="bankish">
-      {false && (
-        <Swiper labels={["In the bank", "Left over", "On pace"]}>
-          <div className="bubble">
-            <div className="bub-label">In the bank</div>
-            {availableNow != null ? (
-              <AnimatedMoneySplit
-                cents={availableNow}
-                className={"bank-val" + (availableNow < 0 ? " overspent" : "")}
-              />
-            ) : (
-              <button
-                className="pill-link"
-                style={{
-                  marginTop: 10,
-                }}
-                onClick={() => p.setTab("settings")}
-              >
-                Set your balance in Settings →
-              </button>
-            )}
-          </div>
-          <div className="bubble">
-            <div className="bub-label">
-              {"Left over \xB7 "}
-              {monthLabel(month)}
-            </div>
-            <div className="jarhero">
-              <AnimatedFmt0 cents={monthNet} className={"bank-val" + (monthNet < 0 ? " overspent" : "")} />
-              <Jar level={leftLevel} size={30} tint={monthNet < 0 ? "var(--crit)" : void 0} tid="left" />
-            </div>
-            <div className="bub-cap">
-              {fmt0(monthIncomeC)}
-              {" in \xB7 "}
-              {fmt0(outC)}
-              {" out"}
-              {savedMTD > 0 ? " \xB7 " + fmt0(savedMTD) + " saved" : ""}
-            </div>
-            {perDay != null && (
-              <div className="perday">
-                {"\u2248 "}
-                {money(perDay)}
-                {"/day \xB7 "}
-                {daysLeft}d left
-              </div>
-            )}
-          </div>
-          <div className="bubble">
-            <div className="bub-label">
-              {"On pace \xB7 "}
-              {monthLabel(month)}
-            </div>
-            {projectedEnd != null ? (
-              <AnimatedFmt0
-                cents={projectedEnd}
-                plus={true}
-                className={"bank-val" + (projectedEnd < 0 ? " overspent" : "")}
-              />
-            ) : (
-              <div>
-                <div
-                  className="bank-val"
-                  style={{
-                    opacity: 0.5,
-                  }}
-                >
-                  —
-                </div>
-                <div className="bub-cap">
-                  {"a few days of spending and this shows where "}
-                  {monthLabel(month)}
-                  {" is headed"}
-                </div>
-              </div>
-            )}
-          </div>
-        </Swiper>
-      )}
-      {(freelance ? inProgress : nextPay) && (
-        <section
-          className="card paypocket"
-          aria-label={freelance ? "Safe to spend this month" : "Spendable until payday"}
-        >
-          <div
-            className="pp-val"
-            style={
-              untilPay == null
-                ? {
-                    opacity: 0.5,
-                  }
-                : null
-            }
-          >
-            {untilPay != null ? money(untilPay) : "\u2014"}
-          </div>
-          <div className="pp-cap">
-            {untilPay != null
-              ? freelance
-                ? "safe to spend \u00b7 rest of " + monthLabel(month)
-                : "to spend before payday"
-              : (freelance ? "safe to spend" : "to spend before payday") +
-                " \u00b7 waiting for your bank's balance\u2026"}
-          </div>
-        </section>
-      )}
+      {hero}
       <section className={"card center ask-card" + (v ? " open" : "")}>
         <div className="eyebrow ask-title">
           <FlipWord verdict={v && v.verdict} />
-          <button className="info-i" aria-label="How this works" onClick={() => setHelpOpen(!helpOpen)}>
+          <button
+            className="info-i"
+            aria-label="How this works"
+            aria-expanded={helpOpen}
+            onClick={() => setHelpOpen(!helpOpen)}
+          >
             i
           </button>
         </div>
         {helpOpen && (
           <div className="ask-help">
-            Type a price and pick its category — needs get more slack than fun. In My Stash checks it against
-            your bank and goals, then answers.
+            Type a price and pick what it's for — needs get more slack than fun. In My Stash checks it against
+            what's free to spend, your bills and your goals, then answers.
           </div>
         )}
         <div
@@ -882,50 +926,28 @@ function SimpleHome(p) {
             aria-label="Amount"
             value={amt}
             style={{
-              width: amt.length
-                ? amt.replace(/\./g, "").length + (amt.indexOf(".") !== -1 ? 0.4 : 0) + "ch"
-                : "2px",
+              width: amt.length ? amt.replace(/\./g, "").length + (amt.indexOf(".") !== -1 ? 0.4 : 0) + "ch" : "2px",
             }}
-            onChange={(e) => {
-              const clean = e.target.value.replace(/[^0-9.]/g, "");
-              const di = clean.indexOf(".");
-              setAmt(
-                di === -1
-                  ? clean
-                  : clean.slice(0, di + 1) +
-                      clean
-                        .slice(di + 1)
-                        .replace(/\./g, "")
-                        .slice(0, 2),
-              );
-            }}
+            onChange={(e) => setAmt(cleanMoneyInput(e.target.value))}
             onKeyDown={(e) => {
               if (e.key === "Enter") e.target.blur();
             }}
-            onFocus={() => setAskFocus(true)}
-            onBlur={() => setTimeout(() => setAskFocus(false), 150)}
           />
           <span className={"ask-ghost" + (amt.indexOf(".") !== -1 ? " faded" : "")}>
             {amt.indexOf(".") === -1 ? ".00" : "00".slice(amt.length - amt.indexOf(".") - 1)}
           </span>
         </div>
-        {askFocus && !amt && (
-          <div className="quickrow">
+        {!amt && (
+          <div className="quickrow" role="group" aria-label="Quick amounts">
             {[500, 2000, 5000, 10000].map((q) => (
-              <button
-                key={q}
-                type="button"
-                className="quickamt"
-                onPointerDown={() => setAmt(String(q / 100))}
-                onClick={() => setAmt(String(q / 100))}
-              >
+              <button key={q} type="button" className="quickamt" onClick={() => setAmt(String(q / 100))}>
                 ${q / 100}
               </button>
             ))}
           </div>
         )}
         {cents != null && cents > 0 && (
-          <div className="buckets">
+          <div className="buckets" role="group" aria-label="What is it for?">
             {buckets.map((b) => (
               <button
                 key={b.id}
@@ -944,40 +966,12 @@ function SimpleHome(p) {
           </div>
         )}
         {cents != null && cents > 0 && !bucket && (
-          <div
-            className="hint"
-            style={{
-              textAlign: "center",
-              marginTop: 8,
-            }}
-          >
-            Pick the category that fits — essentials get more slack, fun gets less.
-          </div>
+          <div className="hint center">What's it for? Essentials get more slack, fun gets less.</div>
         )}
-        {reservedC > 0 && !v && (
-          <div
-            className="hint"
-            style={{
-              textAlign: "center",
-              marginTop: 8,
-            }}
-          >
-            {money(reservedC)}
-            {" held back for bills due later this month."}
-          </div>
-        )}
-        {v && vLeftShown > 0 && cents > 0 && (
+        {v && freeNow > 0 && cents > 0 && (
           <div className="impact">
-            <div
-              className={
-                "meter " + (v.verdict === "RED" ? "crit-track" : v.verdict === "AMBER" ? "warn-track" : "")
-              }
-            >
-              <i
-                style={{
-                  transform: "scaleX(" + Math.max(0, Math.min(1, v.leftAfter / vLeftShown)).toFixed(4) + ")",
-                }}
-              />
+            <div className={"meter " + (v.verdict === "RED" ? "crit-track" : v.verdict === "AMBER" ? "warn-track" : "")}>
+              <i style={{ transform: "scaleX(" + Math.max(0, Math.min(1, freeAfter / freeNow)).toFixed(4) + ")" }} />
             </div>
           </div>
         )}
@@ -996,29 +990,8 @@ function SimpleHome(p) {
           </div>
         )}
         {receipt}
-        {v && availableNow == null && (
-          <div
-            className="hint"
-            style={{
-              textAlign: "center",
-              marginTop: 8,
-            }}
-          >
-            {"Based on what you\u2019ve logged this month. "}
-            <button className="linklike" onClick={() => goSet("banks")}>
-              Connect a bank
-            </button>
-            {" for an answer from your real balance."}
-          </div>
-        )}
         {v && (
-          <div
-            className="btn-row"
-            style={{
-              justifyContent: "center",
-              marginTop: 10,
-            }}
-          >
+          <div className="btn-row center">
             {(v.verdict === "GREEN" || v.verdict === "AMBER") && (
               <button className="btn primary" onClick={logAsk}>
                 Log it
@@ -1031,31 +1004,9 @@ function SimpleHome(p) {
             )}
           </div>
         )}
-        {false}
       </section>
-      {false && (
-        <div className="tilerow jar-center">
-          <div className="minitile">
-            <div className="mt-label">Saved up</div>
-            <AnimatedFmt0 className="mt-val" cents={savedTotal} />
-          </div>
-          <Jar level={savingsLevel} size={46} tid="saved" />
-          <div className="minitile">
-            <div className="mt-label">Safety net</div>
-            <div className="mt-val">{runway === Infinity ? "\u2014" : runway.toFixed(1) + "mo"}</div>
-          </div>
-        </div>
-      )}
-      {dataMonths.length > 1 ? null : false ? (
-        <section className="card center">
-          <div className="empty">
-            <span className="e-ic">💵</span>
-            {"Tap "}
-            <b>+</b>
-            {" and log your first deposit."}
-          </div>
-        </section>
-      ) : null}
+      {comingCard}
+      {recentCard}
       {checklistCard}
     </div>
   );

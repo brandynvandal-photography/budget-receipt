@@ -225,7 +225,7 @@ const STRINGS = {
     v_need: "Only if you need it.",
     r_after: "After this",
     r_perday: "Per day",
-    r_fine: "Fine up to",
+    r_fine: "Green up to",
     lock_title: "Enter your PIN",
     lock_sub: "In My Stash is locked to keep your money private.",
     lock_unlock_sub: "Enter your PIN to unlock In My Stash.",
@@ -505,6 +505,29 @@ function tr(key) {
   return (d && d[key]) || STRINGS.en[key] || key;
 }
 const money = (cents) => C.fmt(cents);
+// Cents only when there are some: "$984.50", "$200". For arithmetic shown
+// to the person (the hero breakdown), so the parts visibly add up.
+const moneyTight = (cents) => (Math.round(cents) % 100 === 0 ? fmt0(cents) : money(cents));
+// "Today", "Tomorrow", "Yesterday", else "Tue, Nov 18" — for lists of dated
+// entries. Dates are local YYYY-MM-DD strings, compared as calendar days.
+function relDate(iso) {
+  const n = Math.round((new Date(iso + "T12:00") - new Date(TODAY + "T12:00")) / 864e5);
+  if (n === 0) return "Today";
+  if (n === 1) return "Tomorrow";
+  if (n === -1) return "Yesterday";
+  return shortDate(iso);
+}
+function shortDate(iso) {
+  const d = new Date(iso + "T12:00");
+  return d.toLocaleDateString(CURRENT_LANG === "en" ? "en-US" : CURRENT_LANG, { weekday: "short", month: "short", day: "numeric" });
+}
+// The one money-typing rule, shared by every amount field: digits and a
+// single decimal point, at most two decimals. Returns the cleaned string.
+function cleanMoneyInput(raw) {
+  const clean = String(raw || "").replace(/[^0-9.]/g, "");
+  const di = clean.indexOf(".");
+  return di === -1 ? clean : clean.slice(0, di + 1) + clean.slice(di + 1).replace(/\./g, "").slice(0, 2);
+}
 function fmt0(cents) {
   const n = Math.round(Math.abs(cents) / 100).toLocaleString("en-US");
   return (cents < 0 ? "\u2212\u2060$" : "$") + n;

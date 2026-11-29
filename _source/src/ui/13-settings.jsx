@@ -630,7 +630,7 @@ function Settings(p) {
           >
             <span
               style={{
-                fontSize: 16,
+                fontSize: "var(--t-body)",
                 fontWeight: 700,
                 letterSpacing: "-.01em",
                 color: "var(--ink)",
@@ -669,7 +669,7 @@ function Settings(p) {
           >
             <span
               style={{
-                fontSize: 16,
+                fontSize: "var(--t-body)",
                 fontWeight: 700,
                 letterSpacing: "-.01em",
                 color: "var(--ink)",
