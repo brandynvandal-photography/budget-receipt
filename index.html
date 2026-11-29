@@ -2307,6 +2307,11 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         if (!r.ok) throw new Error((j && j.error) || ("http_" + r.status));
         return j;
       });
+    }, function () {
+      // fetch itself failed: offline, DNS, the relay down or unreachable.
+      // Browsers word this differently ("Failed to fetch", "Load failed");
+      // one code lets the UI say so plainly.
+      throw new Error(typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "relay_unreachable");
     });
   }
   var relay = {
@@ -3348,7 +3353,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-11-29.46";
+const BUILD_ID = "2026-11-29.47";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -3667,6 +3672,22 @@ const centsToField = (c) => (c == null || c === 0 ? "" : c % 100 === 0 ? String(
 // Cents only when there are some: "$984.50", "$200". For arithmetic shown
 // to the person (the hero breakdown), so the parts visibly add up.
 const moneyTight = (cents) => (Math.round(cents) % 100 === 0 ? fmt0(cents) : money(cents));
+// Plain-language text for a bank-service (relay / Plaid) failure. Known
+// causes get a sentence that says whose problem it is; anything else keeps
+// the fallback plus the raw code, so a report can quote the real reason.
+function relayErrorText(e, fallback) {
+  const code = String((e && e.message) || e || "");
+  if (code === "offline" || (typeof navigator !== "undefined" && navigator.onLine === false))
+    return "You're offline. Connect to the internet and try again.";
+  if (/relay_unreachable/.test(code))
+    return "Can't reach the In My Stash bank service right now. It isn't your bank or your login — please try again later.";
+  if (/plaid_sdk/.test(code))
+    return "Plaid's sign-in window didn't load. Check your connection, or allow this page in any content or ad blocker, then try again.";
+  if (/http_429|rate/i.test(code)) return "Too many tries in a row. Wait a minute, then try again.";
+  if (/http_5\d\d|internal|server/i.test(code))
+    return "The bank service hit a problem on its side. Try again in a few minutes.";
+  return (fallback || "Something went wrong. Try again.") + (code ? " (" + code.slice(0, 60) + ")" : "");
+}
 // "Today", "Tomorrow", "Yesterday", else "Tue, Nov 18" — for lists of dated
 // entries. Dates are local YYYY-MM-DD strings, compared as calendar days.
 function relDate(iso) {
@@ -5629,8 +5650,11 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
         setPassCode("");
         start();
       })
-      .catch(() => {
-        setErr("That code didn't work — check it and try again.");
+      .catch((e) => {
+        const code = String((e && e.message) || e || "");
+        setErr(
+          /relay_unreachable|offline|http_5|429/.test(code) ? relayErrorText(e) : "That code didn't work — check it and try again.",
+        );
         setPhase("idle");
       });
   };
@@ -5662,8 +5686,8 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
                   },
                 )
                   .then(saveLink)
-                  .catch(() => {
-                    setErr("Couldn't finish connecting. Try again.");
+                  .catch((e) => {
+                    setErr(relayErrorText(e, "Couldn't finish connecting. Try again."));
                     setPhase("error");
                   });
               })
@@ -5676,6 +5700,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
           // Plaid: open Plaid Link (their SDK, loaded on demand). On success we
           // get a public token to exchange server-side.
           return loadPlaidSdk().then((Plaid) => {
+            if (!Plaid || !Plaid.create) throw new Error("plaid_sdk");
             // OAuth banks leave the page mid-flow; keep the link token so the
             // return trip (oauth_state_id) can resume with the SAME token.
             try {
@@ -5693,8 +5718,8 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
                   },
                 )
                   .then(saveLink)
-                  .catch(() => {
-                    setErr("Couldn't finish connecting. Try again.");
+                  .catch((e) => {
+                    setErr(relayErrorText(e, "Couldn't finish connecting. Try again."));
                     setPhase("error");
                   });
               },
@@ -5732,7 +5757,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
           setPhase("error");
           return;
         }
-        setErr("Couldn't start. Try again.");
+        setErr(relayErrorText(e, "Couldn't start connecting. Try again."));
         setPhase("error");
       });
   };
@@ -5756,8 +5781,8 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
       institutionId: inst.id,
     })
       .then(saveLink)
-      .catch(() => {
-        setErr("Connection failed. Try again.");
+      .catch((e) => {
+        setErr(relayErrorText(e, "Connection failed. Try again."));
         setPhase("error");
       });
   };
@@ -5769,8 +5794,13 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
       setupToken: setupToken.trim(),
     })
       .then(saveLink)
-      .catch(() => {
-        setErr("That setup token didn't work. Link again at your bank and paste the new token.");
+      .catch((e) => {
+        const code = String((e && e.message) || e || "");
+        setErr(
+          /relay_unreachable|offline|http_5|plaid_sdk|429/.test(code)
+            ? relayErrorText(e)
+            : "That setup token didn't work. Link again at your bank and paste the new token.",
+        );
         setPhase("token");
       });
   };
@@ -10576,7 +10606,9 @@ function Activity(p) {
             : "Plaid Pass ended — renew at inmystash.com/pass, then redeem in Settings",
         };
       if (needsRelogin) return { bad: true, msg: "Your bank needs a quick re-login" };
-      return { bad: true, msg: "Bank sync failed: " + bankErr.slice(0, 60) };
+      if (/relay_unreachable|offline/.test(bankErr))
+        return { bad: true, msg: relayErrorText(bankErr).replace(" — please try again later.", " — retrying automatically.") };
+      return { bad: true, msg: relayErrorText(bankErr, "Bank sync failed.") };
     }
     let t = 0;
     try {
@@ -11682,9 +11714,10 @@ function Settings(p) {
   const deviceSyncLine = !deviceSync.on
     ? "Sync turns on automatically once this device has connected a bank."
     : deviceSync.err
-    ? "Last sync attempt failed: " +
-      deviceSync.err +
-      (deviceSync.at ? " · last good sync " + relTime(deviceSync.at) : "")
+    ? (/relay_unreachable|offline/.test(deviceSync.err)
+        ? relayErrorText(deviceSync.err).replace(" bank service", " sync service")
+        : relayErrorText(deviceSync.err, "Last sync attempt failed.")) +
+      (deviceSync.at ? " Last good sync " + relTime(deviceSync.at) + "." : "")
     : deviceSync.at
       ? "Last synced " + relTime(deviceSync.at)
       : "Not synced from this device yet";

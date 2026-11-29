@@ -179,8 +179,11 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
         setPassCode("");
         start();
       })
-      .catch(() => {
-        setErr("That code didn't work — check it and try again.");
+      .catch((e) => {
+        const code = String((e && e.message) || e || "");
+        setErr(
+          /relay_unreachable|offline|http_5|429/.test(code) ? relayErrorText(e) : "That code didn't work — check it and try again.",
+        );
         setPhase("idle");
       });
   };
@@ -212,8 +215,8 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
                   },
                 )
                   .then(saveLink)
-                  .catch(() => {
-                    setErr("Couldn't finish connecting. Try again.");
+                  .catch((e) => {
+                    setErr(relayErrorText(e, "Couldn't finish connecting. Try again."));
                     setPhase("error");
                   });
               })
@@ -226,6 +229,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
           // Plaid: open Plaid Link (their SDK, loaded on demand). On success we
           // get a public token to exchange server-side.
           return loadPlaidSdk().then((Plaid) => {
+            if (!Plaid || !Plaid.create) throw new Error("plaid_sdk");
             // OAuth banks leave the page mid-flow; keep the link token so the
             // return trip (oauth_state_id) can resume with the SAME token.
             try {
@@ -243,8 +247,8 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
                   },
                 )
                   .then(saveLink)
-                  .catch(() => {
-                    setErr("Couldn't finish connecting. Try again.");
+                  .catch((e) => {
+                    setErr(relayErrorText(e, "Couldn't finish connecting. Try again."));
                     setPhase("error");
                   });
               },
@@ -282,7 +286,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
           setPhase("error");
           return;
         }
-        setErr("Couldn't start. Try again.");
+        setErr(relayErrorText(e, "Couldn't start connecting. Try again."));
         setPhase("error");
       });
   };
@@ -306,8 +310,8 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
       institutionId: inst.id,
     })
       .then(saveLink)
-      .catch(() => {
-        setErr("Connection failed. Try again.");
+      .catch((e) => {
+        setErr(relayErrorText(e, "Connection failed. Try again."));
         setPhase("error");
       });
   };
@@ -319,8 +323,13 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
       setupToken: setupToken.trim(),
     })
       .then(saveLink)
-      .catch(() => {
-        setErr("That setup token didn't work. Link again at your bank and paste the new token.");
+      .catch((e) => {
+        const code = String((e && e.message) || e || "");
+        setErr(
+          /relay_unreachable|offline|http_5|plaid_sdk|429/.test(code)
+            ? relayErrorText(e)
+            : "That setup token didn't work. Link again at your bank and paste the new token.",
+        );
         setPhase("token");
       });
   };
