@@ -2534,7 +2534,7 @@ function Main({
         setRev((n) => n + 1);
       } catch (e) {
         if (onError) onError();
-        else alert("Couldn't read that file so your data is unchanged.");
+        else alert("Couldn't read that file and your data is unchanged.");
       }
     };
     r.readAsText(file);

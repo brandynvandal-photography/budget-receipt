@@ -208,7 +208,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-11-29.47";
+const BUILD_ID = "2026-11-30.48";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -246,7 +246,7 @@ const STRINGS = {
     lock_sub: "In My Stash is locked to keep your money private.",
     lock_unlock_sub: "Enter your PIN to unlock In My Stash.",
     lock_forgot: "Forgot PIN?",
-    lock_erase_q: "Erase all data and start fresh? This can't be undone.",
+    lock_erase_q: "Permanently erase all data and start fresh?",
     lock_erase: "Erase everything",
     btn_add: "Add",
     btn_cancel: "Cancel",
@@ -255,15 +255,14 @@ const STRINGS = {
     btn_continue: "Continue",
     btn_back: "Back",
     ob_welcome_h: "Welcome to In My Stash",
-    ob_welcome_p:
-      "In My Stash answers one question — stash it, or spend it? — from what's really in your bank, not a guess.",
+    ob_welcome_p: "In My Stash answers “Stash or spend?” from your real bank balance.",
     ob_getstarted: "Get started",
     ob_privacy_eyebrow: "Your privacy",
     ob_privacy_h: "Your money stays yours",
-    ob_priv1: "Your data lives on your device — not on our servers.",
-    ob_priv2: "Backups are end-to-end encrypted. We can't read them.",
-    ob_priv3: "Nothing is sold or shared. Export or erase it all, anytime.",
-    ob_priv4: "In My Stash is a decision tool — not licensed financial advice.",
+    ob_priv1: "Your data stays on your device and off our servers.",
+    ob_priv2: "Backups are end-to-end encrypted and we can't read them.",
+    ob_priv3: "Nothing is ever sold or shared and it's yours to export or erase anytime.",
+    ob_priv4: "In My Stash is a decision tool and is not licensed financial advice.",
     ob_read_privacy: "Read our full privacy policy →",
     ob_iunderstand: "I understand",
     ob_basics_h: "Your money basics",
@@ -271,13 +270,12 @@ const STRINGS = {
     ob_start: "Start using In My Stash",
     ob_bank_eyebrow: "Optional",
     ob_bank_h: "Connect a bank",
-    ob_bank_p:
-      "So your spending and deposits track themselves automatically, from what's really in your accounts.",
-    ob_bank_r1: "Read-only. In My Stash can see balances and transactions — it can never move your money.",
-    ob_bank_r2: "Your data stays encrypted on your device. We only hold a read-only key, never your login.",
+    ob_bank_p: "Your spending and deposits then track themselves from your real accounts.",
+    ob_bank_r1: "Read-only access sees balances and transactions but can never move your money.",
+    ob_bank_r2: "Your data stays encrypted on your device and we hold only a read-only key instead of your login.",
     ob_bank_cta: "Connect a bank",
     ob_bank_add: "Connect another",
-    ob_bank_skip: "Skip for now",
+    ob_bank_skip: "Skip",
     ob_bank_pick_h: "Choose your bank",
     ob_bank_working: "Connecting…",
     ob_bank_connected: "Connected",
@@ -533,15 +531,15 @@ const moneyTight = (cents) => (Math.round(cents) % 100 === 0 ? fmt0(cents) : mon
 function relayErrorText(e, fallback) {
   const code = String((e && e.message) || e || "");
   if (code === "offline" || (typeof navigator !== "undefined" && navigator.onLine === false))
-    return "You're offline. Connect to the internet and try again.";
+    return "You're offline.";
   if (/relay_unreachable/.test(code))
-    return "Can't reach the In My Stash bank service right now. It isn't your bank or your login — please try again later.";
+    return "The In My Stash bank service can't be reached but your bank and login are fine.";
   if (/plaid_sdk/.test(code))
-    return "Plaid's sign-in window didn't load. Check your connection, or allow this page in any content or ad blocker, then try again.";
-  if (/http_429|rate/i.test(code)) return "Too many tries in a row. Wait a minute, then try again.";
+    return "Plaid's sign-in window didn't load so check your connection or ad blocker.";
+  if (/http_429|rate/i.test(code)) return "Too many tries so wait a minute before trying again.";
   if (/http_5\d\d|internal|server/i.test(code))
-    return "The bank service hit a problem on its side. Try again in a few minutes.";
-  return (fallback || "Something went wrong. Try again.") + (code ? " (" + code.slice(0, 60) + ")" : "");
+    return "The bank service hit a problem on its end so try again in a few minutes.";
+  return (fallback || "Something went wrong.") + (code ? " (" + code.slice(0, 60) + ")" : "");
 }
 // "Today", "Tomorrow", "Yesterday", else "Tue, Nov 18" — for lists of dated
 // entries. Dates are local YYYY-MM-DD strings, compared as calendar days.

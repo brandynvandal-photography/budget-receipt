@@ -378,8 +378,7 @@ function CommitmentsSetup({ settings, setSetting }) {
           marginBottom: 12,
         }}
       >
-        Add upcoming or one-off costs here because recurring bills in your Bills category are detected
-        automatically.
+        Add one-off or upcoming costs here since recurring bills are detected for you.
       </div>
       {list.length > 0 && (
         <div className="cm-list">

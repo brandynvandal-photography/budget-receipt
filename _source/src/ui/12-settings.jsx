@@ -59,7 +59,7 @@ function Settings(p) {
     [
       "DEFAULT",
       "Cautious (recommended)",
-      "Plans around the lower of your recent average and your slowest month. Best for uneven income.",
+      "Plans on the lower of your recent average and your slowest month.",
     ],
     ["AVERAGE_3M", "Recent average", "The average of your last three months of deposits."],
     ["TRAILING_LOW", "Slowest month +10%", "Your worst recent month with a small buffer."],
@@ -145,12 +145,12 @@ function Settings(p) {
       ? "synced " + relTime(deviceSync.at)
       : "automatic";
   const deviceSyncLine = !deviceSync.on
-    ? "Sync turns on automatically once this device has connected a bank."
+    ? "Sync starts once this device connects a bank."
     : deviceSync.err
     ? (/relay_unreachable|offline/.test(deviceSync.err)
         ? relayErrorText(deviceSync.err).replace(" bank service", " sync service")
-        : relayErrorText(deviceSync.err, "Last sync attempt failed.")) +
-      (deviceSync.at ? " Last good sync " + relTime(deviceSync.at) + "." : "")
+        : relayErrorText(deviceSync.err, "The last sync failed.")
+      ).replace(/\.$/, "") + (deviceSync.at ? " (last good sync " + relTime(deviceSync.at) + ")." : ".")
     : deviceSync.at
       ? "Last synced " + relTime(deviceSync.at)
       : "Not synced from this device yet";
@@ -220,8 +220,8 @@ function Settings(p) {
   const storageWarning = (STORE.corrupted || STORE.saveFailed) && (
     <div className="footnote">
       {STORE.corrupted
-        ? "⚠ previous save was unreadable — a backup copy was kept"
-        : "⚠ saving to this browser failed — use Export to keep your data"}
+        ? "⚠ The last save was unreadable but a backup copy was kept."
+        : "⚠ Saving to this browser failed so export a backup to keep your data."}
     </div>
   );
   if (!page || !PAGES[page])
@@ -278,8 +278,7 @@ function Settings(p) {
                 marginTop: 2,
               }}
             >
-              Home paces what's in the bank across the rest of the month — every payment that lands stretches
-              the answer. The payday fields below are ignored in this mode.
+              Home paces your bank balance across the month and each payment that lands raises the answer.
             </div>
           )}
           {(settings.incomeMode || "paycheck") !== "freelance" && (
@@ -357,7 +356,7 @@ function Settings(p) {
         <section className="card setpage">
           <div className="field">
             <label>
-              Amount per month<span className="f-sub">set aside on the 1st, before anything else</span>
+              Amount per month<span className="f-sub">set aside on the 1st before anything else</span>
             </label>
             <MoneyInput
               key={"ms" + rev}
@@ -398,7 +397,7 @@ function Settings(p) {
           </div>
           <div className="field">
             <label>
-              Keep at least<span className="f-sub">a bank floor the decider won't let you drop under</span>
+              Keep at least<span className="f-sub">answers never let your bank balance drop below this</span>
             </label>
             <MoneyInput
               key={"bf" + rev}
@@ -437,8 +436,7 @@ function Settings(p) {
               marginBottom: 12,
             }}
           >
-            Read-only connections. In My Stash can see balances and transactions — it can never move your
-            money, and your data stays encrypted on this device.
+            Read-only connections see balances and transactions but never move money.
           </div>
           <div className="bank-src">
             <span>Connection source</span>
@@ -460,20 +458,19 @@ function Settings(p) {
               }}
             >
               {
-                "The app is free, always. SimpleFIN sync is free from us (SimpleFIN itself charges $1.50/mo, paid to them directly). Plaid links use an at-cost Plaid Pass because Plaid bills us per connected bank — "
+                "The app is free and connections cost $1.50/mo to SimpleFIN or an at-cost Plaid Pass ("
               }
               <a href="https://inmystash.com/pricing" target="_blank" rel="noopener">
                 pricing
               </a>
-              {". Step-by-step: "}
+              {" · "}
               <a href="https://inmystash.com/connect" target="_blank" rel="noopener">
                 how to connect
               </a>
-              .
+              ).
             </div>
             <div className="hint">
-              Adding or removing a bank takes effect on this device right away; other devices catch up at the
-              next sync.
+              Bank changes apply here at once and reach other devices at the next sync.
             </div>
           </details>
           <BankConnect settings={settings} setSetting={setSetting} disconnectBank={disconnectBank} />
@@ -487,9 +484,7 @@ function Settings(p) {
               marginTop: 0,
             }}
           >
-            Your devices stay in sync automatically in the background — nothing to set up. The synced copy is
-            encrypted on this device before it leaves, so the server only ever holds ciphertext it cannot
-            read.
+            Your devices sync in the background and the server only ever sees encrypted data.
           </div>
           <div className={"syncline" + (deviceSync.err ? " bad" : "")} role="status">
             <span className="sync-dot" aria-hidden="true" />
@@ -560,8 +555,7 @@ function Settings(p) {
                 marginBottom: 2,
               }}
             >
-              Numbers look wrong? This copies (and downloads) this month’s ledger exactly as the app sees it —
-              every counted and excluded row. It stays on your device unless you choose to share it.
+              Copies and downloads this month’s full ledger and it stays on your device unless you share it.
             </div>
             <button
               className="btn danger-quiet"
@@ -591,7 +585,7 @@ function Settings(p) {
               <span className="v-ic">✕</span>
               <span>
                 <b>Couldn't read that file</b>
-                <span className="v-sub">It wasn't a valid backup — your current data is untouched.</span>
+                <span className="v-sub">It isn't a valid backup and your data is untouched.</span>
               </span>
             </div>
           )}
@@ -636,7 +630,7 @@ function Settings(p) {
               marginBottom: 10,
             }}
           >
-            Translated so far: the welcome and lock screens. Everything else is in English for now.
+            Only the welcome and lock screens are translated so far.
           </div>
           <div
             className="lock-row"
@@ -676,8 +670,7 @@ function Settings(p) {
                 marginTop: 0,
               }}
             >
-              In My Stash is a decision-support tool, not licensed financial advice. Money is stored as exact
-              cents; totals are always recomputed from your transactions, never stored.
+              In My Stash is a decision-support tool and not licensed financial advice.
             </div>
             <div className="about-links">
               <a href="https://inmystash.com/pricing" target="_blank" rel="noopener">
@@ -715,15 +708,14 @@ function Settings(p) {
                   marginBottom: 2,
                 }}
               >
-                Walks you through the welcome again — your transactions, income, savings, and settings stay
-                exactly as they are.
+                Replays the welcome without touching your data.
               </div>
             </div>
           </section>
           <section className="card setpage">
             <h3 className="setgroup-h">Self-check</h3>
             <div className="hint" style={{ marginTop: 0, marginBottom: 10 }}>
-              Re-runs the app's own money-math, receipt and sync tests on this device.
+              Re-runs the app's built-in tests on this device.
             </div>
             <div
               className="btn-row"
@@ -739,7 +731,7 @@ function Settings(p) {
               <div className="selfcheck">
                 {check.fail === 0 ? (
                   <span className="tag ok">
-                    {"\u2713 all "}
+                    {"\u2713 All "}
                     {check.pass}
                     {" checks passed"}
                   </span>

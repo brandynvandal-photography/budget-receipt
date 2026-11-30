@@ -245,7 +245,7 @@ function App() {
   if (data === null)
     return (
       <div className="shell">
-        <div className="boot">opening In My Stash…</div>
+        <div className="boot">Opening In My Stash…</div>
       </div>
     );
   return (
