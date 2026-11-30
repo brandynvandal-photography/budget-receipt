@@ -116,7 +116,7 @@ function AddSheet({
     }
     setSaveErr(
       kind === "income"
-        ? "Income needs an amount greater than $0 and a date."
+        ? "Income needs an amount above $0 and a date."
         : "Enter a valid amount (numbers only) and a date.",
     );
   };
@@ -138,8 +138,8 @@ function AddSheet({
         phase: "done",
         progress: 100,
         msg: rec.labeled
-          ? "Read the receipt \u2014 check the details, then save."
-          : "Best guess at the total \u2014 please double-check it.",
+          ? "Check the details and save."
+          : "Double-check this best guess at the total.",
       });
     } else if (parsed.mode === "list") {
       setRows(
@@ -158,7 +158,7 @@ function AddSheet({
       setScan({
         phase: "error",
         progress: 0,
-        msg: "Couldn't find any amounts. Try a closer, straighter, well-lit shot.",
+        msg: "Try a closer and straighter photo in good light.",
       });
     }
   };
@@ -204,7 +204,7 @@ function AddSheet({
       setScan({
         phase: "error",
         progress: 0,
-        msg: "Scanning needs an internet connection the first time (it downloads the reader). You can still type it in below.",
+        msg: "The first scan needs internet to download the reader.",
       });
     }
   };
@@ -220,7 +220,7 @@ function AddSheet({
       <DragSheetShell close={close}>
         <h3>
           {rows
-            ? "Found " + rows.length + " items \u2014 check them"
+            ? "Found " + rows.length + (rows.length === 1 ? " item" : " items") + " to check"
             : kind === "income"
               ? "\u{1F4B5} Cash in hand"
               : "Add " + (kind === "save" ? "savings" : "spending")}
@@ -384,7 +384,7 @@ function AddSheet({
               </button>
             </div>
             <div className="hint">
-              Uses one date for all items — you can edit any of them later in Activity.
+              All items use this date.
             </div>
           </div>
         )}
@@ -392,7 +392,7 @@ function AddSheet({
           <div>
             {kind === "income" ? (
               <div className="cash-sub">
-                Card deposits sync from your bank — only cash you were handed needs logging.
+                Only cash needs logging here.
               </div>
             ) : null}
             <div className="f-grid">
@@ -418,7 +418,7 @@ function AddSheet({
               <input
                 placeholder={
                   kind === "income"
-                    ? "From who? (optional)"
+                    ? "Who paid you? (optional)"
                     : kind === "save"
                       ? "Note (optional)"
                       : "Where (e.g. Fred Meyer)"
@@ -452,7 +452,7 @@ function AddSheet({
                     })
                   }
                 >
-                  <option value="">Pick a category (or leave for later)</option>
+                  <option value="">Pick a category or leave it for later</option>
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.icon} {c.name}
@@ -475,7 +475,7 @@ function AddSheet({
                 <b>⚠ Possible duplicate</b>
                 <div className="v-sub">
                   {"You already have "}
-                  {money(C.parseDollars((form.amount || "").replace(/\\.$/, "")) || 0)}
+                  {money(C.parseDollars((form.amount || "").replace(/\.$/, "")) || 0)}
                   {" for \u201c"}
                   {dupWarn.label}
                   {"\u201d on "}

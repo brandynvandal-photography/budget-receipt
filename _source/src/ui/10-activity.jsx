@@ -136,17 +136,22 @@ function Activity(p) {
   const needsRelogin = /not_found|decrypt_failed|unauthorized|item_login|invalid_access/i.test(bankErr);
   const bankStatus = (() => {
     if (bankErr) {
-      if (bankErr === "__preparing__") return { bad: false, msg: "Your bank is preparing transactions — retrying automatically" };
+      if (bankErr === "__preparing__") return { bad: false, msg: "Retrying while your bank prepares transactions" };
       if (bankErr.indexOf("plaid_pass_expired") >= 0)
         return {
           bad: true,
           msg: nativePlaidBridge()
-            ? "Plaid Pass ended — see Settings › Banks & sync"
-            : "Plaid Pass ended — renew at inmystash.com/pass, then redeem in Settings",
+            ? "Plaid Pass ended (see Settings › Banks & sync)"
+            : "Renew your Plaid Pass at inmystash.com/pass and redeem it in Settings",
         };
       if (needsRelogin) return { bad: true, msg: "Your bank needs a quick re-login" };
       if (/relay_unreachable|offline/.test(bankErr))
-        return { bad: true, msg: relayErrorText(bankErr).replace(" — please try again later.", " — retrying automatically.") };
+        return {
+          bad: true,
+          msg: /relay_unreachable/.test(bankErr)
+            ? "Can't reach the In My Stash bank service so sync retries automatically."
+            : relayErrorText(bankErr),
+        };
       return { bad: true, msg: relayErrorText(bankErr, "Bank sync failed.") };
     }
     let t = 0;
@@ -231,7 +236,7 @@ function Activity(p) {
                   closeEdit();
                 }}
               >
-                {"⇄ It's a transfer — don't count it"}
+                {"⇄ Transfer (don't count it)"}
               </button>
             )}
             {kind === "income" && r.account && (
@@ -242,7 +247,7 @@ function Activity(p) {
                   closeEdit();
                 }}
               >
-                {"⇄ It's a transfer, not income"}
+                {"⇄ Transfer (not income)"}
               </button>
             )}
             {(kind === "xfer-spend" || kind === "xfer-income") && (
@@ -261,7 +266,7 @@ function Activity(p) {
               Delete
             </button>
           </div>
-          <div className="hint">Tip: swipe a row left to delete it quickly. You can undo right after.</div>
+          <div className="hint">Swipe a row left to delete it.</div>
         </DragSheetShell>
       </div>
     );
@@ -408,7 +413,7 @@ function Activity(p) {
           </div>
           <div className="bt-sub">
             {money(billPrompt.amount)}
-            {" · held back every month until you remove it in Settings → Bills & upcoming"}
+            {" is held back each month until you remove it in Settings → Bills & upcoming."}
           </div>
         </div>
       )}
@@ -542,7 +547,7 @@ function Activity(p) {
           {listCard(
             dayGroups(incomeList, (e) => e.amount),
             "income",
-            !excludedIncome.length && emptyMsg("\u{1F4B5}", "No deposits" + inMonth + ".", "Tap + to log cash you were paid — card deposits sync automatically."),
+            !excludedIncome.length && emptyMsg("\u{1F4B5}", "No deposits" + inMonth + ".", "Tap + to log cash because card deposits sync from your bank."),
             xferSection(excludedIncome, "Transfers (not income)", "xfer-income"),
           )}
         </div>
@@ -578,7 +583,7 @@ function Activity(p) {
             dayGroups(saveList, (t) => t.amount),
             "save",
             !(p.savingsFeed || []).some((r) => showAll || C.monthOf(r.date) === month) &&
-              emptyMsg("\u{1F9EF}", "Nothing set aside" + inMonth + ".", "Savings from your connected accounts land here automatically."),
+              emptyMsg("\u{1F9EF}", "Nothing set aside" + inMonth + ".", "Savings from your connected accounts show up here."),
           )}
         </div>
       )}

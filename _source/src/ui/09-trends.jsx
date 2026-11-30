@@ -17,7 +17,7 @@ function NetChart({ income, txns, dataMonths, month, setMonth }) {
   const zeroY = Math.round((H * maxPos) / span);
   const signed = (c) => (c > 0 ? "+" : c < 0 ? "\u2212" : "") + fmt0(Math.abs(c));
   return (
-    <div className="netchart" role="group" aria-label="Money in minus money out, by month">
+    <div className="netchart" role="group" aria-label="Money in minus money out by month">
       <div className="nc-plot" style={{ height: H + "px", marginBottom: maxNeg > 0 ? "22px" : 0 }}>
         <div className="nc-zero" style={{ top: zeroY + "px" }} aria-hidden="true" />
         {rows.map((d) => {
@@ -30,7 +30,7 @@ function NetChart({ income, txns, dataMonths, month, setMonth }) {
               type="button"
               className={"nc-col" + (sel ? " on" : "") + (neg ? " neg" : "")}
               aria-pressed={sel}
-              aria-label={monthLabel(d.m) + ": " + signed(d.net) + " (" + fmt0(d.inc) + " in, " + fmt0(d.out) + " out)"}
+              aria-label={monthLabel(d.m) + ": " + signed(d.net) + " (" + fmt0(d.inc) + " in · " + fmt0(d.out) + " out)"}
               onClick={() => setMonth(d.m)}
             >
               <span
@@ -95,7 +95,7 @@ function Trends(p) {
         wks +
         " week" +
         (wks === 1 ? "" : "s") +
-        " right now. Even $20 stashed stretches it."
+        " and even $20 stashed stretches it."
       );
     }
     // Biggest flexible category → trim, framed as a year-long habit (the teach).
@@ -113,9 +113,9 @@ function Trends(p) {
           topWant.name +
           " is your biggest flexible category at " +
           fmt0(topWant.cents) +
-          "/mo. Trimming ~15% is " +
+          "/mo and trimming ~15% saves " +
           fmt0(trim) +
-          "/mo — about " +
+          "/mo or about " +
           fmt0(trim * 12) +
           " a year toward your stash."
         );
@@ -124,18 +124,18 @@ function Trends(p) {
     // Building vs growth coaching, tuned to how much room you have.
     if (hasRunway && runway < T) {
       return (
-        "🌱 You're at " +
+        "🌱 You have " +
         runway.toFixed(1) +
-        " months of cushion, building toward your " +
+        " months of cushion toward your " +
         T +
-        "-month goal. In My Stash leans a little cautious until you get there — every set-aside counts."
+        "-month goal so In My Stash leans a little cautious until you get there."
       );
     }
     if (hasRunway) {
       return (
-        "🚀 " +
+        "🚀 With " +
         runway.toFixed(1) +
-        " months saved — past your safety goal. From here it's opportunity cost: even $50/week of wants is about " +
+        " months saved you're past your safety goal and even $50/week of wants costs about " +
         fmt0(C.c(50) * 52) +
         " a year."
       );
@@ -165,19 +165,19 @@ function Trends(p) {
           best.r.name +
           " is up " +
           fmt0(best.rise) +
-          " vs " +
+          " from " +
           monthLabel(prev) +
-          " — worth a look."
+          " and worth a look."
         );
     }
     if (!catRows.length) return null;
     const top = catRows[0];
     return (
-      "💡 Biggest category: " +
+      "💡 " +
       top.name +
-      " at " +
+      " is your biggest category at " +
       fmt0(top.cents) +
-      ". Small trims here grow your stash fastest."
+      " so small trims here grow your stash fastest."
     );
   }, [catRows, txns, dataMonths, month, p.runway, p.burn]);
   const savePts = useMemo(() => {
@@ -219,7 +219,7 @@ function Trends(p) {
   return (
     <div>
       <h2 className="screen-title">Trends</h2>
-      <p className="screen-sub">History, and where the money goes.</p>
+      <p className="screen-sub">History and where the money goes.</p>
       {tip && (
         <section className="card">
           <div className="eyebrow">Quick tip</div>
@@ -247,7 +247,7 @@ function Trends(p) {
               setMonth,
             }}
           />
-          <div className="chart-note">Money in minus money out. Tap a month to see it across the app.</div>
+          <div className="chart-note">Each bar is money in minus money out and tapping one opens that month across the app.</div>
         </section>
       )}
       <section className="card">

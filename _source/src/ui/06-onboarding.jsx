@@ -145,7 +145,7 @@ function Onboarding({ settings, setSetting, setTab }) {
     body = (
       <div className="ob-card">
         <h1 className="ob-h">{tr("ob_basics_h")}</h1>
-        <p className="ob-p">All optional — change anything later in Settings.</p>
+        <p className="ob-p">Every field is optional and editable later in Settings.</p>
         <div className="ob-fields">
           <div className="ob-field">
             <label>
@@ -189,7 +189,7 @@ function Onboarding({ settings, setSetting, setTab }) {
           <div className="ob-field">
             <label>
               Never let my bank drop below
-              <span className="f-sub">We'll warn you before a buy crosses it.</span>
+              <span className="f-sub">We'll warn you before a purchase crosses it.</span>
             </label>
             <MoneyInput
               placeholder="e.g. 200"
@@ -226,7 +226,7 @@ function Onboarding({ settings, setSetting, setTab }) {
           {iMode === "hourly" && (
             <div className="ob-field">
               <label>
-                Hourly rate × hours<span className="f-sub">Optional — estimates your typical check.</span>
+                Hourly rate × hours<span className="f-sub">Optional estimate of your typical check.</span>
               </label>
               <div
                 style={{
@@ -273,8 +273,8 @@ function Onboarding({ settings, setSetting, setTab }) {
                 {iMode === "hourly" ? "Typical take-home per check" : "Paycheck amount"}
                 <span className="f-sub">
                   {iMode === "hourly"
-                    ? "Your checks vary — a typical one is enough to start."
-                    : "Take-home per check — makes your first answers real."}
+                    ? "A typical check is enough to start."
+                    : "Your take-home per check gives your first answers real numbers."}
                 </span>
               </label>
               <MoneyInput
@@ -291,9 +291,7 @@ function Onboarding({ settings, setSetting, setTab }) {
                   lineHeight: 1.5,
                 }}
               >
-                No payday needed. In My Stash paces what's really in your bank across the month — every
-                payment that lands stretches the answer further. Log income with the + button, or connect your
-                bank and deposits count themselves.
+                Each payment you log or your bank syncs extends what you can spend.
               </div>
             </div>
           )}
@@ -312,11 +310,11 @@ function Onboarding({ settings, setSetting, setTab }) {
       <div className="ob-card">
         <div className="ob-check">✓</div>
         <h1 className="ob-h">{tr("ob_ready_h")}</h1>
-        <p className="ob-p">When you're ready, finish these in Settings:</p>
+        <p className="ob-p">Finish these in Settings when you're ready:</p>
         <div className="ob-note">
           <div>{"🔒  Turn on a PIN lock to keep balances private."}</div>
           {hasBank ? (
-            <div>{"🏦  Your bank is connected — spending will track itself."}</div>
+            <div>{"🏦  Your bank is connected and spending tracks itself."}</div>
           ) : (
             <div>{"🏦  Connect a bank anytime so spending tracks itself."}</div>
           )}
@@ -380,8 +378,7 @@ function CommitmentsSetup({ settings, setSetting }) {
           marginBottom: 12,
         }}
       >
-        For upcoming or one-off costs the bank hasn't seen yet. Recurring bills you already pay are detected
-        automatically from your Bills category — no need to re-enter those.
+        Add one-off or upcoming costs here since recurring bills are detected for you.
       </div>
       {list.length > 0 && (
         <div className="cm-list">

@@ -409,7 +409,7 @@ function InboxSheet({ rows, unmapped, categories, merchantMap, importInbox, clos
     <div>
       <div className="sheet-bg" onClick={close} />
       <DragSheetShell close={close}>
-        <h3>{rows.length ? "From your bank — " + rows.length + " new" : "New bank connection"}</h3>
+        <h3>{rows.length ? rows.length + " new from your bank" : "New bank connection"}</h3>
         {(unmapped || []).length > 0 && (
           <div
             style={{
@@ -546,8 +546,7 @@ function InboxSheet({ rows, unmapped, categories, merchantMap, importInbox, clos
           </button>
         </div>
         <div className="hint">
-          Unchecked rows won't be offered again. Savings-mapped accounts count by balance, not transactions;
-          transfers never count as spending.
+          Unchecked rows won't be offered again and transfers never count as spending.
         </div>
       </DragSheetShell>
     </div>

@@ -3353,7 +3353,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-11-29.47";
+const BUILD_ID = "2026-11-30.48";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -3391,7 +3391,7 @@ const STRINGS = {
     lock_sub: "In My Stash is locked to keep your money private.",
     lock_unlock_sub: "Enter your PIN to unlock In My Stash.",
     lock_forgot: "Forgot PIN?",
-    lock_erase_q: "Erase all data and start fresh? This can't be undone.",
+    lock_erase_q: "Permanently erase all data and start fresh?",
     lock_erase: "Erase everything",
     btn_add: "Add",
     btn_cancel: "Cancel",
@@ -3400,15 +3400,14 @@ const STRINGS = {
     btn_continue: "Continue",
     btn_back: "Back",
     ob_welcome_h: "Welcome to In My Stash",
-    ob_welcome_p:
-      "In My Stash answers one question — stash it, or spend it? — from what's really in your bank, not a guess.",
+    ob_welcome_p: "In My Stash answers “Stash or spend?” from your real bank balance.",
     ob_getstarted: "Get started",
     ob_privacy_eyebrow: "Your privacy",
     ob_privacy_h: "Your money stays yours",
-    ob_priv1: "Your data lives on your device — not on our servers.",
-    ob_priv2: "Backups are end-to-end encrypted. We can't read them.",
-    ob_priv3: "Nothing is sold or shared. Export or erase it all, anytime.",
-    ob_priv4: "In My Stash is a decision tool — not licensed financial advice.",
+    ob_priv1: "Your data stays on your device and off our servers.",
+    ob_priv2: "Backups are end-to-end encrypted and we can't read them.",
+    ob_priv3: "Nothing is ever sold or shared and it's yours to export or erase anytime.",
+    ob_priv4: "In My Stash is a decision tool and is not licensed financial advice.",
     ob_read_privacy: "Read our full privacy policy →",
     ob_iunderstand: "I understand",
     ob_basics_h: "Your money basics",
@@ -3416,13 +3415,12 @@ const STRINGS = {
     ob_start: "Start using In My Stash",
     ob_bank_eyebrow: "Optional",
     ob_bank_h: "Connect a bank",
-    ob_bank_p:
-      "So your spending and deposits track themselves automatically, from what's really in your accounts.",
-    ob_bank_r1: "Read-only. In My Stash can see balances and transactions — it can never move your money.",
-    ob_bank_r2: "Your data stays encrypted on your device. We only hold a read-only key, never your login.",
+    ob_bank_p: "Your spending and deposits then track themselves from your real accounts.",
+    ob_bank_r1: "Read-only access sees balances and transactions but can never move your money.",
+    ob_bank_r2: "Your data stays encrypted on your device and we hold only a read-only key instead of your login.",
     ob_bank_cta: "Connect a bank",
     ob_bank_add: "Connect another",
-    ob_bank_skip: "Skip for now",
+    ob_bank_skip: "Skip",
     ob_bank_pick_h: "Choose your bank",
     ob_bank_working: "Connecting…",
     ob_bank_connected: "Connected",
@@ -3678,15 +3676,15 @@ const moneyTight = (cents) => (Math.round(cents) % 100 === 0 ? fmt0(cents) : mon
 function relayErrorText(e, fallback) {
   const code = String((e && e.message) || e || "");
   if (code === "offline" || (typeof navigator !== "undefined" && navigator.onLine === false))
-    return "You're offline. Connect to the internet and try again.";
+    return "You're offline.";
   if (/relay_unreachable/.test(code))
-    return "Can't reach the In My Stash bank service right now. It isn't your bank or your login — please try again later.";
+    return "The In My Stash bank service can't be reached but your bank and login are fine.";
   if (/plaid_sdk/.test(code))
-    return "Plaid's sign-in window didn't load. Check your connection, or allow this page in any content or ad blocker, then try again.";
-  if (/http_429|rate/i.test(code)) return "Too many tries in a row. Wait a minute, then try again.";
+    return "Plaid's sign-in window didn't load so check your connection or ad blocker.";
+  if (/http_429|rate/i.test(code)) return "Too many tries so wait a minute before trying again.";
   if (/http_5\d\d|internal|server/i.test(code))
-    return "The bank service hit a problem on its side. Try again in a few minutes.";
-  return (fallback || "Something went wrong. Try again.") + (code ? " (" + code.slice(0, 60) + ")" : "");
+    return "The bank service hit a problem on its end so try again in a few minutes.";
+  return (fallback || "Something went wrong.") + (code ? " (" + code.slice(0, 60) + ")" : "");
 }
 // "Today", "Tomorrow", "Yesterday", else "Tue, Nov 18" — for lists of dated
 // entries. Dates are local YYYY-MM-DD strings, compared as calendar days.
@@ -4142,7 +4140,7 @@ function InboxSheet({ rows, unmapped, categories, merchantMap, importInbox, clos
     React.createElement('div', null
       , React.createElement('div', { className: "sheet-bg", onClick: close,} )
       , React.createElement(DragSheetShell, { close: close,}
-        , React.createElement('h3', null, rows.length ? "From your bank — " + rows.length + " new" : "New bank connection")
+        , React.createElement('h3', null, rows.length ? rows.length + " new from your bank" : "New bank connection")
         , (unmapped || []).length > 0 && (
           React.createElement('div', {
             style: {
@@ -4278,8 +4276,7 @@ function InboxSheet({ rows, unmapped, categories, merchantMap, importInbox, clos
             , included ? "Add " + included : "Skip all"
           )
         )
-        , React.createElement('div', { className: "hint",}, "Unchecked rows won't be offered again. Savings-mapped accounts count by balance, not transactions; transfers never count as spending."
-
+        , React.createElement('div', { className: "hint",}, "Unchecked rows won't be offered again and transfers never count as spending."
 
         )
       )
@@ -4810,7 +4807,7 @@ function App() {
   if (data === null)
     return (
       React.createElement('div', { className: "shell",}
-        , React.createElement('div', { className: "boot",}, "opening In My Stash…"   )
+        , React.createElement('div', { className: "boot",}, "Opening In My Stash…"   )
       )
     );
   return (
@@ -5043,7 +5040,7 @@ function LockGate({ lockRec, verify, onUnlock, onForgot, sub }) {
           minHeight: "1.2em",
         },}
 
-        , cool ? "Too many tries — hold on a moment…" : err ? "Wrong PIN — try again." : ""
+        , cool ? "Too many tries so wait a moment." : err ? "Wrong PIN." : ""
       )
       , React.createElement('div', { className: "lock-pad",}
         , keys.map((k, i) =>
@@ -5148,7 +5145,7 @@ function LockSetup({ settings, setSetting, data }) {
       setBioPin("");
       setMsg("");
     } catch (e) {
-      setMsg(bioKind + " isn't available right now — check it's set up in your device Settings.");
+      setMsg("Check that " + bioKind + " is set up in your device Settings.");
     }
   };
   const bioTurnOff = () => {
@@ -5251,7 +5248,7 @@ function LockSetup({ settings, setSetting, data }) {
             marginTop: 0,
             marginBottom: 10,
           },}
-, "Lock In My Stash behind a 6-digit PIN so balances stay private if your phone is lost or borrowed."
+, "A 6-digit PIN keeps your balances private if your phone is lost or borrowed."
 
         )
         , React.createElement('button', { className: "btn primary" , onClick: () => setMode("create"),}, "Turn on app lock"
@@ -5295,7 +5292,7 @@ function LockSetup({ settings, setSetting, data }) {
         style: {
           marginTop: 0,
         },}
-, "✓ App lock is on — In My Stash asks for your PIN when you come back."
+, "✓ App lock is on and asks for your PIN when you come back."
 
       )
       , React.createElement('div', { className: "lock-row",}
@@ -5310,7 +5307,7 @@ function LockSetup({ settings, setSetting, data }) {
           ,}
 
           , React.createElement('option', { value: 0,}, "Immediately")
-          , React.createElement('option', { value: 30,}, "After 30s away"  )
+          , React.createElement('option', { value: 30,}, "After 30 sec"  )
           , React.createElement('option', { value: 60,}, "After 1 min"  )
           , React.createElement('option', { value: 300,}, "After 5 min"  )
         )
@@ -5345,11 +5342,7 @@ function LockSetup({ settings, setSetting, data }) {
               marginTop: 0,
             },}
 
-            , "Unlock with " +
-              bioKind +
-              " instead of typing your PIN. Your PIN stays the key — " +
-              bioKind +
-              " just releases it from this device's Keychain."
+            , "Use " + bioKind + " to release your PIN from this device's Keychain instead of typing it."
           )
           , pinInput(bioPin, setBioPin, "Enter PIN to turn on " + bioKind)
           , React.createElement('button', { className: "btn primary" , onClick: bioTurnOn, disabled: busy || !okPin(bioPin),}
@@ -5400,7 +5393,7 @@ function LockRequired({ data, setSetting, onRemoveBanks }) {
       setSetting("lock", r);
     } catch (e) {
       setBusy(false);
-      setMsg("Couldn't set the PIN — try again.");
+      setMsg("Couldn't set the PIN.");
       return;
     }
     setBusy(false);
@@ -5426,8 +5419,7 @@ function LockRequired({ data, setSetting, onRemoveBanks }) {
         , React.createElement(PocketMark, { size: 44,} )
         , React.createElement('div', { className: "ob-eyebrow",}, "Required")
         , React.createElement('h1', { className: "ob-h",}, "Lock your bank data"   )
-        , React.createElement('p', { className: "ob-p",}, "You've connected a bank, so In My Stash needs a 6-digit PIN. Your data is encrypted with it and stays on this device."
-
+        , React.createElement('p', { className: "ob-p",}, "A connected bank needs a 6-digit PIN to encrypt your data on this device."
 
         )
         , React.createElement('div', { className: "ob-fields",}
@@ -5612,15 +5604,15 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
     // replaced a duplicate of the same bank.
     const repTxt =
       res.replaced && res.replaced.length
-        ? "Replaced your previous " +
-          res.replaced.map((r) => r.institution).join(", ") +
-          " connection — same bank, no duplicates. "
+        ? " and replaced your old " +
+          res.replaced.map((r) => r.institution).join(" and ") +
+          (res.replaced.length > 1 ? " connections" : " connection")
         : "";
     const timeTxt =
       P.provider === "simplefin"
-        ? "Balances show right away; transactions can take SimpleFIN a few hours to backfill on a new connection. Syncs run hourly — tap Sync now on Activity anytime."
-        : "Balances show right away; transactions usually follow within a minute. Syncs run hourly — tap Sync now on Activity anytime.";
-    setNotice("✓ Connected. " + repTxt + timeTxt);
+        ? " but SimpleFIN can take a few hours to load transactions."
+        : " and transactions usually arrive within a minute.";
+    setNotice("✓ Connected" + repTxt + timeTxt);
     setTimeout(() => setNotice(""), 15e3);
     // a just-added bank must sync immediately — drop the hourly stamp so the
     // fetch effect can't be throttled by an earlier (possibly failed) pull
@@ -5653,14 +5645,14 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
       .catch((e) => {
         const code = String((e && e.message) || e || "");
         setErr(
-          /relay_unreachable|offline|http_5|429/.test(code) ? relayErrorText(e) : "That code didn't work — check it and try again.",
+          /relay_unreachable|offline|http_5|429/.test(code) ? relayErrorText(e) : "That code didn't work.",
         );
         setPhase("idle");
       });
   };
   const start = () => {
     if (!P) {
-      setErr("Bank connections aren't available right now.");
+      setErr("Bank connections aren't available.");
       setPhase("error");
       return;
     }
@@ -5687,7 +5679,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
                 )
                   .then(saveLink)
                   .catch((e) => {
-                    setErr(relayErrorText(e, "Couldn't finish connecting. Try again."));
+                    setErr(relayErrorText(e, "Couldn't finish connecting."));
                     setPhase("error");
                   });
               })
@@ -5719,7 +5711,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
                 )
                   .then(saveLink)
                   .catch((e) => {
-                    setErr(relayErrorText(e, "Couldn't finish connecting. Try again."));
+                    setErr(relayErrorText(e, "Couldn't finish connecting."));
                     setPhase("error");
                   });
               },
@@ -5753,11 +5745,11 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
           return;
         }
         if (msg === "plaid_item_cap") {
-          setErr("Two connected banks per person is the limit for now.");
+          setErr("The limit is two connected banks per person.");
           setPhase("error");
           return;
         }
-        setErr(relayErrorText(e, "Couldn't start connecting. Try again."));
+        setErr(relayErrorText(e, "Couldn't start connecting."));
         setPhase("error");
       });
   };
@@ -5782,7 +5774,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
     })
       .then(saveLink)
       .catch((e) => {
-        setErr(relayErrorText(e, "Connection failed. Try again."));
+        setErr(relayErrorText(e, "Connection failed."));
         setPhase("error");
       });
   };
@@ -5799,7 +5791,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
         setErr(
           /relay_unreachable|offline|http_5|plaid_sdk|429/.test(code)
             ? relayErrorText(e)
-            : "That setup token didn't work. Link again at your bank and paste the new token.",
+            : "That setup token didn't work so get a new one from your bank.",
         );
         setPhase("token");
       });
@@ -5842,8 +5834,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
           marginTop: 0,
           marginBottom: 8,
         },}
-, "Plaid charges us for every connected bank, so Plaid links use an at-cost pass. SimpleFIN connections stay free. Enter your access code:"
-
+, "Plaid links need an at-cost pass while SimpleFIN stays free."
 
       )
       , 
@@ -5857,11 +5848,10 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
               marginBottom: 10,
             },}
 
-            , "Don't have one? "
-            , React.createElement('a', { href: "https://inmystash.com/pass", target: "_blank", rel: "noopener",}, "Get a Plaid Pass — $2/mo"
+            , React.createElement('a', { href: "https://inmystash.com/pass", target: "_blank", rel: "noopener",}, "Buy a Plaid Pass for $2/mo"
 
             )
-            , " — your code appears right after checkout."
+            , " to get your code at checkout."
           )
         )
       
@@ -5915,8 +5905,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
   const picker = phase === "picking" && (
     React.createElement('div', { className: "bank-pick",}
       , demo && (
-        React.createElement('div', { className: "bank-demo",}, "⚠️ Preview — bank linking is simulated in this build: no login, no real accounts, no data leaves your device."
-
+        React.createElement('div', { className: "bank-demo",}, "⚠️ This preview simulates bank linking with fake accounts and sends no data off your device."
 
         )
       )
@@ -5949,8 +5938,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
   const tokenPanel = phase === "token" && (
     React.createElement('div', { className: "bank-pick",}
       , React.createElement('div', { className: "bank-pick-h",}, "Finish connecting" )
-      , React.createElement('div', { className: "bank-secure",}, "A tab opened at your bank's secure login. After you connect there, copy the setup token it gives you and paste it below. In My Stash never sees your bank password."
-
+      , React.createElement('div', { className: "bank-secure",}, "Paste the setup token from the new tab since In My Stash never sees your bank password."
 
       )
       , React.createElement('textarea', {
@@ -6020,7 +6008,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
       , tokenPanel
       , cta
       , demo && phase !== "picking" && (
-        React.createElement('div', { className: "bank-preview-note",}, "Preview — connections in this build are simulated."       )
+        React.createElement('div', { className: "bank-preview-note",}, "Connections in this preview are simulated."     )
       )
     )
   );
@@ -6172,7 +6160,7 @@ function Onboarding({ settings, setSetting, setTab }) {
     body = (
       React.createElement('div', { className: "ob-card",}
         , React.createElement('h1', { className: "ob-h",}, tr("ob_basics_h"))
-        , React.createElement('p', { className: "ob-p",}, "All optional — change anything later in Settings."       )
+        , React.createElement('p', { className: "ob-p",}, "Every field is optional and editable later in Settings."        )
         , React.createElement('div', { className: "ob-fields",}
           , React.createElement('div', { className: "ob-field",}
             , React.createElement('label', null, "How does money come in?"
@@ -6216,7 +6204,7 @@ function Onboarding({ settings, setSetting, setTab }) {
           , React.createElement('div', { className: "ob-field",}
             , React.createElement('label', null, "Never let my bank drop below"
 
-              , React.createElement('span', { className: "f-sub",}, "We'll warn you before a buy crosses it."       )
+              , React.createElement('span', { className: "f-sub",}, "We'll warn you before a purchase crosses it."       )
             )
             , React.createElement(MoneyInput, {
               placeholder: "e.g. 200" ,
@@ -6253,7 +6241,7 @@ function Onboarding({ settings, setSetting, setTab }) {
           , iMode === "hourly" && (
             React.createElement('div', { className: "ob-field",}
               , React.createElement('label', null, "Hourly rate × hours"
-                   , React.createElement('span', { className: "f-sub",}, "Optional — estimates your typical check."     )
+                   , React.createElement('span', { className: "f-sub",}, "Optional estimate of your typical check."     )
               )
               , React.createElement('div', {
                 style: {
@@ -6300,8 +6288,8 @@ function Onboarding({ settings, setSetting, setTab }) {
                 , iMode === "hourly" ? "Typical take-home per check" : "Paycheck amount"
                 , React.createElement('span', { className: "f-sub",}
                   , iMode === "hourly"
-                    ? "Your checks vary — a typical one is enough to start."
-                    : "Take-home per check — makes your first answers real."
+                    ? "A typical check is enough to start."
+                    : "Your take-home per check gives your first answers real numbers."
                 )
               )
               , React.createElement(MoneyInput, {
@@ -6317,9 +6305,7 @@ function Onboarding({ settings, setSetting, setTab }) {
                 style: {
                   lineHeight: 1.5,
                 },}
-, "No payday needed. In My Stash paces what's really in your bank across the month — every payment that lands stretches the answer further. Log income with the + button, or connect your bank and deposits count themselves."
-
-
+, "Each payment you log or your bank syncs extends what you can spend."
 
               )
             )
@@ -6339,11 +6325,11 @@ function Onboarding({ settings, setSetting, setTab }) {
       React.createElement('div', { className: "ob-card",}
         , React.createElement('div', { className: "ob-check",}, "✓")
         , React.createElement('h1', { className: "ob-h",}, tr("ob_ready_h"))
-        , React.createElement('p', { className: "ob-p",}, "When you're ready, finish these in Settings:"      )
+        , React.createElement('p', { className: "ob-p",}, "Finish these in Settings when you're ready:"      )
         , React.createElement('div', { className: "ob-note",}
           , React.createElement('div', null, "🔒  Turn on a PIN lock to keep balances private.")
           , hasBank ? (
-            React.createElement('div', null, "🏦  Your bank is connected — spending will track itself.")
+            React.createElement('div', null, "🏦  Your bank is connected and spending tracks itself.")
           ) : (
             React.createElement('div', null, "🏦  Connect a bank anytime so spending tracks itself.")
           )
@@ -6406,8 +6392,7 @@ function CommitmentsSetup({ settings, setSetting }) {
           marginTop: 0,
           marginBottom: 12,
         },}
-, "For upcoming or one-off costs the bank hasn't seen yet. Recurring bills you already pay are detected automatically from your Bills category — no need to re-enter those."
-
+, "Add one-off or upcoming costs here since recurring bills are detected for you."
 
       )
       , list.length > 0 && (
@@ -9010,7 +8995,7 @@ function Main({
         setRev((n) => n + 1);
       } catch (e) {
         if (onError) onError();
-        else alert("Couldn't read that file. Your current data is untouched.");
+        else alert("Couldn't read that file and your data is unchanged.");
       }
     };
     r.readAsText(file);
@@ -9502,7 +9487,7 @@ function SimpleHome(p) {
   // Projection without this buy, as the engine judged it (it already holds
   // back bills when there's no bank).
   const projNoBuy = v && v.projAfter != null ? v.projAfter + cents : vProjIn;
-  const billsNote = reservedC > 0 ? " That's after " + wholeDollars(reservedC) + " for bills still due." : "";
+  const billsNote = reservedC > 0 ? " after " + wholeDollars(reservedC) + " held for bills" : "";
   const copy =
     v &&
     {
@@ -9511,24 +9496,23 @@ function SimpleHome(p) {
         head: tr("v_stash"),
         sub:
           floorC > 0
-            ? "That would drop your bank to " +
+            ? "This would drop your bank to " +
               moneyTight(v.bankAfter || 0) +
-              " — under the " +
+              " below your " +
               wholeDollars(floorC) +
-              " floor you set."
-            : "That's more than what's in the bank — you have " + wholeDollars(v.bank || 0) + " right now.",
+              " floor."
+            : "That's more than the " + wholeDollars(v.bank || 0) + " in your bank.",
       },
       cushion: {
         ic: "✕",
         head: tr("v_stash"),
-        sub:
-          "Even your safety net can't cover this — bank + savings comes to " + wholeDollars(totalCushion) + ".",
+        sub: "Even your safety net of " + wholeDollars(totalCushion) + " in your bank and savings can't cover this.",
       },
       net: {
         ic: "△",
         head: tr("v_safetynet"),
         sub:
-          "An emergency is what it's for — you'd have " +
+          "Emergencies are what it's for and you'd have " +
           wholeDollars(v.netAfter || 0) +
           " of cover left" +
           (v.runwayAfter != null && v.runwayAfter !== Infinity ? " (≈ " + v.runwayAfter.toFixed(1) + " mo)" : "") +
@@ -9537,80 +9521,77 @@ function SimpleHome(p) {
       dent: {
         ic: "△",
         head: tr("v_pinch"),
-        sub: "It fits, but it drops your safety net below your " + settings.targetRunway + "-month goal.",
+        sub: "It fits but drops your safety net below your " + settings.targetRunway + "-month goal.",
       },
       squeeze: {
         ic: "△",
         head: tr("v_pinch"),
         sub:
-          "It fits, but it cuts what you can spend each day from " +
+          "It fits but cuts your daily budget from " +
           wholeDollars(perDayLeft) +
           " to " +
           wholeDollars(rcPerDayAfter) +
-          " for the " +
-          periodDaysN +
-          " days " +
-          (payHorizon ? "until payday" : "left in " + monthLabel(month)) +
+          (payHorizon
+            ? " until payday"
+            : " for the " + periodDaysN + (periodDaysN === 1 ? " day" : " days") + " left in " + monthLabel(month)) +
           ".",
       },
       left: {
         ic: "✕",
         head: tr("v_stash"),
         sub:
-          "That's more than you have free — you'd be " +
+          "This leaves you " +
           shortBy(-freeAfter) +
           " short " +
           periodTail +
-          (reservedC > 0 ? ", counting " + wholeDollars(reservedC) + " for bills still due." : "."),
+          (reservedC > 0 ? " after the " + wholeDollars(reservedC) + " held for bills." : "."),
       },
       pace: {
         ic: "✕",
         head: tr("v_stash"),
         sub:
-          (payHorizon ? "It would tip you into the red: " : "It would tip the month into the red: ") +
-          (paceNow != null ? "at about " + fmt0(paceNow) + "/day" : "at your pace") +
+          (paceNow != null ? "At your pace of about " + fmt0(paceNow) + "/day" : "At your pace") +
           (payHorizon
-            ? " you'd be " + leftOrShort(v.projAfter) + " at payday."
-            : " you'd end " + monthLabel(month) + " " + leftOrShort(v.projAfter) + ".") +
-          (perDayLeft != null ? " Skip it and " + wholeDollars(perDayLeft) + "/day keeps you even." : ""),
+            ? " you'd be " + leftOrShort(v.projAfter) + " at payday"
+            : " you'd end " + monthLabel(month) + " " + leftOrShort(v.projAfter)) +
+          (perDayLeft != null ? " but skipping it and spending " + wholeDollars(perDayLeft) + "/day keeps you even." : "."),
       },
       mostleft: {
         ic: "△",
         head: tr("v_pinch"),
         sub:
-          "It's most of what's free — only " +
+          "It's most of what's free and leaves only " +
           wholeDollars(freeAfter) +
-          " would stay free " +
-          (payHorizon ? "until payday" : "for the rest of " + monthLabel(month)) +
+          (payHorizon ? " until payday" : " for the rest of " + monthLabel(month)) +
           ".",
       },
       trend: {
         ic: v.verdict === "RED" ? "✕" : "△",
         head: v.verdict === "RED" ? tr("v_stash") : tr("v_need"),
         sub:
-          (paceNow != null
-            ? "You're spending about " +
-              fmt0(paceNow) +
-              "/day. " +
-              wholeDollars(perDayLeft) +
-              "/day is what's free " +
-              periodTail +
-              ", so even"
-            : "Even") +
-          " without this you'd " +
+          "Even without this you'd " +
           (payHorizon
-            ? "be " + leftOrShort(projNoBuy == null ? 0 : projNoBuy) + " at payday."
-            : "end " + monthLabel(month) + " " + leftOrShort(projNoBuy == null ? 0 : projNoBuy) + "."),
+            ? "be " + leftOrShort(projNoBuy == null ? 0 : projNoBuy) + " at payday"
+            : "end " + monthLabel(month) + " " + leftOrShort(projNoBuy == null ? 0 : projNoBuy)) +
+          (paceNow != null
+            ? " since you spend about " +
+              fmt0(paceNow) +
+              "/day but only " +
+              wholeDollars(perDayLeft) +
+              "/day is free " +
+              periodTail +
+              "."
+            : "."),
       },
       bigday: {
         ic: "△",
         head: tr("v_pinch"),
         sub:
-          "That's " +
+          "That uses " +
           (perDayLeft ? Math.round(cents / perDayLeft) : 0) +
-          " days of budget in one go — about " +
+          " days of budget in one go at the " +
           wholeDollars(perDayLeft) +
-          "/day is free " +
+          "/day you have free " +
           periodTail +
           ".",
       },
@@ -9618,47 +9599,48 @@ function SimpleHome(p) {
         ic: "△",
         head: tr("v_pinch"),
         sub:
-          "That's a big bite for a want — " +
-          (freeNow > 0 ? Math.round((cents / freeNow) * 100) + "% of the " + wholeDollars(freeNow) + " you have free " + periodTail : "more than you have free " + periodTail) +
+          "That's a big bite for a want " +
+          (freeNow > 0 ? "at " + Math.round((cents / freeNow) * 100) + "% of the " + wholeDollars(freeNow) + " you have free " + periodTail : "and more than you have free " + periodTail) +
           ".",
       },
       float: {
         ic: v.verdict === "RED" ? "✕" : "△",
         head: v.verdict === "RED" ? tr("v_stash") : tr("v_need"),
-        sub: "That would leave " + moneyTight(v.bankAfter || 0) + " in the bank — under what next month's bills need.",
+        sub: "That would leave " + moneyTight(v.bankAfter || 0) + " in the bank and next month's bills need more.",
       },
       reserved: {
         ic: v.verdict === "RED" ? "✕" : "△",
         head: v.verdict === "RED" ? tr("v_stash") : tr("v_need"),
         sub:
-          "This dips into the " +
-          wholeDollars(reservedC) +
-          " held for bills still due — you'd be " +
+          "This leaves you " +
           shortBy(-freeAfter) +
-          " short when they come out.",
+          " short of the " +
+          wholeDollars(reservedC) +
+          " held for bills.",
       },
       ok: {
         ic: "✓",
         head: tr("v_spend"),
         sub:
           (freeAfter < 0
-            ? "Emergencies come first — this dips " + shortBy(-freeAfter) + " into money held for bills."
-            : (leniency > 1 && cents > (vPerDay || 0) * 3 ? "Essentials get some slack — you'd" : "You'd") +
+            ? "Emergencies come first even though this dips " + shortBy(-freeAfter) + " into money held for bills"
+            : (leniency > 1 && cents > (vPerDay || 0) * 3 ? "Essentials get some slack and you'd" : "You'd") +
               " still have " +
               wholeDollars(freeAfter) +
               " free " +
               periodTail +
-              "." +
               billsNote) +
           (leniency <= 1 && (settings.savingsGoal || 0) > 0 && savedTotal < settings.savingsGoal
-            ? " Or stash it — " + moneyTight(cents) + " closer to your " + fmt0(settings.savingsGoal) + " goal."
-            : ""),
+            ? " but stashing it moves you " + moneyTight(cents) + " closer to your " + fmt0(settings.savingsGoal) + " goal."
+            : "."),
       },
     }[v.reason];
   // Survival stance: say plainly why the answer is firmer than the month math.
+  // Joined onto the sub as one sentence (its closing period is moved to the end).
   if (copy && v.stance === "survival") {
-    if (v.tier === "hard" && v.verdict === "AMBER") copy.sub += " Your safety net is thin right now — plan for it.";
-    else if (v.tier === "soft") copy.sub += " Money's tight this stretch.";
+    if (v.tier === "hard" && v.verdict === "AMBER")
+      copy.sub = copy.sub.replace(/\.$/, "") + " and your safety net is thin so plan for it.";
+    else if (v.tier === "soft") copy.sub = copy.sub.replace(/\.$/, "") + " and money is tight this stretch.";
   }
   // The receipt under every answer: the same three numbers each time, so the
   // answer turns into a plan — what's free after this, the pace to hold for
@@ -9768,8 +9750,8 @@ function SimpleHome(p) {
   if (!hasBankLink && availableNow == null && !(monthIncomeC > 0))
     ckItems.push({
       k: "in",
-      t: "Log your income, or connect a bank",
-      s: "Tap + to log a deposit, or connect a bank so it tracks itself.",
+      t: "Log income or connect a bank",
+      s: "Tap + to log a deposit or connect a bank to track it automatically.",
       go: () => goSet("banks"),
     });
   if ((settings.incomeMode || "paycheck") !== "freelance" && !(settings.paycheck || {}).payDate)
@@ -9778,7 +9760,7 @@ function SimpleHome(p) {
     ckItems.push({
       k: "bills",
       t: "Add your bills",
-      s: "Rent and the must-pays get held back before anything is called safe to spend.",
+      s: "Rent and other must-pays are held back before anything counts as safe to spend.",
       go: () => goSet("bills"),
     });
   if (!(settings.lock && settings.lock.enabled))
@@ -9847,14 +9829,14 @@ function SimpleHome(p) {
           ? daysToPay + (daysToPay === 1 ? " day" : " days") + " · payday " + payDateLabel
           : periodDaysN + (periodDaysN === 1 ? " day" : " days") + " left in " + monthLabel(month))
       : freeNow < 0
-        ? "Bills still due are more than what's free right now."
+        ? "Bills still due are more than what's free."
         : null;
   const hero = (
     React.createElement('section', { className: "card hero-free" , 'aria-label': heroLabel,}
       , React.createElement('div', { className: "hf-label",}, heroLabel)
       , heroEmpty ? (
         React.createElement('div', { className: "hf-empty",}, "Log income with "
-             , React.createElement('b', null, "+"), " or connect a bank, and this shows what's free to spend."
+             , React.createElement('b', null, "+"), " or connect a bank to see what's free to spend."
         )
       ) : freeNow < 0 ? (
         React.createElement('div', { className: "hf-val neg" ,}, shortBy(-freeNow) + " short")
@@ -9874,13 +9856,13 @@ function SimpleHome(p) {
       , !heroEmpty && heroPace && React.createElement('div', { className: "hf-pace",}, heroPace)
       , availableNow == null && !heroEmpty && (
         React.createElement('div', { className: "hf-note",}
-          , "From what you’ve logged. "
+          , hasBankLink ? "Based on what you’ve logged." : "Based on what you’ve logged until you "
           , !hasBankLink && (
-            React.createElement('button', { className: "linklike", onClick: () => goSet("banks"),}, "Connect a bank"
+            React.createElement('button', { className: "linklike", onClick: () => goSet("banks"),}, "connect a bank"
 
             )
           )
-          , !hasBankLink && " for your real balance."
+          , !hasBankLink && "."
         )
       )
       , heroEmpty && !hasBankLink && (
@@ -9904,7 +9886,7 @@ function SimpleHome(p) {
     upcoming.push({ key: "pay", date: nextPay, name: "Payday", cents: rcPayAmt > 0 ? rcPayAmt : null, kind: "pay" });
   upcoming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   if (autoBillsC > 0)
-    upcoming.push({ key: "auto", date: null, name: "Usual bills, from your history", cents: autoBillsC, kind: "bill" });
+    upcoming.push({ key: "auto", date: null, name: "Usual bills from your history", cents: autoBillsC, kind: "bill" });
   const comingCard =
     upcoming.length > 0 ? (
       React.createElement('section', { className: "card listcard" , 'aria-labelledby': "cu-h",}
@@ -10003,10 +9985,7 @@ function SimpleHome(p) {
           )
         )
         , helpOpen && (
-          React.createElement('div', { className: "ask-help",}, "Type a price and pick what it's for — needs get more slack than fun. In My Stash checks it against what's free to spend, your bills and your goals, then answers."
-
-
-          )
+          React.createElement('div', { className: "ask-help",}, "Type a price and pick what it's for to get a stash or spend answer."              )
         )
         , React.createElement('div', {
           className: "ask-wrap",
@@ -10063,7 +10042,7 @@ function SimpleHome(p) {
           )
         )
         , cents != null && cents > 0 && !bucket && (
-          React.createElement('div', { className: "hint center" ,}, "What's it for? Essentials get more slack, fun gets less."         )
+          React.createElement('div', { className: "hint center" ,}, "Pick what it's for since essentials get more slack than fun."          )
         )
         , v && freeNow > 0 && cents > 0 && (
           React.createElement('div', { className: "impact",}
@@ -10127,7 +10106,7 @@ function NetChart({ income, txns, dataMonths, month, setMonth }) {
   const zeroY = Math.round((H * maxPos) / span);
   const signed = (c) => (c > 0 ? "+" : c < 0 ? "\u2212" : "") + fmt0(Math.abs(c));
   return (
-    React.createElement('div', { className: "netchart", role: "group", 'aria-label': "Money in minus money out, by month"      ,}
+    React.createElement('div', { className: "netchart", role: "group", 'aria-label': "Money in minus money out by month"      ,}
       , React.createElement('div', { className: "nc-plot", style: { height: H + "px", marginBottom: maxNeg > 0 ? "22px" : 0 },}
         , React.createElement('div', { className: "nc-zero", style: { top: zeroY + "px" }, 'aria-hidden': "true",} )
         , rows.map((d) => {
@@ -10140,7 +10119,7 @@ function NetChart({ income, txns, dataMonths, month, setMonth }) {
               type: "button",
               className: "nc-col" + (sel ? " on" : "") + (neg ? " neg" : ""),
               'aria-pressed': sel,
-              'aria-label': monthLabel(d.m) + ": " + signed(d.net) + " (" + fmt0(d.inc) + " in, " + fmt0(d.out) + " out)",
+              'aria-label': monthLabel(d.m) + ": " + signed(d.net) + " (" + fmt0(d.inc) + " in · " + fmt0(d.out) + " out)",
               onClick: () => setMonth(d.m),}
 
               , React.createElement('span', {
@@ -10205,7 +10184,7 @@ function Trends(p) {
         wks +
         " week" +
         (wks === 1 ? "" : "s") +
-        " right now. Even $20 stashed stretches it."
+        " and even $20 stashed stretches it."
       );
     }
     // Biggest flexible category → trim, framed as a year-long habit (the teach).
@@ -10223,9 +10202,9 @@ function Trends(p) {
           topWant.name +
           " is your biggest flexible category at " +
           fmt0(topWant.cents) +
-          "/mo. Trimming ~15% is " +
+          "/mo and trimming ~15% saves " +
           fmt0(trim) +
-          "/mo — about " +
+          "/mo or about " +
           fmt0(trim * 12) +
           " a year toward your stash."
         );
@@ -10234,18 +10213,18 @@ function Trends(p) {
     // Building vs growth coaching, tuned to how much room you have.
     if (hasRunway && runway < T) {
       return (
-        "🌱 You're at " +
+        "🌱 You have " +
         runway.toFixed(1) +
-        " months of cushion, building toward your " +
+        " months of cushion toward your " +
         T +
-        "-month goal. In My Stash leans a little cautious until you get there — every set-aside counts."
+        "-month goal so In My Stash leans a little cautious until you get there."
       );
     }
     if (hasRunway) {
       return (
-        "🚀 " +
+        "🚀 With " +
         runway.toFixed(1) +
-        " months saved — past your safety goal. From here it's opportunity cost: even $50/week of wants is about " +
+        " months saved you're past your safety goal and even $50/week of wants costs about " +
         fmt0(C.c(50) * 52) +
         " a year."
       );
@@ -10275,19 +10254,19 @@ function Trends(p) {
           best.r.name +
           " is up " +
           fmt0(best.rise) +
-          " vs " +
+          " from " +
           monthLabel(prev) +
-          " — worth a look."
+          " and worth a look."
         );
     }
     if (!catRows.length) return null;
     const top = catRows[0];
     return (
-      "💡 Biggest category: " +
+      "💡 " +
       top.name +
-      " at " +
+      " is your biggest category at " +
       fmt0(top.cents) +
-      ". Small trims here grow your stash fastest."
+      " so small trims here grow your stash fastest."
     );
   }, [catRows, txns, dataMonths, month, p.runway, p.burn]);
   const savePts = useMemo(() => {
@@ -10329,7 +10308,7 @@ function Trends(p) {
   return (
     React.createElement('div', null
       , React.createElement('h2', { className: "screen-title",}, "Trends")
-      , React.createElement('p', { className: "screen-sub",}, "History, and where the money goes."     )
+      , React.createElement('p', { className: "screen-sub",}, "History and where the money goes."     )
       , tip && (
         React.createElement('section', { className: "card",}
           , React.createElement('div', { className: "eyebrow",}, "Quick tip" )
@@ -10357,7 +10336,7 @@ function Trends(p) {
               setMonth,
             },}
           )
-          , React.createElement('div', { className: "chart-note",}, "Money in minus money out. Tap a month to see it across the app."             )
+          , React.createElement('div', { className: "chart-note",}, "Each bar is money in minus money out and tapping one opens that month across the app."                )
         )
       )
       , React.createElement('section', { className: "card",}
@@ -10597,17 +10576,22 @@ function Activity(p) {
   const needsRelogin = /not_found|decrypt_failed|unauthorized|item_login|invalid_access/i.test(bankErr);
   const bankStatus = (() => {
     if (bankErr) {
-      if (bankErr === "__preparing__") return { bad: false, msg: "Your bank is preparing transactions — retrying automatically" };
+      if (bankErr === "__preparing__") return { bad: false, msg: "Retrying while your bank prepares transactions" };
       if (bankErr.indexOf("plaid_pass_expired") >= 0)
         return {
           bad: true,
           msg: nativePlaidBridge()
-            ? "Plaid Pass ended — see Settings › Banks & sync"
-            : "Plaid Pass ended — renew at inmystash.com/pass, then redeem in Settings",
+            ? "Plaid Pass ended (see Settings › Banks & sync)"
+            : "Renew your Plaid Pass at inmystash.com/pass and redeem it in Settings",
         };
       if (needsRelogin) return { bad: true, msg: "Your bank needs a quick re-login" };
       if (/relay_unreachable|offline/.test(bankErr))
-        return { bad: true, msg: relayErrorText(bankErr).replace(" — please try again later.", " — retrying automatically.") };
+        return {
+          bad: true,
+          msg: /relay_unreachable/.test(bankErr)
+            ? "Can't reach the In My Stash bank service so sync retries automatically."
+            : relayErrorText(bankErr),
+        };
       return { bad: true, msg: relayErrorText(bankErr, "Bank sync failed.") };
     }
     let t = 0;
@@ -10692,7 +10676,7 @@ function Activity(p) {
                   closeEdit();
                 },}
 
-                , "⇄ It's a transfer — don't count it"
+                , "⇄ Transfer (don't count it)"
               )
             )
             , kind === "income" && r.account && (
@@ -10703,7 +10687,7 @@ function Activity(p) {
                   closeEdit();
                 },}
 
-                , "⇄ It's a transfer, not income"
+                , "⇄ Transfer (not income)"
               )
             )
             , (kind === "xfer-spend" || kind === "xfer-income") && (
@@ -10722,7 +10706,7 @@ function Activity(p) {
 
             )
           )
-          , React.createElement('div', { className: "hint",}, "Tip: swipe a row left to delete it quickly. You can undo right after."             )
+          , React.createElement('div', { className: "hint",}, "Swipe a row left to delete it."      )
         )
       )
     );
@@ -10869,7 +10853,7 @@ function Activity(p) {
           )
           , React.createElement('div', { className: "bt-sub",}
             , money(billPrompt.amount)
-            , " · held back every month until you remove it in Settings → Bills & upcoming"
+            , " is held back each month until you remove it in Settings → Bills & upcoming."
           )
         )
       )
@@ -11003,7 +10987,7 @@ function Activity(p) {
           , listCard(
             dayGroups(incomeList, (e) => e.amount),
             "income",
-            !excludedIncome.length && emptyMsg("\u{1F4B5}", "No deposits" + inMonth + ".", "Tap + to log cash you were paid — card deposits sync automatically."),
+            !excludedIncome.length && emptyMsg("\u{1F4B5}", "No deposits" + inMonth + ".", "Tap + to log cash because card deposits sync from your bank."),
             xferSection(excludedIncome, "Transfers (not income)", "xfer-income"),
           )
         )
@@ -11039,7 +11023,7 @@ function Activity(p) {
             dayGroups(saveList, (t) => t.amount),
             "save",
             !(p.savingsFeed || []).some((r) => showAll || C.monthOf(r.date) === month) &&
-              emptyMsg("\u{1F9EF}", "Nothing set aside" + inMonth + ".", "Savings from your connected accounts land here automatically."),
+              emptyMsg("\u{1F9EF}", "Nothing set aside" + inMonth + ".", "Savings from your connected accounts show up here."),
           )
         )
       )
@@ -11165,7 +11149,7 @@ function AddSheet({
     }
     setSaveErr(
       kind === "income"
-        ? "Income needs an amount greater than $0 and a date."
+        ? "Income needs an amount above $0 and a date."
         : "Enter a valid amount (numbers only) and a date.",
     );
   };
@@ -11187,8 +11171,8 @@ function AddSheet({
         phase: "done",
         progress: 100,
         msg: rec.labeled
-          ? "Read the receipt \u2014 check the details, then save."
-          : "Best guess at the total \u2014 please double-check it.",
+          ? "Check the details and save."
+          : "Double-check this best guess at the total.",
       });
     } else if (parsed.mode === "list") {
       setRows(
@@ -11207,7 +11191,7 @@ function AddSheet({
       setScan({
         phase: "error",
         progress: 0,
-        msg: "Couldn't find any amounts. Try a closer, straighter, well-lit shot.",
+        msg: "Try a closer and straighter photo in good light.",
       });
     }
   };
@@ -11253,7 +11237,7 @@ function AddSheet({
       setScan({
         phase: "error",
         progress: 0,
-        msg: "Scanning needs an internet connection the first time (it downloads the reader). You can still type it in below.",
+        msg: "The first scan needs internet to download the reader.",
       });
     }
   };
@@ -11269,7 +11253,7 @@ function AddSheet({
       , React.createElement(DragSheetShell, { close: close,}
         , React.createElement('h3', null
           , rows
-            ? "Found " + rows.length + " items \u2014 check them"
+            ? "Found " + rows.length + (rows.length === 1 ? " item" : " items") + " to check"
             : kind === "income"
               ? "\u{1F4B5} Cash in hand"
               : "Add " + (kind === "save" ? "savings" : "spending")
@@ -11432,7 +11416,7 @@ function AddSheet({
                 , includedCount === 1 ? "" : "s"
               )
             )
-            , React.createElement('div', { className: "hint",}, "Uses one date for all items — you can edit any of them later in Activity."
+            , React.createElement('div', { className: "hint",}, "All items use this date."
 
             )
           )
@@ -11440,7 +11424,7 @@ function AddSheet({
         , !rows && (
           React.createElement('div', null
             , kind === "income" ? (
-              React.createElement('div', { className: "cash-sub",}, "Card deposits sync from your bank — only cash you were handed needs logging."
+              React.createElement('div', { className: "cash-sub",}, "Only cash needs logging here."
 
               )
             ) : null
@@ -11467,7 +11451,7 @@ function AddSheet({
               , React.createElement('input', {
                 placeholder: 
                   kind === "income"
-                    ? "From who? (optional)"
+                    ? "Who paid you? (optional)"
                     : kind === "save"
                       ? "Note (optional)"
                       : "Where (e.g. Fred Meyer)"
@@ -11501,7 +11485,7 @@ function AddSheet({
                     })
                   ,}
 
-                  , React.createElement('option', { value: "",}, "Pick a category (or leave for later)"      )
+                  , React.createElement('option', { value: "",}, "Pick a category or leave it for later"       )
                   , categories.map((c) => (
                     React.createElement('option', { key: c.id, value: c.id,}
                       , c.icon, " " , c.name
@@ -11524,7 +11508,7 @@ function AddSheet({
                 , React.createElement('b', null, "⚠ Possible duplicate"  )
                 , React.createElement('div', { className: "v-sub",}
                   , "You already have "
-                  , money(C.parseDollars((form.amount || "").replace(/\\.$/, "")) || 0)
+                  , money(C.parseDollars((form.amount || "").replace(/\.$/, "")) || 0)
                   , " for \u201c"
                   , dupWarn.label
                   , "\u201d on "
@@ -11626,7 +11610,7 @@ function Settings(p) {
     [
       "DEFAULT",
       "Cautious (recommended)",
-      "Plans around the lower of your recent average and your slowest month. Best for uneven income.",
+      "Plans on the lower of your recent average and your slowest month.",
     ],
     ["AVERAGE_3M", "Recent average", "The average of your last three months of deposits."],
     ["TRAILING_LOW", "Slowest month +10%", "Your worst recent month with a small buffer."],
@@ -11712,12 +11696,12 @@ function Settings(p) {
       ? "synced " + relTime(deviceSync.at)
       : "automatic";
   const deviceSyncLine = !deviceSync.on
-    ? "Sync turns on automatically once this device has connected a bank."
+    ? "Sync starts once this device connects a bank."
     : deviceSync.err
     ? (/relay_unreachable|offline/.test(deviceSync.err)
         ? relayErrorText(deviceSync.err).replace(" bank service", " sync service")
-        : relayErrorText(deviceSync.err, "Last sync attempt failed.")) +
-      (deviceSync.at ? " Last good sync " + relTime(deviceSync.at) + "." : "")
+        : relayErrorText(deviceSync.err, "The last sync failed.")
+      ).replace(/\.$/, "") + (deviceSync.at ? " (last good sync " + relTime(deviceSync.at) + ")." : ".")
     : deviceSync.at
       ? "Last synced " + relTime(deviceSync.at)
       : "Not synced from this device yet";
@@ -11787,8 +11771,8 @@ function Settings(p) {
   const storageWarning = (STORE.corrupted || STORE.saveFailed) && (
     React.createElement('div', { className: "footnote",}
       , STORE.corrupted
-        ? "⚠ previous save was unreadable — a backup copy was kept"
-        : "⚠ saving to this browser failed — use Export to keep your data"
+        ? "⚠ The last save was unreadable but a backup copy was kept."
+        : "⚠ Saving to this browser failed so export a backup to keep your data."
     )
   );
   if (!page || !PAGES[page])
@@ -11844,8 +11828,7 @@ function Settings(p) {
               style: {
                 marginTop: 2,
               },}
-, "Home paces what's in the bank across the rest of the month — every payment that lands stretches the answer. The payday fields below are ignored in this mode."
-
+, "Home paces your bank balance across the month and each payment that lands raises the answer."
 
             )
           )
@@ -11924,7 +11907,7 @@ function Settings(p) {
         React.createElement('section', { className: "card setpage" ,}
           , React.createElement('div', { className: "field",}
             , React.createElement('label', null, "Amount per month"
-                , React.createElement('span', { className: "f-sub",}, "set aside on the 1st, before anything else"       )
+                , React.createElement('span', { className: "f-sub",}, "set aside on the 1st before anything else"       )
             )
             , React.createElement(MoneyInput, {
               key: "ms" + rev,
@@ -11965,7 +11948,7 @@ function Settings(p) {
           )
           , React.createElement('div', { className: "field",}
             , React.createElement('label', null, "Keep at least"
-                , React.createElement('span', { className: "f-sub",}, "a bank floor the decider won't let you drop under"         )
+                , React.createElement('span', { className: "f-sub",}, "answers never let your bank balance drop below this"        )
             )
             , React.createElement(MoneyInput, {
               key: "bf" + rev,
@@ -12003,8 +11986,7 @@ function Settings(p) {
               marginTop: 0,
               marginBottom: 12,
             },}
-, "Read-only connections. In My Stash can see balances and transactions — it can never move your money, and your data stays encrypted on this device."
-
+, "Read-only connections see balances and transactions but never move money."
 
           )
           , React.createElement('div', { className: "bank-src",}
@@ -12027,19 +12009,18 @@ function Settings(p) {
               },}
 
               , 
-                "The app is free, always. SimpleFIN sync is free from us (SimpleFIN itself charges $1.50/mo, paid to them directly). Plaid links use an at-cost Plaid Pass because Plaid bills us per connected bank — "
+                "The app is free and connections cost $1.50/mo to SimpleFIN or an at-cost Plaid Pass ("
               
               , React.createElement('a', { href: "https://inmystash.com/pricing", target: "_blank", rel: "noopener",}, "pricing"
 
               )
-              , ". Step-by-step: "
+              , " · "
               , React.createElement('a', { href: "https://inmystash.com/connect", target: "_blank", rel: "noopener",}, "how to connect"
 
-              ), "."
+              ), ")."
 
             )
-            , React.createElement('div', { className: "hint",}, "Adding or removing a bank takes effect on this device right away; other devices catch up at the next sync."
-
+            , React.createElement('div', { className: "hint",}, "Bank changes apply here at once and reach other devices at the next sync."
 
             )
           )
@@ -12053,9 +12034,7 @@ function Settings(p) {
             style: {
               marginTop: 0,
             },}
-, "Your devices stay in sync automatically in the background — nothing to set up. The synced copy is encrypted on this device before it leaves, so the server only ever holds ciphertext it cannot read."
-
-
+, "Your devices sync in the background and the server only ever sees encrypted data."
 
           )
           , React.createElement('div', { className: "syncline" + (deviceSync.err ? " bad" : ""), role: "status",}
@@ -12126,8 +12105,7 @@ function Settings(p) {
                 marginTop: 6,
                 marginBottom: 2,
               },}
-, "Numbers look wrong? This copies (and downloads) this month’s ledger exactly as the app sees it — every counted and excluded row. It stays on your device unless you choose to share it."
-
+, "Copies and downloads this month’s full ledger and it stays on your device unless you share it."
 
             )
             , React.createElement('button', {
@@ -12158,7 +12136,7 @@ function Settings(p) {
               , React.createElement('span', { className: "v-ic",}, "✕")
               , React.createElement('span', null
                 , React.createElement('b', null, "Couldn't read that file"   )
-                , React.createElement('span', { className: "v-sub",}, "It wasn't a valid backup — your current data is untouched."          )
+                , React.createElement('span', { className: "v-sub",}, "It isn't a valid backup and your data is untouched."         )
               )
             )
           )
@@ -12202,7 +12180,7 @@ function Settings(p) {
               marginTop: -4,
               marginBottom: 10,
             },}
-, "Translated so far: the welcome and lock screens. Everything else is in English for now."
+, "Only the welcome and lock screens are translated so far."
 
           )
           , React.createElement('div', {
@@ -12242,8 +12220,7 @@ function Settings(p) {
               style: {
                 marginTop: 0,
               },}
-, "In My Stash is a decision-support tool, not licensed financial advice. Money is stored as exact cents; totals are always recomputed from your transactions, never stored."
-
+, "In My Stash is a decision-support tool and not licensed financial advice."
 
             )
             , React.createElement('div', { className: "about-links",}
@@ -12281,15 +12258,14 @@ function Settings(p) {
                   marginTop: 6,
                   marginBottom: 2,
                 },}
-, "Walks you through the welcome again — your transactions, income, savings, and settings stay exactly as they are."
-
+, "Replays the welcome without touching your data."
 
               )
             )
           )
           , React.createElement('section', { className: "card setpage" ,}
             , React.createElement('h3', { className: "setgroup-h",}, "Self-check")
-            , React.createElement('div', { className: "hint", style: { marginTop: 0, marginBottom: 10 },}, "Re-runs the app's own money-math, receipt and sync tests on this device."
+            , React.createElement('div', { className: "hint", style: { marginTop: 0, marginBottom: 10 },}, "Re-runs the app's built-in tests on this device."
 
             )
             , React.createElement('div', {
@@ -12306,7 +12282,7 @@ function Settings(p) {
               React.createElement('div', { className: "selfcheck",}
                 , check.fail === 0 ? (
                   React.createElement('span', { className: "tag ok" ,}
-                    , "\u2713 all "
+                    , "\u2713 All "
                     , check.pass
                     , " checks passed"
                   )

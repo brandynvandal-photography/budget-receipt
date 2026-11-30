@@ -188,7 +188,7 @@ function SimpleHome(p) {
   // Projection without this buy, as the engine judged it (it already holds
   // back bills when there's no bank).
   const projNoBuy = v && v.projAfter != null ? v.projAfter + cents : vProjIn;
-  const billsNote = reservedC > 0 ? " That's after " + wholeDollars(reservedC) + " for bills still due." : "";
+  const billsNote = reservedC > 0 ? " after " + wholeDollars(reservedC) + " held for bills" : "";
   const copy =
     v &&
     {
@@ -197,24 +197,23 @@ function SimpleHome(p) {
         head: tr("v_stash"),
         sub:
           floorC > 0
-            ? "That would drop your bank to " +
+            ? "This would drop your bank to " +
               moneyTight(v.bankAfter || 0) +
-              " — under the " +
+              " below your " +
               wholeDollars(floorC) +
-              " floor you set."
-            : "That's more than what's in the bank — you have " + wholeDollars(v.bank || 0) + " right now.",
+              " floor."
+            : "That's more than the " + wholeDollars(v.bank || 0) + " in your bank.",
       },
       cushion: {
         ic: "✕",
         head: tr("v_stash"),
-        sub:
-          "Even your safety net can't cover this — bank + savings comes to " + wholeDollars(totalCushion) + ".",
+        sub: "Even your safety net of " + wholeDollars(totalCushion) + " in your bank and savings can't cover this.",
       },
       net: {
         ic: "△",
         head: tr("v_safetynet"),
         sub:
-          "An emergency is what it's for — you'd have " +
+          "Emergencies are what it's for and you'd have " +
           wholeDollars(v.netAfter || 0) +
           " of cover left" +
           (v.runwayAfter != null && v.runwayAfter !== Infinity ? " (≈ " + v.runwayAfter.toFixed(1) + " mo)" : "") +
@@ -223,80 +222,77 @@ function SimpleHome(p) {
       dent: {
         ic: "△",
         head: tr("v_pinch"),
-        sub: "It fits, but it drops your safety net below your " + settings.targetRunway + "-month goal.",
+        sub: "It fits but drops your safety net below your " + settings.targetRunway + "-month goal.",
       },
       squeeze: {
         ic: "△",
         head: tr("v_pinch"),
         sub:
-          "It fits, but it cuts what you can spend each day from " +
+          "It fits but cuts your daily budget from " +
           wholeDollars(perDayLeft) +
           " to " +
           wholeDollars(rcPerDayAfter) +
-          " for the " +
-          periodDaysN +
-          " days " +
-          (payHorizon ? "until payday" : "left in " + monthLabel(month)) +
+          (payHorizon
+            ? " until payday"
+            : " for the " + periodDaysN + (periodDaysN === 1 ? " day" : " days") + " left in " + monthLabel(month)) +
           ".",
       },
       left: {
         ic: "✕",
         head: tr("v_stash"),
         sub:
-          "That's more than you have free — you'd be " +
+          "This leaves you " +
           shortBy(-freeAfter) +
           " short " +
           periodTail +
-          (reservedC > 0 ? ", counting " + wholeDollars(reservedC) + " for bills still due." : "."),
+          (reservedC > 0 ? " after the " + wholeDollars(reservedC) + " held for bills." : "."),
       },
       pace: {
         ic: "✕",
         head: tr("v_stash"),
         sub:
-          (payHorizon ? "It would tip you into the red: " : "It would tip the month into the red: ") +
-          (paceNow != null ? "at about " + fmt0(paceNow) + "/day" : "at your pace") +
+          (paceNow != null ? "At your pace of about " + fmt0(paceNow) + "/day" : "At your pace") +
           (payHorizon
-            ? " you'd be " + leftOrShort(v.projAfter) + " at payday."
-            : " you'd end " + monthLabel(month) + " " + leftOrShort(v.projAfter) + ".") +
-          (perDayLeft != null ? " Skip it and " + wholeDollars(perDayLeft) + "/day keeps you even." : ""),
+            ? " you'd be " + leftOrShort(v.projAfter) + " at payday"
+            : " you'd end " + monthLabel(month) + " " + leftOrShort(v.projAfter)) +
+          (perDayLeft != null ? " but skipping it and spending " + wholeDollars(perDayLeft) + "/day keeps you even." : "."),
       },
       mostleft: {
         ic: "△",
         head: tr("v_pinch"),
         sub:
-          "It's most of what's free — only " +
+          "It's most of what's free and leaves only " +
           wholeDollars(freeAfter) +
-          " would stay free " +
-          (payHorizon ? "until payday" : "for the rest of " + monthLabel(month)) +
+          (payHorizon ? " until payday" : " for the rest of " + monthLabel(month)) +
           ".",
       },
       trend: {
         ic: v.verdict === "RED" ? "✕" : "△",
         head: v.verdict === "RED" ? tr("v_stash") : tr("v_need"),
         sub:
-          (paceNow != null
-            ? "You're spending about " +
-              fmt0(paceNow) +
-              "/day. " +
-              wholeDollars(perDayLeft) +
-              "/day is what's free " +
-              periodTail +
-              ", so even"
-            : "Even") +
-          " without this you'd " +
+          "Even without this you'd " +
           (payHorizon
-            ? "be " + leftOrShort(projNoBuy == null ? 0 : projNoBuy) + " at payday."
-            : "end " + monthLabel(month) + " " + leftOrShort(projNoBuy == null ? 0 : projNoBuy) + "."),
+            ? "be " + leftOrShort(projNoBuy == null ? 0 : projNoBuy) + " at payday"
+            : "end " + monthLabel(month) + " " + leftOrShort(projNoBuy == null ? 0 : projNoBuy)) +
+          (paceNow != null
+            ? " since you spend about " +
+              fmt0(paceNow) +
+              "/day but only " +
+              wholeDollars(perDayLeft) +
+              "/day is free " +
+              periodTail +
+              "."
+            : "."),
       },
       bigday: {
         ic: "△",
         head: tr("v_pinch"),
         sub:
-          "That's " +
+          "That uses " +
           (perDayLeft ? Math.round(cents / perDayLeft) : 0) +
-          " days of budget in one go — about " +
+          " days of budget in one go at the " +
           wholeDollars(perDayLeft) +
-          "/day is free " +
+          "/day you have free " +
           periodTail +
           ".",
       },
@@ -304,47 +300,48 @@ function SimpleHome(p) {
         ic: "△",
         head: tr("v_pinch"),
         sub:
-          "That's a big bite for a want — " +
-          (freeNow > 0 ? Math.round((cents / freeNow) * 100) + "% of the " + wholeDollars(freeNow) + " you have free " + periodTail : "more than you have free " + periodTail) +
+          "That's a big bite for a want " +
+          (freeNow > 0 ? "at " + Math.round((cents / freeNow) * 100) + "% of the " + wholeDollars(freeNow) + " you have free " + periodTail : "and more than you have free " + periodTail) +
           ".",
       },
       float: {
         ic: v.verdict === "RED" ? "✕" : "△",
         head: v.verdict === "RED" ? tr("v_stash") : tr("v_need"),
-        sub: "That would leave " + moneyTight(v.bankAfter || 0) + " in the bank — under what next month's bills need.",
+        sub: "That would leave " + moneyTight(v.bankAfter || 0) + " in the bank and next month's bills need more.",
       },
       reserved: {
         ic: v.verdict === "RED" ? "✕" : "△",
         head: v.verdict === "RED" ? tr("v_stash") : tr("v_need"),
         sub:
-          "This dips into the " +
-          wholeDollars(reservedC) +
-          " held for bills still due — you'd be " +
+          "This leaves you " +
           shortBy(-freeAfter) +
-          " short when they come out.",
+          " short of the " +
+          wholeDollars(reservedC) +
+          " held for bills.",
       },
       ok: {
         ic: "✓",
         head: tr("v_spend"),
         sub:
           (freeAfter < 0
-            ? "Emergencies come first — this dips " + shortBy(-freeAfter) + " into money held for bills."
-            : (leniency > 1 && cents > (vPerDay || 0) * 3 ? "Essentials get some slack — you'd" : "You'd") +
+            ? "Emergencies come first even though this dips " + shortBy(-freeAfter) + " into money held for bills"
+            : (leniency > 1 && cents > (vPerDay || 0) * 3 ? "Essentials get some slack and you'd" : "You'd") +
               " still have " +
               wholeDollars(freeAfter) +
               " free " +
               periodTail +
-              "." +
               billsNote) +
           (leniency <= 1 && (settings.savingsGoal || 0) > 0 && savedTotal < settings.savingsGoal
-            ? " Or stash it — " + moneyTight(cents) + " closer to your " + fmt0(settings.savingsGoal) + " goal."
-            : ""),
+            ? " but stashing it moves you " + moneyTight(cents) + " closer to your " + fmt0(settings.savingsGoal) + " goal."
+            : "."),
       },
     }[v.reason];
   // Survival stance: say plainly why the answer is firmer than the month math.
+  // Joined onto the sub as one sentence (its closing period is moved to the end).
   if (copy && v.stance === "survival") {
-    if (v.tier === "hard" && v.verdict === "AMBER") copy.sub += " Your safety net is thin right now — plan for it.";
-    else if (v.tier === "soft") copy.sub += " Money's tight this stretch.";
+    if (v.tier === "hard" && v.verdict === "AMBER")
+      copy.sub = copy.sub.replace(/\.$/, "") + " and your safety net is thin so plan for it.";
+    else if (v.tier === "soft") copy.sub = copy.sub.replace(/\.$/, "") + " and money is tight this stretch.";
   }
   // The receipt under every answer: the same three numbers each time, so the
   // answer turns into a plan — what's free after this, the pace to hold for
@@ -454,8 +451,8 @@ function SimpleHome(p) {
   if (!hasBankLink && availableNow == null && !(monthIncomeC > 0))
     ckItems.push({
       k: "in",
-      t: "Log your income, or connect a bank",
-      s: "Tap + to log a deposit, or connect a bank so it tracks itself.",
+      t: "Log income or connect a bank",
+      s: "Tap + to log a deposit or connect a bank to track it automatically.",
       go: () => goSet("banks"),
     });
   if ((settings.incomeMode || "paycheck") !== "freelance" && !(settings.paycheck || {}).payDate)
@@ -464,7 +461,7 @@ function SimpleHome(p) {
     ckItems.push({
       k: "bills",
       t: "Add your bills",
-      s: "Rent and the must-pays get held back before anything is called safe to spend.",
+      s: "Rent and other must-pays are held back before anything counts as safe to spend.",
       go: () => goSet("bills"),
     });
   if (!(settings.lock && settings.lock.enabled))
@@ -533,14 +530,14 @@ function SimpleHome(p) {
           ? daysToPay + (daysToPay === 1 ? " day" : " days") + " · payday " + payDateLabel
           : periodDaysN + (periodDaysN === 1 ? " day" : " days") + " left in " + monthLabel(month))
       : freeNow < 0
-        ? "Bills still due are more than what's free right now."
+        ? "Bills still due are more than what's free."
         : null;
   const hero = (
     <section className="card hero-free" aria-label={heroLabel}>
       <div className="hf-label">{heroLabel}</div>
       {heroEmpty ? (
         <div className="hf-empty">
-          Log income with <b>+</b> or connect a bank, and this shows what's free to spend.
+          Log income with <b>+</b> or connect a bank to see what's free to spend.
         </div>
       ) : freeNow < 0 ? (
         <div className="hf-val neg">{shortBy(-freeNow) + " short"}</div>
@@ -560,13 +557,13 @@ function SimpleHome(p) {
       {!heroEmpty && heroPace && <div className="hf-pace">{heroPace}</div>}
       {availableNow == null && !heroEmpty && (
         <div className="hf-note">
-          {"From what you’ve logged. "}
+          {hasBankLink ? "Based on what you’ve logged." : "Based on what you’ve logged until you "}
           {!hasBankLink && (
             <button className="linklike" onClick={() => goSet("banks")}>
-              Connect a bank
+              connect a bank
             </button>
           )}
-          {!hasBankLink && " for your real balance."}
+          {!hasBankLink && "."}
         </div>
       )}
       {heroEmpty && !hasBankLink && (
@@ -590,7 +587,7 @@ function SimpleHome(p) {
     upcoming.push({ key: "pay", date: nextPay, name: "Payday", cents: rcPayAmt > 0 ? rcPayAmt : null, kind: "pay" });
   upcoming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   if (autoBillsC > 0)
-    upcoming.push({ key: "auto", date: null, name: "Usual bills, from your history", cents: autoBillsC, kind: "bill" });
+    upcoming.push({ key: "auto", date: null, name: "Usual bills from your history", cents: autoBillsC, kind: "bill" });
   const comingCard =
     upcoming.length > 0 ? (
       <section className="card listcard" aria-labelledby="cu-h">
@@ -689,10 +686,7 @@ function SimpleHome(p) {
           </button>
         </div>
         {helpOpen && (
-          <div className="ask-help">
-            Type a price and pick what it's for — needs get more slack than fun. In My Stash checks it against
-            what's free to spend, your bills and your goals, then answers.
-          </div>
+          <div className="ask-help">Type a price and pick what it's for to get a stash or spend answer.</div>
         )}
         <div
           className="ask-wrap"
@@ -749,7 +743,7 @@ function SimpleHome(p) {
           </div>
         )}
         {cents != null && cents > 0 && !bucket && (
-          <div className="hint center">What's it for? Essentials get more slack, fun gets less.</div>
+          <div className="hint center">Pick what it's for since essentials get more slack than fun.</div>
         )}
         {v && freeNow > 0 && cents > 0 && (
           <div className="impact">

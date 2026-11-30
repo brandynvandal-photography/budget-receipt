@@ -151,7 +151,7 @@ function LockGate({ lockRec, verify, onUnlock, onForgot, sub }) {
           minHeight: "1.2em",
         }}
       >
-        {cool ? "Too many tries — hold on a moment…" : err ? "Wrong PIN — try again." : ""}
+        {cool ? "Too many tries so wait a moment." : err ? "Wrong PIN." : ""}
       </div>
       <div className="lock-pad">
         {keys.map((k, i) =>
@@ -256,7 +256,7 @@ function LockSetup({ settings, setSetting, data }) {
       setBioPin("");
       setMsg("");
     } catch (e) {
-      setMsg(bioKind + " isn't available right now — check it's set up in your device Settings.");
+      setMsg("Check that " + bioKind + " is set up in your device Settings.");
     }
   };
   const bioTurnOff = () => {
@@ -360,7 +360,7 @@ function LockSetup({ settings, setSetting, data }) {
             marginBottom: 10,
           }}
         >
-          Lock In My Stash behind a 6-digit PIN so balances stay private if your phone is lost or borrowed.
+          A 6-digit PIN keeps your balances private if your phone is lost or borrowed.
         </div>
         <button className="btn primary" onClick={() => setMode("create")}>
           Turn on app lock
@@ -404,7 +404,7 @@ function LockSetup({ settings, setSetting, data }) {
           marginTop: 0,
         }}
       >
-        ✓ App lock is on — In My Stash asks for your PIN when you come back.
+        ✓ App lock is on and asks for your PIN when you come back.
       </div>
       <div className="lock-row">
         <span>Auto-lock</span>
@@ -418,7 +418,7 @@ function LockSetup({ settings, setSetting, data }) {
           }
         >
           <option value={0}>Immediately</option>
-          <option value={30}>After 30s away</option>
+          <option value={30}>After 30 sec</option>
           <option value={60}>After 1 min</option>
           <option value={300}>After 5 min</option>
         </select>
@@ -453,11 +453,7 @@ function LockSetup({ settings, setSetting, data }) {
               marginTop: 0,
             }}
           >
-            {"Unlock with " +
-              bioKind +
-              " instead of typing your PIN. Your PIN stays the key — " +
-              bioKind +
-              " just releases it from this device's Keychain."}
+            {"Use " + bioKind + " to release your PIN from this device's Keychain instead of typing it."}
           </div>
           {pinInput(bioPin, setBioPin, "Enter PIN to turn on " + bioKind)}
           <button className="btn primary" onClick={bioTurnOn} disabled={busy || !okPin(bioPin)}>
@@ -508,7 +504,7 @@ function LockRequired({ data, setSetting, onRemoveBanks }) {
       setSetting("lock", r);
     } catch (e) {
       setBusy(false);
-      setMsg("Couldn't set the PIN — try again.");
+      setMsg("Couldn't set the PIN.");
       return;
     }
     setBusy(false);
@@ -535,8 +531,7 @@ function LockRequired({ data, setSetting, onRemoveBanks }) {
         <div className="ob-eyebrow">Required</div>
         <h1 className="ob-h">Lock your bank data</h1>
         <p className="ob-p">
-          You've connected a bank, so In My Stash needs a 6-digit PIN. Your data is encrypted with it and
-          stays on this device.
+          A connected bank needs a 6-digit PIN to encrypt your data on this device.
         </p>
         <div className="ob-fields">
           {field(p1, setP1, "New 6-digit PIN")}

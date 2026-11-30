@@ -141,15 +141,15 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
     // replaced a duplicate of the same bank.
     const repTxt =
       res.replaced && res.replaced.length
-        ? "Replaced your previous " +
-          res.replaced.map((r) => r.institution).join(", ") +
-          " connection — same bank, no duplicates. "
+        ? " and replaced your old " +
+          res.replaced.map((r) => r.institution).join(" and ") +
+          (res.replaced.length > 1 ? " connections" : " connection")
         : "";
     const timeTxt =
       P.provider === "simplefin"
-        ? "Balances show right away; transactions can take SimpleFIN a few hours to backfill on a new connection. Syncs run hourly — tap Sync now on Activity anytime."
-        : "Balances show right away; transactions usually follow within a minute. Syncs run hourly — tap Sync now on Activity anytime.";
-    setNotice("✓ Connected. " + repTxt + timeTxt);
+        ? " but SimpleFIN can take a few hours to load transactions."
+        : " and transactions usually arrive within a minute.";
+    setNotice("✓ Connected" + repTxt + timeTxt);
     setTimeout(() => setNotice(""), 15e3);
     // a just-added bank must sync immediately — drop the hourly stamp so the
     // fetch effect can't be throttled by an earlier (possibly failed) pull
@@ -182,14 +182,14 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
       .catch((e) => {
         const code = String((e && e.message) || e || "");
         setErr(
-          /relay_unreachable|offline|http_5|429/.test(code) ? relayErrorText(e) : "That code didn't work — check it and try again.",
+          /relay_unreachable|offline|http_5|429/.test(code) ? relayErrorText(e) : "That code didn't work.",
         );
         setPhase("idle");
       });
   };
   const start = () => {
     if (!P) {
-      setErr("Bank connections aren't available right now.");
+      setErr("Bank connections aren't available.");
       setPhase("error");
       return;
     }
@@ -216,7 +216,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
                 )
                   .then(saveLink)
                   .catch((e) => {
-                    setErr(relayErrorText(e, "Couldn't finish connecting. Try again."));
+                    setErr(relayErrorText(e, "Couldn't finish connecting."));
                     setPhase("error");
                   });
               })
@@ -248,7 +248,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
                 )
                   .then(saveLink)
                   .catch((e) => {
-                    setErr(relayErrorText(e, "Couldn't finish connecting. Try again."));
+                    setErr(relayErrorText(e, "Couldn't finish connecting."));
                     setPhase("error");
                   });
               },
@@ -282,11 +282,11 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
           return;
         }
         if (msg === "plaid_item_cap") {
-          setErr("Two connected banks per person is the limit for now.");
+          setErr("The limit is two connected banks per person.");
           setPhase("error");
           return;
         }
-        setErr(relayErrorText(e, "Couldn't start connecting. Try again."));
+        setErr(relayErrorText(e, "Couldn't start connecting."));
         setPhase("error");
       });
   };
@@ -311,7 +311,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
     })
       .then(saveLink)
       .catch((e) => {
-        setErr(relayErrorText(e, "Connection failed. Try again."));
+        setErr(relayErrorText(e, "Connection failed."));
         setPhase("error");
       });
   };
@@ -328,7 +328,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
         setErr(
           /relay_unreachable|offline|http_5|plaid_sdk|429/.test(code)
             ? relayErrorText(e)
-            : "That setup token didn't work. Link again at your bank and paste the new token.",
+            : "That setup token didn't work so get a new one from your bank.",
         );
         setPhase("token");
       });
@@ -372,8 +372,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
           marginBottom: 8,
         }}
       >
-        Plaid charges us for every connected bank, so Plaid links use an at-cost pass. SimpleFIN connections
-        stay free. Enter your access code:
+        Plaid links need an at-cost pass while SimpleFIN stays free.
       </div>
       {
         // App Store guideline 3.1.1: the native app may ACCEPT codes purchased
@@ -386,11 +385,10 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
               marginBottom: 10,
             }}
           >
-            {"Don't have one? "}
             <a href="https://inmystash.com/pass" target="_blank" rel="noopener">
-              Get a Plaid Pass — $2/mo
+              Buy a Plaid Pass for $2/mo
             </a>
-            {" — your code appears right after checkout."}
+            {" to get your code at checkout."}
           </div>
         )
       }
@@ -445,8 +443,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
     <div className="bank-pick">
       {demo && (
         <div className="bank-demo">
-          ⚠️ Preview — bank linking is simulated in this build: no login, no real accounts, no data leaves
-          your device.
+          ⚠️ This preview simulates bank linking with fake accounts and sends no data off your device.
         </div>
       )}
       <div className="bank-pick-h">{tr("ob_bank_pick_h")}</div>
@@ -479,8 +476,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
     <div className="bank-pick">
       <div className="bank-pick-h">Finish connecting</div>
       <div className="bank-secure">
-        A tab opened at your bank's secure login. After you connect there, copy the setup token it gives you
-        and paste it below. In My Stash never sees your bank password.
+        Paste the setup token from the new tab since In My Stash never sees your bank password.
       </div>
       <textarea
         className="bank-token-in"
@@ -549,7 +545,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
       {tokenPanel}
       {cta}
       {demo && phase !== "picking" && (
-        <div className="bank-preview-note">Preview — connections in this build are simulated.</div>
+        <div className="bank-preview-note">Connections in this preview are simulated.</div>
       )}
     </div>
   );
