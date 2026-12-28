@@ -78,93 +78,109 @@ function App() {
     setSyncCfgState(cfg);
     saveSyncCfg(cfg);
   }, []);
-  // Background device sync (replaces the manual GitHub option): the full
-  // store — E2E-encrypted on THIS device with the vault key — lives in the
-  // relay's KV. Pull+merge once per boot (tombstones respected by mergeData);
-  // pushes are debounced 15s after any change. The server cannot read it.
-  const snapRef = useRef({
-    pulled: false,
-    pullDone: false,
-    remoteHadData: false,
-    timer: 0,
-    lastPush: "",
-  });
-  useEffect(() => {
-    // ORDER MATTERS: pull only after the persisted store finished loading
-    // (otherwise the merge races the load and gets clobbered), and never
-    // push until the pull resolved (otherwise a fresh device's empty store
-    // could overwrite the cloud copy).
-    if (!bootLoaded) return;
+  // Background device sync: the full store, E2E-encrypted on THIS device with
+  // the vault key, lives in the relay. Every sync reads the cloud copy, merges
+  // (BudgetSync.cloudCycle) and only then saves, so no device can overwrite
+  // another's changes. It runs at launch, 15s after a change, when the app
+  // returns to the foreground or comes back online, and every few minutes
+  // while it's on screen.
+  const cloud = useRef({ running: false, again: false, timer: 0, lastAt: 0 });
+  const bootRef = useRef(false);
+  bootRef.current = bootLoaded; // never sync before the saved store has loaded
+  const cloudSync = useCallback(() => {
+    const st = cloud.current;
     const P = window.BankProviderRelay;
-    if (!P || !P.snapPull || !(window.__stashHasRelayId && window.__stashHasRelayId())) return;
-    const schedulePush = () => {
-      const d = dataRef.current || data;
-      if (!d) return;
-      // empty-store guard: never blank a populated cloud copy
-      const localEmpty =
-        (d.txns || []).length + (d.income || []).length === 0 &&
-        ((d.settings || {}).bankLinks || []).length === 0;
-      if (localEmpty && snapRef.current.remoteHadData) return;
-      const str = JSON.stringify(d);
-      if (str === snapRef.current.lastPush) return;
-      clearTimeout(snapRef.current.timer);
-      snapRef.current.timer = setTimeout(() => {
-        snapRef.current.lastPush = str;
-        if (P.snapPush) P.snapPush(str).catch(() => {});
-      }, 15e3);
-    };
-    if (!snapRef.current.pulled) {
-      snapRef.current.pulled = true;
-      P.snapPull()
-        .then((remoteStr) => {
-          // A FAILED pull (offline, relay down) is "unknown", not "empty":
-          // don't push over the cloud copy — retry the pull on the next
-          // change or when the app comes back to the foreground.
-          if (P.lastPullFailed && P.lastPullFailed()) {
-            snapRef.current.pulled = false;
-            return;
-          }
-          let remote = null;
-          try {
-            remote = remoteStr ? JSON.parse(remoteStr) : null;
-          } catch (e) {}
-          if (remote) {
-            snapRef.current.remoteHadData =
-              (remote.txns || []).length + (remote.income || []).length > 0 ||
-              ((remote.settings || {}).bankLinks || []).length > 0;
-            if (window.BudgetSync && window.BudgetSync.mergeData) {
-              const merged = window.BudgetSync.mergeData(dataRef.current, remote);
-              if (merged && JSON.stringify(merged) !== JSON.stringify(dataRef.current)) {
-                dataRef.current = merged;
-                setDataRaw(merged);
-                try {
-                  STORE.save(merged);
-                } catch (e) {}
-                setRev((n) => n + 1);
-              }
-            }
-          }
-          snapRef.current.pullDone = true;
-          schedulePush(); // ref flip doesn't re-run the effect — schedule here
-        })
-        .catch(() => {
-          snapRef.current.pullDone = true;
-          schedulePush();
-        });
+    const S = window.BudgetSync;
+    if (!bootRef.current || !P || !P.snapGet || !S || !S.cloudCycle) return;
+    if (!(window.__stashHasRelayId && window.__stashHasRelayId())) return;
+    clearTimeout(st.timer);
+    st.timer = 0;
+    if (st.running) {
+      st.again = true;
       return;
     }
-    if (snapRef.current.pullDone) schedulePush();
-  }, [data, bootLoaded, rev]);
-  // Foreground: if the boot pull failed, try again now (the snapshot effect
-  // re-runs on rev and pulls while snapRef.pulled is false).
-  useEffect(() => {
-    const onVis = () => {
-      if (document.visibilityState === "visible" && !snapRef.current.pullDone && !snapRef.current.pulled)
-        setRev((n) => n + 1);
+    st.running = true;
+    st.lastAt = Date.now();
+    const later = (ms) => {
+      if (!st.timer) st.timer = setTimeout(cloudSync, ms);
     };
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
+    S.cloudCycle({
+      get: () =>
+        P.snapGet().then((r) => {
+          const d = r.text ? JSON.parse(r.text) : null;
+          if (d && !validShape(d)) throw new Error("snapshot_unreadable");
+          return { data: d && (d.schemaVersion || 1) < SCHEMA_VERSION ? applyMigrations(d) : d, ts: r.ts };
+        }),
+      put: (d, ts) => P.snapPut(JSON.stringify(d), ts),
+      local: () => dataRef.current,
+      apply: (merged) => {
+        // Settings fields remount when data arrives, which would drop
+        // half-typed text: wait until nobody is typing or in a sheet.
+        const el = document.activeElement;
+        if ((el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) || document.querySelector(".sheet")) return false;
+        const base = dataRef.current;
+        setDataRaw((prev) => {
+          // an edit queued in this same instant isn't in base yet: merge it too
+          const next = !prev || prev === base ? merged : S.mergeData(prev, merged);
+          dataRef.current = next;
+          clearTimeout(saveTimer.current); // it may hold the pre-merge store
+          saveTimer.current = setTimeout(() => {
+            try {
+              STORE.save(next);
+            } catch (e) {}
+          }, 0);
+          return next;
+        });
+        setRev((n) => n + 1);
+        return true;
+      },
+    })
+      .then((r) => {
+        if (r.deferred) later(15e3);
+        else if (r.conflict) later(6e4);
+      })
+      .catch(() => {}) // recorded by the relay client; the next trigger retries
+      .then(() => {
+        st.running = false;
+        if (st.again) {
+          st.again = false;
+          later(2e3);
+        }
+      });
   }, []);
+  const cloudSeen = useRef(null);
+  useEffect(() => {
+    if (!bootLoaded) return;
+    if (!cloudSeen.current) {
+      if (!(window.__stashHasRelayId && window.__stashHasRelayId())) return;
+      cloudSeen.current = data;
+      cloudSync(); // launch (or the first bank just gave this device an identity)
+      return;
+    }
+    if (cloudSeen.current === data) return;
+    cloudSeen.current = data;
+    clearTimeout(cloud.current.timer);
+    cloud.current.timer = setTimeout(cloudSync, 15e3);
+  }, [data, bootLoaded, cloudSync]);
+  useEffect(() => {
+    const fresh = () => Date.now() - cloud.current.lastAt < 1e4;
+    const onVis = () => {
+      // leaving: save a pending change now, the timer may never fire
+      if (document.visibilityState === "hidden") {
+        if (cloud.current.timer) cloudSync();
+      } else if (!fresh()) cloudSync();
+    };
+    const every = setInterval(() => {
+      if (document.visibilityState === "visible" && !fresh()) cloudSync();
+    }, 18e4);
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("online", cloudSync);
+    return () => {
+      clearInterval(every);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("online", cloudSync);
+    };
+  }, [cloudSync]);
   useEffect(() => {
     let live = true;
     STORE.load()

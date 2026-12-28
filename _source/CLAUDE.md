@@ -108,31 +108,31 @@ the page loads them in template order. Keep that order.
   user's private sync repo): its Settings UI was removed, but the code still
   runs on boot if an old config exists in localStorage (`budget:sync:v1`).
 
-## Known problem: device sync is unreliable (fix next)
+## Device sync
 
-Device sync now rides the relay snapshot (`snapPull` / `snapPush`, the
-snapshot effect in `App`, 03-app.jsx). Defects found in build .45 — #3 is
-partly fixed in .46 (see below):
+Rides the relay snapshot. `BudgetSync.cloudCycle` (sync.js) is the only path:
+**read the cloud copy → merge with the live store → save**, passing the version
+it merged from (`ifTs`). The relay answers 409 `conflict` if the copy moved on
+and the cycle restarts. `App.cloudSync` (03-app.jsx) runs it at launch, 15 s
+after a change, on foreground / online, every 3 min while visible, and at once
+when the app is hidden with a change pending.
 
-1. **Pull happens once per launch** (`snapRef.current.pulled`) — plus a full
-   reload on the first foreground of a new day. An open/resumed app never sees
-   other devices' changes. Fix: pull + merge on `visibilitychange` → visible
-   and on a timer (e.g. every 2–5 min while visible).
-2. **Push overwrites blindly.** `snapPush` replaces the cloud copy 15 s after
-   any change without pulling first, so a stale device clobbers newer changes.
-   Fix: pull → merge → push, with a version/etag check on `PUT /snapshot`
-   (needs relay support; retry on conflict).
-3. **Errors are swallowed.** *(.46: the relay client now records the last
-   good round-trip and last error — shown in Settings › Sync across devices
-   and the diagnostic report — and a failed pull no longer leads to a push;
-   the pull is retried on the next change or foreground. Still open: push
-   without a version check, see #2.)* `snapPull` returns null on any failure and the
-   push `.catch(() => {})`s. Worse: a failed pull leaves `remoteHadData`
-   false, so the empty-store guard doesn't protect the cloud copy. Fix: treat a
-   failed pull as "unknown" and never push until a pull succeeds; surface
-   "Last synced …" / the error under Settings → Sync across devices and in the
-   diagnostic report.
-4. **Device identity can't transfer.** Each device mints its own
+- A failed or unreadable read rejects before any write. Never treat it as empty.
+- Compare stores with `sameContent` (ignores order and `updatedAt`); comparing
+  JSON strings makes two devices re-save to each other forever.
+- Incoming data waits while an input has focus or a sheet is open.
+- KV has no atomic compare-and-set, so two saves in the same instant can race.
+  The next read notices anything missing and re-saves it. That also heals
+  overwrites by builds before .49, which send no `ifTs`.
+- Records merge one by one. `settings` is taken whole from the side with the
+  newer `settingsTs`, and other maps (roles, overrides) from the newer store.
+- Tests: `src/tests/cloud-tests.js` (node only) simulates several devices.
+- The relay lists zero banks -> the app purges bank rows. Never point it at an
+  empty relay.
+
+## Known problem: devices can't be paired (fix next)
+
+1. **Device identity can't transfer.** Each device mints its own
    `userSecret`/`vaultKey`. They used to travel via the GitHub sync (now
    removed), so a new or reset device becomes a separate account. Workaround:
    Export backup on the good device, Import on the other (the export carries

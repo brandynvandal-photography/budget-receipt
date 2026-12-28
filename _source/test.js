@@ -17,14 +17,17 @@ const load = (rel) => vm.runInThisContext(fs.readFileSync(path.join(__dirname, r
   "src/receipt.js",
   "src/tests/receipt-tests.js",
   "src/tests/browsertests.js",
+  "src/tests/cloud-tests.js", // async, node only (not part of the in-app self-check)
 ].forEach(load);
 
 const G = globalThis;
+(async () => {
 const seed = G.BudgetTestSeed || G.BudgetSeed;
 const suites = [
   ["money math", G.runBudgetTests(G.BudgetCore, seed)],
   ["receipt parser", G.runReceiptTests(G.BudgetReceipt, seed.categories)],
   ["sync merge", G.runSyncTests(G.BudgetSync)],
+  ["device sync", await G.runCloudTests(G.BudgetSync)],
 ];
 
 let pass = 0, fail = 0;
@@ -35,3 +38,4 @@ for (const [name, r] of suites) {
 }
 console.log((fail ? "✕ " : "✓ ") + "total: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);
+})();
