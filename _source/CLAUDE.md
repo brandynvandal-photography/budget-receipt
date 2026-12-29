@@ -40,6 +40,7 @@ Node 18+.
     src/styles/boot-critical.css, app.css (light + layout), dark.css (dark tokens only)
     vendor/                   React 18 + ReactDOM UMD and two OFL fonts (inlined so the app works offline)
     src/core.js               BudgetCore — integer-cents money math, verdicts, projections
+    src/places.js             BudgetPlaces — transfers to savings and investment places
     src/insights.js           BudgetInsights — pure functions behind Home, the ask sheet and the Map:
                               pay cycles, now(), map, days, above-usual, series, repeating, tips, covers, caps
     src/storage-web.js        BudgetStorage — localStorage "budget:v2:data" (+ .bak, PIN encryption)
@@ -191,5 +192,18 @@ source change. The service worker serves HTML network-first,
 so a deploy shows up on next launch.
 
 ## Store names
+### Savings places (`src/places.js`, `ui/09-places.jsx`)
+Money sent to Fidelity, Vanguard and similar counts as stashed once the person says so.
+- The answer lives in `settings.savePlaces` and is applied when reading (`BudgetPlaces.view`). Stored entries never
+  change, so an answer covers past and future transfers and undo is one settings write.
+- `txns` and `income` in `07-main.jsx` are the VIEW. Money coming back is shown there as a negative savings entry with
+  `back: 1` and its real row is in `income`. Anything that writes entries must start from `txnsRaw` / `incomeRaw`.
+- A known place with no answer is neither spending nor income. Home asks once (`BudgetPlaces.ask`).
+- `Investments` (`inv`) is added by `withInvest` and not saved in `data.categories`. It must stay after `emg` because
+  several places use the first SAVING category as "the" savings category.
+- `savedTotal` includes investments. `savedReady` does not and feeds Stash covers and the safety net.
+- A place that is also connected as a savings account is counted by its balance only.
+- Fidelity said in December 2025 that it does not use Plaid, so its transfers are how most people will see it.
+
 `BudgetInsights.cleanName` tidies bank text such as `Sqsp* Worksp` for display only. Never save its result into a
 transaction or use it for matching: `placeKey`, category guesses and the saved Repeats choices all depend on the bank's own text.

@@ -382,8 +382,9 @@ function Beads({ n }) {
   );
 }
 function SimpleHome(p) {
-  const { now: n, src, settings, savedTotal, burn, setSetting, setTab, catById, stashIt, openAsk, find, openRepeats } = p;
+  const { now: n, src, settings, savedTotal, savedReady, invested, placeAsk, burn, setSetting, setTab, catById, stashIt, openAsk, find, openRepeats } = p;
   const act = useRepeatActions(p);
+  const placeAct = usePlaceActions(p);
   const tip = useMemo(() => (n.empty ? null : I.tips(src, n)[0]), [src, n]);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
@@ -543,7 +544,7 @@ function SimpleHome(p) {
       );
     }
     // what the stash would cover
-    const days = I.covers(savedTotal, burn);
+    const days = I.covers(savedReady, burn);
     if (days != null) {
       const net = Math.floor((src.totalCushion / burn) * 10) / 10;
       const netMonths = net >= 0 ? net + (net === 1 ? " month" : " months") : null;
@@ -552,11 +553,12 @@ function SimpleHome(p) {
       list.push(["covers", "bill", "shield", "Stash covers", days >= 60 ? (days / 30).toFixed(1) + " mo" : span]);
       views.covers = (
         <div>
-          <h2>{savedTotal > 0 ? "Your stash covers " + span : "Your stash is ready for its first dollars"}</h2>
+          <h2>{savedReady > 0 ? "Your stash covers " + span : invested > 0 ? "Your stash is all invested" : "Your stash is ready for its first dollars"}</h2>
           <p className="dim">
             {netMonths != null && savedTotal > 0
               ? "Your bank and stash together cover " + netMonths + " of your " + settings.targetRunway + "-month goal."
               : "Even a little each payday adds up."}
+            {invested > 0 && " Your " + fmt0(invested) + " in investments is not counted here."}
           </p>
           {more >= 500 ? stashBtn(more, "Stash " + fmt0(more) + (savedTotal > 0 ? " more" : "")) : <p>Nothing extra fits before {end}.</p>}
         </div>
@@ -635,7 +637,7 @@ function SimpleHome(p) {
           {views[shown]}
         </section>
       )}
-      {tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />}
+      {placeAsk ? <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor ? 0 : settings.savedStart || 0} /> : tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />}
       <div>
         {!settings.checklistHidden && steps.length > 0 && (
           <section aria-labelledby="ck-h">

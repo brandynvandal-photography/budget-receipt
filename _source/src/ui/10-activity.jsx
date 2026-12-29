@@ -171,6 +171,7 @@ function Activity(p) {
   // (category, "it's a transfer", count-it-after-all, delete). Swipe-left
   // still deletes as a shortcut; this makes every action reachable by tap,
   // mouse and keyboard too.
+  const placeAct = usePlaceActions(p);
   const [edit, setEdit] = useState(null); // { r, kind: "spend"|"income"|"save"|"xfer-spend"|"xfer-income" }
   const closeEdit = () => setEdit(null);
   const pickCategory = (t, cid) => {
@@ -227,7 +228,51 @@ function Activity(p) {
               </div>
             </div>
           )}
+          {kind === "save" && r.amount > 0 && (
+            <div>
+              <div className="es-h">Goes to</div>
+              <div className="catgrid" role="group" aria-label="Savings category">
+                {categories.filter((c) => savingIds[c.id]).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={"catopt" + (r.categoryId === c.id ? " on" : "")}
+                    aria-pressed={r.categoryId === c.id}
+                    onClick={() => {
+                      if (r.categoryId !== c.id) r.place ? placeAct.move(r.place, c.id) : recategorize(r.id, c.id);
+                      closeEdit();
+                    }}
+                  >
+                    <CatChip cat={c} />
+                    <span className="catopt-n">{c.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="es-actions">
+            {r.account && kind !== "save" && (
+              <button
+                className="btn quiet"
+                onClick={() => {
+                  placeAct.mark(r, isInc);
+                  closeEdit();
+                }}
+              >
+                {isInc ? "This came from savings" : "This is savings"}
+              </button>
+            )}
+            {r.place && (
+              <button
+                className="btn quiet"
+                onClick={() => {
+                  placeAct.no(r.place, title);
+                  closeEdit();
+                }}
+              >
+                This is not savings
+              </button>
+            )}
             {kind === "spend" && (
               <button
                 className="btn quiet"
@@ -306,7 +351,7 @@ function Activity(p) {
     const subBits = [];
     if (!byDate) subBits.push(shortDate(r.date));
     if (xfer) subBits.push("transfer · not counted");
-    else if (kind === "save") subBits.push(r.amount < 0 ? "taken back out" : "stashed");
+    else if (kind === "save") subBits.push(r.amount < 0 ? "taken back out" : r.categoryId === PL.INVEST.id ? "invested" : "stashed");
     else if (r.amount < 0) subBits.push("refund");
     const amt =
       kind === "save"
