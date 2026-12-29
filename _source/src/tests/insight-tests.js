@@ -38,6 +38,64 @@
     eq("cycle around today", I.periodAt(base().settings, "2026-11-14", true), { mode: "cycle", start: "2026-11-07", end: "2026-11-21" });
     eq("month without a payday", I.periodAt({}, "2026-12-14", true), { mode: "month", start: "2026-12-01", end: "2027-01-01" });
 
+    /* replaying the past: 12 steady weeks, $70 of food on Mondays and $10 out a day */
+    var past = function (o) {
+      o = o || {};
+      var list = [], last = o.last || "2026-11-14";
+      for (var i = o.back || 90; i >= 1; i--) {
+        var d = I.addDays(last, -i);
+        if (o.skip && d >= o.skip[0] && d < o.skip[1]) continue;
+        list.push(tx(d, 10, "dine", "Stall " + i));
+        if (new Date(d + "T12:00").getDay() === 1) list.push(tx(d, 70, "gro", "Corner Shop"));
+      }
+      return list.concat(o.more || []);
+    };
+    var calm = { balanceFloor: C.c(200), targetRunway: 0, paycheck: { payDate: "2026-11-07", schedule: "biweekly" } };
+    var at = function (dollars, o, set) {
+      return I.now(base({ availableNow: C.c(dollars), txns: past(o), settings: Object.assign({}, calm, set) }));
+    };
+    var r1 = at(500);
+    eq("basics come out of free", [r1.pot, r1.basics, r1.free], [C.c(300), C.c(70), C.c(230)]);
+    eq("basics are named", r1.basicsParts.map(function (c) { return c.name; }), ["Groceries"]);
+    eq("steady weeks always last", [r1.odds, r1.makesIt, r1.end, r1.safe], [1, true, C.c(160), C.c(150)]);
+    eq("under eight weeks keeps the old way", [at(500, { back: 50 }).replay, at(500, { back: 50 }).basics], [null, 0]);
+    eq("weeks a bank did not sync are not cheap weeks", at(500, { skip: ["2026-09-10", "2026-10-15"] }).replay, null);
+    eq("a short silence is left out", [at(500, { skip: ["2026-10-01", "2026-10-14"] }).odds, at(500, { skip: ["2026-10-01", "2026-10-14"] }).replay.sums[0]], [1, C.c(140)]);
+    eq("one car repair is not a usual month", at(500, { more: [tx("2026-10-20", 700, "gro", "Repair")] }).basics, C.c(70));
+    ok("medicine is a basic wherever it is filed", at(500, { more: ["2026-08-25", "2026-09-25", "2026-10-25"].map(function (d) { return tx(d, 40, "dine", "Main St Pharmacy"); }) }).basicsParts.some(function (c) { return c.name === "Health" && c.cents === C.c(10); }));
+    var r2 = at(240);
+    eq("too little for basics is zero free and not a debt", [r2.free, r2.basics, r2.basicsShort, r2.makesIt], [0, C.c(40), C.c(30), false]);
+    eq("runs out before payday", r2.runsOut, "2026-11-16");
+    var r3 = at(150);
+    eq("under the floor is short", [r3.free, r3.basics, r3.basicsShort, r3.lasts], [C.c(-50), 0, 0, 0]);
+    var says = function (n, dollars, kind, key) { var d = I.decide(n, C.c(dollars), kind || "want", key); return d.verdict + " " + d.reason; };
+    eq("a want that always lasted is a yes", says(r1, 150), "GREEN ok");
+    eq("a want that never lasted is a no", says(r1, 170), "RED odds");
+    eq("a want never takes the food money", says(r1, 240), "RED basics");
+    eq("a want never breaks the floor", says(r1, 301), "RED bank");
+    eq("food comes out of the food money", [I.decide(r1, C.c(70), "need", "gro").after, says(r1, 200, "need", "gro")], [C.c(230), "GREEN ok"]);
+    eq("a need is never refused for the odds", says(r1, 280, "need", "gro"), "AMBER odds");
+    eq("with nothing free a want still names the food money", [says(r2, 10), says(r2, 10, "need", "gro")], ["RED basics", "AMBER already"]);
+    eq("a need still can't break the floor", says(r2, 50, "need", "gro"), "RED bank");
+    eq("an emergency goes to the safety net", says(r1, 290, "emergency"), "AMBER net");
+    eq("the largest yes is where the answer turns", [I.mostYes(r1, "want"), I.mostYes(r2, "want")], [C.c(160), 0]);
+    var mixed = past().concat([1, 2, 3].map(function (i) { return tx(I.addDays("2026-11-14", -i * 24), 90, "dine", "Big night " + i); }));
+    var r4 = I.now(base({ availableNow: C.c(500), txns: mixed, settings: calm }));
+    ok("a maybe sits between", r4.odds === 1 && says(r4, 150) === "AMBER odds", r4.odds + " " + says(r4, 150));
+    eq("the same need gets a yes and a heads up", says(r4, 220, "need", "gro"), "GREEN heads");
+    eq("nothing in the past is missed", r1.replay.rows.length, 78);
+    var gig = function (low) {
+      var inc = ["2026-08", "2026-09", "2026-10"].map(function (m, i) { return { id: "g" + i, date: m + "-10", amount: C.c(i === 1 ? low : 1500) }; });
+      return I.now(base({ availableNow: C.c(2000), income: inc, txns: past({ back: 110 }).concat(["2026-08", "2026-09", "2026-10"].map(function (m) { return tx(m + "-02", 600, "rent", "Rent"); })),
+        settings: { incomeMode: "freelance", balanceFloor: 0, commitments: [] } }));
+    };
+    eq("a slow month that still covers needs asks for nothing", [gig(1000).low, gig(1000).slow], [C.c(1000), 0]);
+    ok("a slow month that falls short is planned for", gig(400).slow > C.c(480) && gig(400).slow < C.c(520), gig(400).slow);
+    eq("a want that eats into it is a maybe", says(gig(400), Math.floor(gig(400).free / 100) - 300), "AMBER slow");
+    eq("a steady paycheck ignores it", at(500).slow, 0);
+    var rm = base({ availableNow: C.c(500), txns: past(), settings: calm }), mm = I.map(rm, I.now(rm));
+    eq("the map still adds up to the bank", mm.parts.filter(function (x) { return /^(free|basics|held|floor)$/.test(x.key); }).reduce(function (s, x) { return s + x.cents; }, 0), C.c(500));
+
     /* bills */
     eq("a bill due today is still held", I.dues([{ id: "x", name: "X", amount: 100, dueDay: 14 }], "2026-11-14", "2026-12-01").length, 1);
     eq("day 31 lands on the 30th in November", I.dues([{ id: "x", name: "X", amount: 100, dueDay: 31 }], "2026-11-14", "2026-12-01")[0].date, "2026-11-30");

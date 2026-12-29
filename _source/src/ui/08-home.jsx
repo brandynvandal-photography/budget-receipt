@@ -5,6 +5,18 @@ const weekday = (iso, long) =>
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 // "payday" or "the end of November": where the current horizon stops.
 const horizonEnd = (n) => (n.horizon === "pay" ? "payday" : "the end of " + monthLabel(n.month));
+// "basics like groceries and transportation": the two biggest are enough.
+const basicsLike = (n) => ["basics"].concat(n.basicsParts.slice(0, 2).map((c) => c.name.toLowerCase()).join(" and ") || []).join(" like ");
+// How often this much money lasted, in words. `it` opens the sentence.
+function lastedLine(n, odds, it) {
+  const to = n.horizon === "pay" ? "to payday" : "to the end of the month";
+  const times = Math.floor(odds * 10 + 1e-9);
+  return times === 10
+    ? it + " has always lasted " + to + "."
+    : times === 0
+      ? it + " almost never lasts " + to + " for you."
+      : it + " lasted " + to + (times < 8 ? " only " : " ") + plural(times, "time") + " out of 10.";
+}
 function openSettings(setTab, page) {
   try {
     localStorage.setItem("stash.open", page);
@@ -28,7 +40,38 @@ const BUCKETS = {
   general: { cat: "gen", kind: "spend", icon: "bag", what: "" },
   fun: { cat: "dine", kind: "spend", icon: "star", what: "for fun" },
 };
+// With enough history the answer replays past stretches (BudgetInsights.decide).
+function answerFromPast(n, cents, bucket, settings, totalCushion) {
+  const kind = bucket === "emergency" ? bucket : ASK_KINDS.need.indexOf(bucket) !== -1 ? "need" : "want";
+  const key = bucket === "food" || bucket === "gas" ? BUCKETS[bucket].cat : null;
+  const v = I.decide(n, cents, kind, key),
+    red = v.verdict === "RED";
+  const tail = "until " + (n.horizon === "pay" ? "payday" : "month end");
+  const no = red ? "v_stash" : "v_need";
+  const [head, why] = {
+    bank: [
+      "v_stash",
+      n.floor > 0 && n.bank >= cents
+        ? "This would drop your bank to " + moneyTight(n.bank - cents) + " and below your " + whole(n.floor) + " floor."
+        : n.bank > 0
+          ? "That is more than the " + whole(n.bank) + " in your bank."
+          : "Your bank has nothing left to spend.",
+    ],
+    cushion: ["v_stash", "Even your safety net of " + whole(totalCushion) + " can't cover this."],
+    net: ["v_safetynet", "Emergencies are what it's for and you'd have " + whole(v.netAfter || 0) + " of cover left."],
+    already: [no, n.pot < 0 ? "You are already " + wholeUp(-n.pot) + " short " + (n.held > 0 ? "of your bills." : tail + ".") : "Even without this your money may not last " + tail + "."],
+    bills: [no, "This leaves you " + wholeUp(-v.left) + " short " + (n.held > 0 ? "of the " + whole(n.held) + " held for bills." : tail + ".")],
+    basics: ["v_stash", "This takes " + wholeUp(-v.after) + " out of your money for " + basicsLike(n) + "."],
+    odds: [red ? "v_stash" : kind === "want" ? "v_pinch" : "v_need", kind === "want" ? lastedLine(n, v.odds, "What's left") : "This leaves " + whole(v.left) + " for everything else " + tail + "."],
+    dent: ["v_pinch", "It fits but drops your safety net below your " + settings.targetRunway + "-month goal."],
+    slow: ["v_pinch", "It fits but eats into the " + whole(n.slow) + " to keep for a slow month."],
+    heads: ["v_spend", "You need it but go easy because " + lastedLine(n, v.odds, "what's left").replace("lasted", "has lasted")],
+    ok: ["v_spend", v.after < 0 ? "Emergencies come first and you still have " + whole(v.left) + " " + tail + "." : lastedLine(n, v.odds, "What's left")],
+  }[v.reason];
+  return { verdict: v.verdict, head: tr(head), why, after: v.after, heads: v.reason === "heads", fine: I.mostYes(n, kind, key), stash: cents <= n.safe ? cents : n.safe };
+}
 function answerFor(n, cents, bucket, settings, savedTotal, totalCushion) {
+  if (n.replay) return answerFromPast(n, cents, bucket, settings, totalCushion);
   const e = n.engine,
     leniency = C.bucketLeniency(bucket);
   const v = C.simpleVerdict(cents, e.left, e.projected, e.perDay, leniency, e.ctx);
@@ -234,7 +277,9 @@ function AskSheet({ now, settings, categories, catById, src, savedTotal, totalCu
         <p className="fine">
           {overCap
             ? "This goes over your " + fmt0(cap) + " a day cap" + (capKey === "_all" ? "." : " for " + catById[capKey].name + ".")
-            : green && a.fine > cents
+            : a.heads && a.fine >= 100
+              ? whole(a.fine) + " or less would be safer."
+              : green && a.fine > cents
               ? "You could go up to " + whole(a.fine) + " " + (b.what ? b.what + " " : "") + "and still be fine."
               : a.fine >= 100
                 ? whole(a.fine) + " or less gets a yes" + (b.what ? " " + b.what : "") + "."
@@ -415,20 +460,29 @@ function SimpleHome(p) {
   const list = [];
   if (!n.empty) {
     // free: the arithmetic behind the big number
+    const basicsPart = n.basics > 0 ? [["Basics", n.basics, "need"]] : [];
+    const takes = [n.held > 0 && "bills due", n.basics > 0 && "basics"].filter(Boolean);
     views.free = (
       <div>
         <h2>
           {n.free < 0
             ? "You are " + wholeUp(-n.free) + " short of your bills" + (n.floor > 0 && n.horizon !== "month" ? " and floor" : "")
-            : whole(n.perDay) + " a day gets you to " + end}
+            : n.basicsShort > 0
+              ? "You have " + whole(n.pot) + " for basics until " + end
+              : !n.replay
+                ? whole(n.perDay) + " a day gets you to " + end
+                : n.perDay >= 100
+                  ? whole(n.perDay) + " a day for extras until " + end
+                  : "Nothing extra is free until " + end}
         </h2>
         <Split
           parts={
             n.horizon === "month"
-              ? [["Came in", n.monthIn, "stash"], ["Went out", n.monthOut, "spend"], ...(n.held > 0 ? [["Bills", n.held, "bill"]] : [])]
+              ? [["Came in", n.monthIn, "stash"], ["Went out", n.monthOut, "spend"], ...(n.held > 0 ? [["Bills", n.held, "bill"]] : []), ...basicsPart]
               : [
                   ["Bank", Math.max(0, n.bank), "stash"],
                   ...(n.held > 0 ? [["Bills", n.held, "bill"]] : []),
+                  ...basicsPart,
                   ...(n.floor > 0 ? [["Floor", n.floor, "floor"]] : []),
                 ]
           }
@@ -446,9 +500,12 @@ function SimpleHome(p) {
         })}
         <p className="dim">
           {n.horizon === "month"
-            ? "Free is what came in minus what went out" + (n.held > 0 ? " and bills due." : ".")
-            : "Free is your bank minus " + (n.held > 0 ? "bills due" + (n.floor > 0 ? " and your floor." : ".") : n.floor > 0 ? "your floor." : "nothing yet.")}
+            ? "Free is what came in minus what went out" + (takes.length ? " and " + takes.join(" and ") : "") + "."
+            : "Free is your bank minus " + (takes.concat(n.floor > 0 ? ["your floor"] : []).join(" and ") || "nothing yet") + "."}
+          {n.basics > 0 && " We hold back " + basicsLike(n) + "."}
         </p>
+        {n.basicsShort > 0 && <p>Your usual basics cost about {wholeUp(n.basics + n.basicsShort)}.</p>}
+        {n.slow > 0 && n.free >= 100 && <p>Try to keep {whole(Math.min(n.slow, n.free))} back in case your next stretch is slow.</p>}
         {n.free < 0 ? (
           <button className="act soft" onClick={checkBills}>
             Check your bills
@@ -468,12 +525,15 @@ function SimpleHome(p) {
       const holding = I.cap(settings, "_all", TODAY);
       const out = n.runsOut && (I.dayDiff(TODAY, n.runsOut) < 7 ? weekday(n.runsOut, true) : shortDay(n.runsOut));
       const today = n.runsOut === TODAY;
+      const hold = n.replay ? n.holdDay : n.perDay; // a cap counts basics too
       list.push(["lasts", n.makesIt ? "stash" : "spend", "down", "Lasts to", n.makesIt ? (n.horizon === "pay" ? "Payday" : "Month end") : today ? "Today" : I.dayDiff(TODAY, n.runsOut) < 7 ? weekday(n.runsOut) : shortDay(n.runsOut)]);
       views.lasts = (
         <div>
-          <h2>{n.makesIt ? "You make it to " + end : today ? "Nothing is free right now" : "Money runs out " + (I.dayDiff(TODAY, n.runsOut) < 7 ? out : "on " + out)}</h2>
+          <h2>{n.makesIt ? (n.odds < 0.8 && n.replay ? "You will likely make it to " : "You make it to ") + end : today ? "Nothing is free right now" : "Money " + (n.replay ? "may run" : "runs") + " out " + (I.dayDiff(TODAY, n.runsOut) < 7 ? out : "on " + out)}</h2>
           <p className="dim">
-            {"Your usual " + fmt0(n.pace) + " a day " + (n.end < 0 ? "ends " + wholeUp(-n.end) + " short." : "leaves you " + whole(n.end) + ".")}
+            {n.replay
+              ? n.pot > 0 && lastedLine(n, n.odds, "This much")
+              : "Your usual " + fmt0(n.pace) + " a day " + (n.end < 0 ? "ends " + wholeUp(-n.end) + " short." : "leaves you " + whole(n.end) + ".")}
           </p>
           <Beads n={n} />
           {n.makesIt ? (
@@ -485,9 +545,9 @@ function SimpleHome(p) {
                 Remove the cap
               </button>
             </div>
-          ) : n.perDay >= 100 ? (
-            <button className="act" onClick={() => setCap("_all", Math.floor(n.perDay / 100) * 100)}>
-              Hold {whole(n.perDay)} a day
+          ) : hold >= 100 ? (
+            <button className="act" onClick={() => setCap("_all", Math.floor(hold / 100) * 100)}>
+              Hold {whole(hold)} a day
             </button>
           ) : (
             <button className="act soft" onClick={checkBills}>
@@ -620,7 +680,7 @@ function SimpleHome(p) {
             {n.free < 0 ? "Short by" : "Free to spend"}
             {n.free < 0 ? <span className="big neg">{wholeUp(-n.free)}</span> : <BigMoney cents={n.free} />}
             <span className="hero-note">
-              {n.horizon === "pay" ? "until " + (n.days < 7 ? weekday(n.payEnd, true) : shortDay(n.payEnd)) : "until " + end}
+              {(n.basicsShort > 0 ? whole(n.pot) + " for basics " : "") + (n.horizon === "pay" ? "until " + (n.days < 7 ? weekday(n.payEnd, true) : shortDay(n.payEnd)) : "until " + end)}
             </span>
           </span>
         </button>
@@ -642,7 +702,22 @@ function SimpleHome(p) {
           {views[shown]}
         </section>
       )}
-      {placeAsk ? <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor ? 0 : settings.savedStart || 0} /> : tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />}
+      {n.basics > 0 && !settings.basicsSeen ? (
+        <section className="g tip swap" aria-label="How free to spend works">
+          <IconChip kind="need" icon="cart" />
+          <div>
+            <h2>Your basics come out first now</h2>
+            <p className="dim">
+              We set aside {whole(n.basics)} for {basicsLike(n)} until {end}.
+            </p>
+          </div>
+          <div className="btn-row">
+            <button className="act" onClick={() => setSetting("basicsSeen", 1)}>
+              Got it
+            </button>
+          </div>
+        </section>
+      ) : placeAsk ? <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor ? 0 : settings.savedStart || 0} /> : tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />}
       <div>
         {!settings.checklistHidden && steps.length > 0 && (
           <section aria-labelledby="ck-h">
