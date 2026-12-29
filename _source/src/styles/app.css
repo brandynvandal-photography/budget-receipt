@@ -197,6 +197,7 @@ button.hero:active{transform:scale(.98)}
 .latercard{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;text-align:left;border:0;padding:16px 18px;margin-top:14px;color:inherit;font:inherit;cursor:pointer}
 .latercard span span{display:block}.latercard strong{display:block;font:500 24px/1.2 var(--display,inherit)}
 .laterbal strong{display:block;font:500 40px/1.15 var(--display,inherit);letter-spacing:-.03em}
+.fine.counted{margin:16px 0}
 .later-h{font-size:20px;margin:6px 0 4px}.setpage .dim+.dim{margin-top:6px}
 .setpage .btn-row .act{margin-top:0}.picks a.act{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .filebtn{position:relative;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}

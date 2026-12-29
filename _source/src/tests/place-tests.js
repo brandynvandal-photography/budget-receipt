@@ -51,6 +51,27 @@
     eq("a covered bill is left alone", run({ txns: [out("Fidelity", 20, { billCovered: 1 })], places: yes }).txns[0].categoryId, "gen");
     eq("a hand written entry is left alone", run({ txns: [out("Fidelity", 20, { account: undefined })], places: yes }).txns[0].categoryId, "gen");
 
+    // money back out of an ordinary savings account
+    var toSav = function (d, date) { return out("Transfer to Savings", d, { categoryId: "emg", date: date }); }, fromSav = function (d, date, more) { return inn("Transfer from Savings", d, Object.assign({ date: date, isTransfer: 1 }, more)); };
+    var rt = run({ txns: [toSav(500, "2026-10-01"), toSav(300, "2026-10-20")], income: [fromSav(600, "2026-10-25")] });
+    eq("money back out of savings lowers the stash", [short(rt.saved), rt.income.length], [[200, 200, 0], 0]);
+    eq("money that was there before is not a debt", short(run({ txns: [toSav(300, "2026-10-20")], income: [fromSav(600, "2026-10-01")] }).saved), [300, 300, 0]);
+    eq("a starting amount can be drawn down", short(run({ settings: { savedStart: 100000 }, income: [fromSav(600, "2026-10-01")] }).saved), [400, 400, 0]);
+    eq("no turns it off", short(run({ txns: [toSav(500, "2026-10-01")], income: [fromSav(100, "2026-10-25")], places: { savings: { as: "no" } } }).saved), [500, 500, 0]);
+    eq("a deposit counted as income stays income", run({ income: [fromSav(100, "2026-10-25", { isTransfer: 0, xferExempt: 1 })] }).income.length, 1);
+    [["Transfer from Chime Savings Account", 1], ["Online Transfer From SAV ...1234", 1], ["Savings to Checking", 1], ["Transfer from Checking", 0], ["Payroll", 0], ["Savings Interest", 0], ["Refund from Save Mart", 0], ["Transfer to Savings", 0]].forEach(function (x) { eq("back out " + x[0], run({ income: [inn(x[0], 10)] }).txns.length, x[1]); });
+    var bal = { savingsAnchor: { cents: 90000, inv: 0, asOf: "2026-11-01", _ts: 1 } };
+    eq("a synced balance already fell", short(run({ settings: bal, after: function () { return false; }, txns: [toSav(500, "2026-10-01")], income: [fromSav(600, "2026-10-25")] }).saved), [900, 900, 0]);
+    // the amount they gave is what is there now
+    var now = { savedStart: 500000, savedNow: { cents: 90000, inv: 0, asOf: "2026-10-20", _ts: 1 } }, not = function () { return false; };
+    eq("older entries are inside the amount they gave", short(run({ settings: now, after: not, txns: [toSav(500, "2026-10-01"), toSav(40, "2026-10-20")] }).saved), [900, 900, 0]);
+    eq("newer entries move it both ways", short(run({ settings: now, after: not, txns: [toSav(50, "2026-10-25")], income: [fromSav(200, "2026-10-28")] }).saved), [750, 750, 0]);
+    eq("places count from that day too", short(run({ settings: now, after: not, places: yes, txns: [out("Fidelity", 30, { date: "2026-10-01" }), out("Fidelity", 20, { date: "2026-10-28" })] }).saved), [920, 900, 20]);
+    eq("a synced balance beats it", short(run({ settings: Object.assign({}, now, { savingsAnchor: { cents: 1000, asOf: "2026-11-01" } }), after: not }).saved), [10, 10, 0]);
+    // a place that is for retirement
+    var ret = run({ txns: [out("Fidelity", 200)], income: [inn("Fidelity", 50)], places: { fidelity: { as: "later", name: "Fidelity" } } });
+    eq("retirement money is not spending or income or stash", [ret.txns[0].isTransfer, ret.txns[0].later, ret.income[0].isTransfer, ret.income[0].later, ret.saved.total], [1, 1, 1, 1, 0]);
+
     var start = { savedStart: 100000 };
     eq("added on top of the starting amount", short(run({ txns: [out("Fidelity", 200)], places: yes, settings: start }).saved), [1200, 1000, 200]);
     var inside = { fidelity: { as: "inv", from: "2026-11-11" } };

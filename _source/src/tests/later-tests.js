@@ -13,6 +13,10 @@
     eq("the person can say so", [L.isLater("Roth IRA", { "Roth IRA": 0 }), L.isLater("Plan 7", { "Plan 7": 1 })], [false, true]);
     eq("later money leaves the savings balance", L.anchor({ cents: 1900000, inv: 1850000, later: 1840000, laterInv: 1840000, _ts: 1 }), { cents: 60000, inv: 10000, later: 1840000, laterInv: 1840000, _ts: 1 });
     eq("a 401(k) alone is not a savings account", L.anchor({ cents: 1840000, inv: 0, later: 1840000, only: 1 }), undefined);
+    eq("the account list loses them too", L.anchor({ cents: 300, inv: 0, later: 200, laterInv: 0, names: ["Roth IRA"], list: [["Roth IRA", 200], ["Savings", 100]] }).list, [["Savings", 100]]);
+    eq("an odd choice is asked about again", [L.doubt(["My Bank account"], { "My Bank account": 1 }), L.doubt(["My Bank account"], { "My Bank account": 2 }), L.doubt(["Roth IRA"], { "Roth IRA": 1 }), L.doubt(["Roth IRA"], {})], [["My Bank account"], [], [], []]);
+    eq("transfers to a retirement place add to the typed balance", L.view({ today: "2026-11-14", settings: { later: { bal: { cents: 100000, at: "2026-11-01" } } }, sent: function (d) { return d ? 5000 : 9000; } }).bal, { cents: 105000, live: false, est: true, asOf: "2026-11-01" });
+    eq("they show without a typed balance", L.view({ today: "2026-11-14", settings: {}, sent: function () { return 9000; } }).bal.cents, 9000);
     eq("others are untouched", L.anchor({ cents: 5, inv: 1 }), { cents: 5, inv: 1 });
     if (PL) {
       var sv = PL.saved({ txns: [], categories: [], settings: { savingsAnchor: L.anchor({ cents: 1845000, inv: 1840000, later: 1840000, laterInv: 1840000 }) } });

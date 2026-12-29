@@ -19,7 +19,7 @@ function Main({
   const settings = useMemo(() => {
     const s = PD.apply(data.settings, found),
       a = s.savingsAnchor;
-    return a && (a.later > 0 || a.only) ? { ...s, savingsAnchor: SL.anchor(a), laterAnchor: { cents: a.later || 0, asOf: a.asOf, names: a.names || [] } } : s;
+    return a && (a.later > 0 || a.only) ? { ...s, savingsAnchor: SL.anchor(a), laterAnchor: { cents: a.later || 0, asOf: a.asOf, names: a.names || [], list: (a.list || []).filter((x) => (a.names || []).includes(x[0])) } } : s;
   }, [data.settings, found]);
   // Investments is added here and not saved, so an older copy of the app on
   // another device can never sync it away.
@@ -1020,6 +1020,7 @@ function Main({
       later = 0, // retirement accounts, still inside save and saveInv
       laterInv = 0,
       names = [],
+      list = [], // [account, cents] so the app can show what is in the total
       saveNow = false, // is there an account that is not for later?
       saveTs = 0,
       haveSave = false;
@@ -1038,6 +1039,7 @@ function Main({
       if (roles[b.account] === "save") {
         haveSave = true;
         save += cents;
+        list.push([b.account, cents]);
         const inv = cents > 0 && PL.investAccount(b.account);
         if (inv) saveInv += cents;
         if (SL.isLater(b.account, accts)) {
@@ -1053,12 +1055,13 @@ function Main({
         p = (n) => String(n).padStart(2, "0");
       return dd.getFullYear() + "-" + p(dd.getMonth() + 1) + "-" + p(dd.getDate());
     };
+    list.sort((x, y) => (x[0] < y[0] ? -1 : 1));
     const curB = settings.bankAnchor || {},
       curS = data.settings.savingsAnchor || {};
     // update on a newer reading OR when the live total changed (e.g. a
     // disconnect lowered it) — so the balance never stays stuck high.
     const upB = haveBank && (bankTs > (curB._ts || 0) || bank !== curB.cents);
-    const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents || saveInv !== (curS.inv || 0) || later !== (curS.later || 0) || names.join() !== (curS.names || []).join());
+    const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents || saveInv !== (curS.inv || 0) || later !== (curS.later || 0) || names.join() !== (curS.names || []).join() || JSON.stringify(list) !== JSON.stringify(curS.list || []));
     if (!upB && !upS) return;
     setData((d) => ({
       ...d,
@@ -1078,6 +1081,7 @@ function Main({
               savingsAnchor: {
                 cents: save,
                 inv: saveInv,
+                list,
                 ...(names.length ? { later, laterInv, names, only: saveNow ? 0 : 1 } : {}),
                 asOf: iso(saveTs || Date.now()),
                 _ts: Math.max(saveTs, curS._ts || 0),
@@ -2139,9 +2143,9 @@ function Main({
         after: (t) =>
           !String(t.id || "").startsWith("rec") &&
           !String(t.id || "").startsWith("sf-") &&
-          (createdAt(t) > (settings.savingsAnchor._ts || 0) || t.date > settings.savingsAnchor.asOf),
+          (createdAt(t) > ((settings.savingsAnchor || settings.savedNow)._ts || 0) || t.date > (settings.savingsAnchor || settings.savedNow).asOf),
       }),
-    [txns, categories, settings.savedStart, settings.savingsAnchor, settings.savePlaces, settings.bankLinks, data.sfMap],
+    [txns, categories, settings.savedStart, settings.savedNow, settings.savingsAnchor, settings.savePlaces, settings.bankLinks, data.sfMap],
   );
   const placeAsk = useMemo(
     () => PL.ask({ txns: txnsRaw, income: incomeRaw, places: settings.savePlaces, xferMap: data.xferMap, categories, since: I.addDays(TODAY, -120) }),

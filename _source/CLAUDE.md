@@ -257,6 +257,17 @@ any more: one large one-off bill used to hold money for three months.
 - **iPhone:** the photo picker offers the camera, so Info.plist needs
   `NSCameraUsageDescription` and `NSPhotoLibraryUsageDescription` or iOS closes the app.
 
+### Set aside is what is there now (`PL.saved`, `ui/09-stash.jsx`)
+
+- Best source first: the connected savings balance (`savingsAnchor`), then the amount the person
+  gave (`settings.savedNow`) moved by newer entries, then a count of every entry. The last one is
+  always labeled as counted.
+- "Transfer from Savings" deposits lower the stash (`BACK` in `places.js`). An answer of
+  `savePlaces.savings = no` turns that off.
+- A place can be `later` (an IRA). Its transfers leave Set aside and add to For later.
+- `later.accts` is 0 for savings and 2 for retirement. A 1 came from an unclear question, so
+  `SL.doubt` asks again when the name doesn't look like retirement money.
+
 ### Stashed money is kept, not spent
 
 `I.kept(src, month)` is what came in minus what was spent, with stashed money counted as kept.

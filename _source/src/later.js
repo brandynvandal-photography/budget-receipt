@@ -8,6 +8,8 @@
                                 put in and take-home, read from pay stub text
      view(p)                    everything the For later card shows
    settings.later = { gross, mine, job, pay, on, upTo, safe, rate, status, bal, accts, seen }
+   accts is what the person said about an account: 0 savings, 2 retirement. A 1
+   comes from an older, unclear question, so `doubt` asks about it again.
    pay is the usual deposit when the stub was read. A raise moves gross, mine
    and job with it, so a new stub is only needed once in a while.
    Money is per check in cents. Nothing here is advice: the rules of a plan
@@ -22,12 +24,16 @@
     if (over && over[name] != null) return !!over[name];
     return NAMES.test(name || "");
   }
+  // Accounts filed as later that do not look like retirement money.
+  function doubt(names, over) {
+    return (names || []).filter(function (n) { return over && over[n] === 1 && !NAMES.test(n || ""); });
+  }
   // a.cents and a.inv keep their old meaning (every savings account), so an
   // older copy of the app on another device does not fight over them.
   function anchor(a) {
     if (!a || a.cents == null || !(a.later > 0 || a.only)) return a;
     if (a.only) return undefined; // no ordinary savings account is connected
-    return Object.assign({}, a, { cents: a.cents - a.later, inv: Math.max(0, (a.inv || 0) - (a.laterInv || 0)) });
+    return Object.assign({}, a, { cents: a.cents - a.later, inv: Math.max(0, (a.inv || 0) - (a.laterInv || 0)) }, a.list ? { list: a.list.filter(function (x) { return (a.names || []).indexOf(x[0]) < 0; }) } : {});
   }
 
   /* ---------- pay stubs ---------- */
@@ -97,7 +103,7 @@
   function safeHarbor(pct) { return Math.min(pct, 3) + Math.max(0, Math.min(pct, 5) - 3) / 2; }
   var pct1 = function (part, whole) { return whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0; };
 
-  // p = { today, settings, monthsPay }
+  // p = { today, settings, paydays(from, to), days(a, b), sent(after) }
   function view(p) {
     var s = p.settings || {}, L = s.later || {}, pay = s.paycheck || {}, a = s.laterAnchor;
     var checks = CHECKS[pay.schedule] || 0, out = { has: false, checks: checks };
@@ -108,8 +114,10 @@
     else if (L.bal && L.bal.cents > 0) {
       var n = 0, per = mine + job;
       if (per > 0 && checks && p.paydays) n = p.paydays(L.bal.at, p.today);
-      out.bal = { cents: L.bal.cents + n * per, live: false, est: n > 0, asOf: L.bal.at };
+      var since = p.sent ? p.sent(L.bal.at) : 0; // transfers to a retirement place
+      out.bal = { cents: Math.max(0, L.bal.cents + n * per + since), live: false, est: n > 0 || since !== 0, asOf: L.bal.at };
     }
+    else if (p.sent && p.sent("") > 0) out.bal = { cents: p.sent(""), live: false, est: true };
     if (out.bal) out.has = true;
     if (L.gross > 0) {
       out.has = true;
@@ -139,5 +147,5 @@
     }
     return out;
   }
-  root.StashLater = { isLater: isLater, anchor: anchor, readStub: readStub, view: view, rate: rate, savers: savers, early: early, SAVERS: SAVERS };
+  root.StashLater = { isLater: isLater, doubt: doubt, anchor: anchor, readStub: readStub, view: view, rate: rate, savers: savers, early: early, SAVERS: SAVERS };
 })(typeof globalThis !== "undefined" ? globalThis : this);

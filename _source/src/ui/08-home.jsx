@@ -684,6 +684,7 @@ function SimpleHome(p) {
           </div>
         </section>
       );
+    if (SL.doubt((settings.laterAnchor || {}).names, (settings.later || {}).accts).length) return <LaterDoubt p={p} />;
     if (settings.laterAnchor && settings.laterAnchor.cents > 0 && !(settings.later || {}).seen) return <LaterMoved cents={settings.laterAnchor.cents} act={laterAct} />;
     const check = n.horizon === "pay" && n.free >= 0 && PD.landed({ today: TODAY, income: p.data.income, settings, found: p.found });
     if (check && watch.isNew("paid:" + check.date)) {
@@ -699,12 +700,12 @@ function SimpleHome(p) {
     const high = n.empty ? null : W.high(src, n);
     if (high && watch.isNew(high.id)) return <HighBill key={high.id} b={high} act={watch} find={find} />;
     if (netDone) return <NetReached plan={plan} setSetting={setSetting} />;
-    if (placeAsk) return <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor ? 0 : settings.savedStart || 0} />;
+    if (placeAsk) return <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor || settings.savedNow ? 0 : settings.savedStart || 0} />;
     if (planDue) return <PlanDue due={planDue} plan={plan} act={planAct} />;
     const recap = W.recap(src, n);
     if (recap && watch.isNew(recap.id)) return <RecapCard key={recap.id} r={recap} act={watch} safe={n.safe} stashIt={stashIt} openMap={() => setTab("trends")} />;
     if (planKind) return <PlanTip key={planKind} kind={planKind} {...{ plan, n }} act={planAct} />;
-    const later = laterView(settings),
+    const later = laterView(settings, src),
       match = later.match || {};
     // Only when the extra fits: a match is no help to someone short on rent.
     if (match.state === "gap" && match.adds >= 100 && !low && n.safe >= match.cost && !(settings.tipsOff || {})["match:" + match.upTo])
