@@ -118,6 +118,12 @@ the page loads them in template order. Keep that order.
   fight over it. Read `settings` for the live one and `data.settings` for the saved one.
   Freelance is never asked or switched. Always step paydays with `C.payNext(pay, day)`,
   not `nextPayday`: it knows exact days, nth weekdays and second jobs (`pay.more`).
+- **Heads up cards** (`watch.js`, `ui/09-watch.jsx`): low balance (walks 32 days ahead
+  past payday, 10 without one), payday split, late bill, high bill, refunds
+  (`settings.refunds`, set from the entry sheet) and the weekly recap (Mon to Wed).
+  Home shows one card at a time in the order `card()` lists them. "Got it" writes
+  `settings.tipsOff[id]` with a date. A check landing up to four days early starts the
+  next cycle (`earlyPay`, from `pay.paid`).
 - **Bills coming up** (`held`) = bills typed in by hand plus subscriptions and bills
   that recent months say are still to come. Every one is a named row in `now().due`.
 - **The horizon** is the next payday, or month end when there is no payday. On

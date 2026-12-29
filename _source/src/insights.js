@@ -68,10 +68,20 @@
     return null;
   }
   function lastPayday(anchor, schedule, iso) { return lastPay({ payDate: anchor, schedule: schedule }, iso); }
+  // A check that landed up to four days ahead of its date has already arrived,
+  // so the wait is for the one after it. Null when nothing came early.
+  function earlyPay(pay, today) {
+    if (!pay.paid || pay.paid > today) return null;
+    var d = C.payNext(Object.assign({}, pay, { more: null }), today);
+    var gap = d ? dayDiff(pay.paid, d) : 9;
+    return gap >= 0 && gap <= (pay.schedule === "weekly" ? 2 : 4) ? { start: pay.paid, end: C.payNext(pay, addDays(d, 1)) } : null;
+  }
   // The period `today` sits in: payday to payday when one is set, else the month.
   function periodAt(settings, today, cycle) {
     var pay = settings.paycheck || {};
     if (cycle && pay.payDate) {
+      var early = earlyPay(pay, today);
+      if (early) return { mode: "cycle", start: early.start, end: early.end };
       var start = lastPay(pay, today);
       var end = C.payNext(pay, addDays(today, 1));
       if (start && end) return { mode: "cycle", start: start, end: end };
@@ -192,7 +202,7 @@
       if (skipped(settings, id, at)) return;
       out.push({
         id: id, name: cleanName(last.merchant) || (byId[last.categoryId] || {}).name || "Bill", cents: cents,
-        date: at < today ? today : at, late: at < today, guess: true, skip: id + "@" + at,
+        date: at < today ? today : at, late: at < today, was: at, guess: true, skip: id + "@" + at,
       });
     };
     var rest = {};
@@ -205,6 +215,18 @@
     Object.keys(rest).forEach(function (cat) { look(cat + ":", rest[cat], true); });
     open.forEach(settle);
     return out;
+  }
+
+  // Everything known to be on its way before `until`, in date order: typed
+  // bills, subscriptions and bills the past months say to expect.
+  function upcoming(p, all, until) {
+    var today = p.today, settings = p.settings || {}, due = dues(settings.commitments, today, until);
+    all.forEach(function (c) {
+      if (c.kind === "bill" || c.off || c.bill || c.ended) return;
+      for (var i = 1, d = c.next; d < until; d = step(c.last, c.every, ++i))
+        if (!skipped(settings, c.id, d)) due.push({ id: c.id, name: c.name, cents: c.cents, date: d < today ? today : d, sub: true, skip: c.id + "@" + d });
+    });
+    return due.concat(expected(p, all, until)).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
 
   /* ---------- replaying the past ---------- */
@@ -335,7 +357,8 @@
     // the month's own in − out. On payday itself the horizon is the NEXT payday.
     var pay = settings.paycheck || {};
     var freelance = (settings.incomeMode || "paycheck") === "freelance";
-    var nextPay = freelance ? null : C.payNext(pay, today);
+    var early = freelance ? null : earlyPay(pay, today);
+    var nextPay = freelance ? null : early ? early.end : C.payNext(pay, today);
     var payEnd = nextPay === today ? C.payNext(pay, addDays(today, 1)) : nextPay;
     var horizon = bank == null ? "month" : payEnd ? "pay" : "free";
     var toPay = payEnd ? dayDiff(today, payEnd) : null;
@@ -347,16 +370,10 @@
     var until = horizon === "pay" && payEnd > nextMonth ? payEnd : nextMonth;
     // Subscriptions with a known next charge are held like a bill, and leave the
     // daily pace so the same charge is never counted twice.
-    var all = series(p), subIds = {}, due = dues(settings.commitments, today, until);
+    var all = series(p), subIds = {}, due = upcoming(p, all, until);
     all.forEach(function (c) {
-      if (c.kind === "bill" || c.off || c.bill) return;
-      if (!c.ended) c.charges.forEach(function (t) { subIds[t.id] = 1; });
-      if (c.ended) return;
-      for (var i = 1, d = c.next; d < until; d = step(c.last, c.every, ++i))
-        if (!skipped(settings, c.id, d)) due.push({ id: c.id, name: c.name, cents: c.cents, date: d < today ? today : d, sub: true, skip: c.id + "@" + d });
+      if (c.kind !== "bill" && !c.off && !c.bill && !c.ended) c.charges.forEach(function (t) { subIds[t.id] = 1; });
     });
-    due = due.concat(expected(p, all, until));
-    due.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     var cents = function (list) { return list.reduce(function (s, d) { return s + d.cents; }, 0); };
     var monthsAll = C.monthsWithData(income, txns).filter(function (m) { return m < month; });
     var recent = monthsAll.slice(-3);
@@ -537,7 +554,7 @@
   // The savings reminder for this pay cycle: what was planned or what fits.
   function planDue(settings, n) {
     var s = (settings || {}).savePlan;
-    if (!s || !(s.cents > 0) || n.bank == null || n.period.start < s.from || s.done === n.period.start) return null;
+    if (!s || !(s.cents > 0) || n.bank == null || n.period.start < s.from || (s.done && dayDiff(s.done, n.period.start) <= 4)) return null;
     var cents = Math.min(s.cents, n.safe);
     return cents >= 500 ? { cents: cents, less: cents < s.cents } : null;
   }
@@ -955,6 +972,7 @@
   }
 
   root.BudgetInsights = {
+    upcoming: upcoming, landing: landing, isEveryday: isEveryday, counts: counts, placeKey: placeKey,
     addDays: addDays, dayDiff: dayDiff, addMonths: addMonths, kindOf: kindOf, lastPayday: lastPayday,
     periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, plan: plan, planDue: planDue, reach: reach, byCategory: byCategory, map: map,
     blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim, cleanName: cleanName,

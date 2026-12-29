@@ -213,7 +213,7 @@ function Main({
   }, [undoItem]);
   useEffect(() => {
     if (!bulkPrompt) return;
-    const t = setTimeout(() => setBulkPrompt(null), 6000);
+    const t = setTimeout(() => setBulkPrompt(null), 12000);
     return () => clearTimeout(t);
   }, [bulkPrompt]);
   useEffect(() => {
@@ -2497,17 +2497,17 @@ function Main({
       ),
     }));
     // offer to apply this category to the merchant's OTHER transactions.
-    // match by normalized name (trim/case/whitespace) so near-identical
-    // labels — e.g. repeated "Round Up to Savings" — are caught.
+    // match by place so "MART #0012" and "MART #0415" are the same store.
+    const place = I.placeKey(merchant);
     if (nm && catId) {
-      const others = txns.filter((t) => t.id !== txnId && normM(t.merchant) === nm && t.categoryId !== catId);
+      const others = txns.filter((t) => t.id !== txnId && !t.isTransfer && !t.place && (normM(t.merchant) === nm || (place && I.placeKey(t.merchant) === place)) && t.categoryId !== catId);
       setUndoItem(null);
       setBulkPrompt(
         others.length
           ? {
               merchant,
-              nm,
               catId,
+              was: Object.fromEntries(others.map((t) => [t.id, t.categoryId || null])),
               count: others.length,
             }
           : null,
@@ -2518,18 +2518,13 @@ function Main({
     const b = bulkPrompt;
     setBulkPrompt(null);
     if (!b) return;
-    setData((d) => ({
-      ...d,
-      txns: d.txns.map((t) =>
-        normM(t.merchant) === b.nm && t.categoryId !== b.catId
-          ? {
-              ...t,
-              categoryId: b.catId,
-              _m: Date.now(),
-            }
-          : t,
-      ),
-    }));
+    const put = (to) =>
+      setData((d) => ({
+        ...d,
+        txns: d.txns.map((t) => (t.id in b.was ? { ...t, categoryId: to(t), _m: Date.now() } : t)),
+      }));
+    put(() => b.catId);
+    say(plural(b.count, "purchase") + " moved to " + ((catById[b.catId] || {}).name || "that category") + ".", () => put((t) => b.was[t.id]));
   };
   const setSetting = (key, val) =>
     setData((d) => ({
@@ -2890,14 +2885,11 @@ function Main({
       )}
       {!undoItem && bulkPrompt && (
         <div className="undo-toast">
-          <span className="undo-msg">
-            {"Apply to "}
-            {bulkPrompt.count}
-            {" more “"}
-            {I.cleanName(bulkPrompt.merchant)}”?
+          <span className="undo-msg full-text">
+            Move {bulkPrompt.count} more from {I.cleanName(bulkPrompt.merchant)} to {(catById[bulkPrompt.catId] || {}).name}?
           </span>
           <button className="undo-btn" onClick={applyBulk}>
-            Apply all
+            Move
           </button>
         </div>
       )}

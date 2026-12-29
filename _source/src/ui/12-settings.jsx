@@ -114,6 +114,7 @@ function Settings(p) {
       window.runReceiptTests && window.runReceiptTests(window.BudgetReceipt, seed.categories),
       window.runSyncTests && window.BudgetSync && window.runSyncTests(window.BudgetSync),
       window.runInsightTests && window.runInsightTests(I, C),
+      window.runWatchTests && window.runWatchTests(W, PD, C, I),
       window.runPaydayTests && window.runPaydayTests(PD, C, I),
       window.runPlaceTests && window.runPlaceTests(PL, I),
     ].filter(Boolean);

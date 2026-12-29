@@ -189,6 +189,9 @@ button.hero:active{transform:scale(.98)}
 .tip p{margin-top:4px}
 .tip .btn-row{grid-column:1/-1;margin-top:0}
 .tip .act,.repmore .act,.det .btn-row .act{margin-top:0}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end;margin-top:14px;font-size:12px;text-align:center;color:var(--ink2)}
+.week i{display:block;border-radius:6px;background:rgb(var(--spend)/.75);margin-bottom:4px}
+.tip .split{margin-top:12px}
 .netsteps-h{font-size:17px;margin:18px 0 4px}
 .netsteps{list-style:none;margin:0;padding:0}
 .netsteps li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;align-items:start;padding:10px 0;font-weight:500}

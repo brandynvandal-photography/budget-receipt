@@ -443,6 +443,9 @@ function SimpleHome(p) {
     payAsk = PD.ask(p.data.settings, p.found),
     payChange = PD.changed(p.data.settings, p.found);
   const netDone = plan && !(settings.savingsGoal > 0) && plan.met > (settings.netStep || 0);
+  const watch = useWatchActions(p);
+  const refunds = useMemo(() => W.refunds(src), [src]);
+  const low = useMemo(() => (n.empty ? null : W.low(src, n)), [src, n]);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
   // The list below has a "Not due" button on each expected charge.
@@ -647,6 +650,8 @@ function SimpleHome(p) {
   const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents, loop: d.sub, due: d.skip ? d : null, sub: d.late ? "Any day now" : "" }));
   if (n.nextPay) coming.push({ key: "pay", date: n.nextPay, name: "Payday", cents: n.payAmount || null, pay: true });
   coming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  // No date is promised for a refund so it waits at the end and counts for nothing.
+  refunds.forEach((r) => !r.got && coming.push({ key: "rf" + r.id, name: r.name + " refund", cents: r.cents, pay: true, back: true, sub: r.days > 0 ? "Waiting " + plural(r.days, "day") : "Watching for it" }));
 
   const recent = []
     .concat(
@@ -656,6 +661,49 @@ function SimpleHome(p) {
     .sort((a, b) => (a.t.date < b.t.date ? 1 : a.t.date > b.t.date ? -1 : (b.t._m || 0) - (a.t._m || 0)))
     .slice(0, 3);
   const share = n.horizon === "month" ? (n.monthIn > 0 ? n.free / n.monthIn : 0) : n.bank > 0 ? n.free / n.bank : 0;
+
+  // One card at a time. What could cost money soonest goes first.
+  const card = () => {
+    if (low && n.free >= 0 && watch.isNew(low.id)) return <LowCard key={low.id} low={low} act={watch} see={coming.length ? showComing : null} />;
+    if (payAsk) return <PayAsk key={payAsk.key} m={payAsk} act={payAct} />;
+    if (n.basics > 0 && !settings.basicsSeen)
+      return (
+        <section className="g tip swap" aria-label="How free to spend works">
+          <IconChip kind="need" icon="cart" />
+          <div>
+            <h2>Your basics come out first now</h2>
+            <p className="dim">
+              We set aside {whole(n.basics)} for {basicsLike(n)} until {end}.
+            </p>
+          </div>
+          <div className="btn-row">
+            <button className="act" onClick={() => setSetting("basicsSeen", 1)}>
+              Got it
+            </button>
+          </div>
+        </section>
+      );
+    const check = n.horizon === "pay" && n.free >= 0 && PD.landed({ today: TODAY, income: p.data.income, settings, found: p.found });
+    if (check && watch.isNew("paid:" + check.date)) {
+      const want = planDue ? planDue.cents : settings.savePlan || settings.monthlySavings > 0 ? 0 : ((plan && plan.save) || {}).each || 0;
+      const stash = Math.min(want, n.safe) >= 500 ? Math.min(want, n.safe) : 0;
+      return <PaydayCard key={check.date} act={watch} {...{ check, n, stash, planAct, stashIt, settings }} />;
+    }
+    if (payChange) return <PayChanged change={payChange} act={payAct} />;
+    const refund = refunds.find((r) => r.got) || refunds.find((r) => r.ask);
+    if (refund) return <RefundCard key={refund.id} r={refund} act={watch} />;
+    const late = n.empty ? null : W.late(n);
+    if (late && watch.isNew("late:" + late.skip)) return <LateBill key={late.skip} d={late} act={watch} notDue={act.notDue} />;
+    const high = n.empty ? null : W.high(src, n);
+    if (high && watch.isNew(high.id)) return <HighBill key={high.id} b={high} act={watch} find={find} />;
+    if (netDone) return <NetReached plan={plan} setSetting={setSetting} />;
+    if (placeAsk) return <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor ? 0 : settings.savedStart || 0} />;
+    if (planDue) return <PlanDue due={planDue} plan={plan} act={planAct} />;
+    const recap = W.recap(src, n);
+    if (recap && watch.isNew(recap.id)) return <RecapCard key={recap.id} r={recap} act={watch} safe={n.safe} stashIt={stashIt} openMap={() => setTab("trends")} />;
+    if (planKind) return <PlanTip key={planKind} kind={planKind} {...{ plan, n }} act={planAct} />;
+    return tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />;
+  };
 
   return (
     <div>
@@ -703,22 +751,7 @@ function SimpleHome(p) {
           {views[shown]}
         </section>
       )}
-      {payAsk ? <PayAsk key={payAsk.key} m={payAsk} act={payAct} /> : n.basics > 0 && !settings.basicsSeen ? (
-        <section className="g tip swap" aria-label="How free to spend works">
-          <IconChip kind="need" icon="cart" />
-          <div>
-            <h2>Your basics come out first now</h2>
-            <p className="dim">
-              We set aside {whole(n.basics)} for {basicsLike(n)} until {end}.
-            </p>
-          </div>
-          <div className="btn-row">
-            <button className="act" onClick={() => setSetting("basicsSeen", 1)}>
-              Got it
-            </button>
-          </div>
-        </section>
-      ) : payChange ? <PayChanged change={payChange} act={payAct} /> : netDone ? <NetReached plan={plan} setSetting={setSetting} /> : placeAsk ? <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor ? 0 : settings.savedStart || 0} /> : planDue ? <PlanDue due={planDue} plan={plan} act={planAct} /> : planKind ? <PlanTip key={planKind} kind={planKind} {...{ plan, n }} act={planAct} /> : tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />}
+      {card()}
       <div>
         {!settings.checklistHidden && steps.length > 0 && (
           <section aria-labelledby="ck-h">
@@ -756,7 +789,7 @@ function SimpleHome(p) {
             <div className="g list">
               {coming.map((u) => (
                 <div key={u.key} className="row">
-                  <IconChip kind={u.pay ? "stash" : u.loop ? "need" : "bill"} icon={u.pay ? "down" : u.loop ? "loop" : "bill"} />
+                  <IconChip kind={u.pay ? "stash" : u.loop ? "need" : "bill"} icon={u.back ? "bag" : u.pay ? "down" : u.loop ? "loop" : "bill"} />
                   <span>
                     <div className="row-t">{u.name}</div>
                     <div className="row-s">{u.sub || relDate(u.date)}</div>

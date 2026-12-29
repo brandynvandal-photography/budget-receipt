@@ -221,6 +221,9 @@ button.hero:active{transform:scale(.98)}
 .tip p{margin-top:4px}
 .tip .btn-row{grid-column:1/-1;margin-top:0}
 .tip .act,.repmore .act,.det .btn-row .act{margin-top:0}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end;margin-top:14px;font-size:12px;text-align:center;color:var(--ink2)}
+.week i{display:block;border-radius:6px;background:rgb(var(--spend)/.75);margin-bottom:4px}
+.tip .split{margin-top:12px}
 .netsteps-h{font-size:17px;margin:18px 0 4px}
 .netsteps{list-style:none;margin:0;padding:0}
 .netsteps li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;align-items:start;padding:10px 0;font-weight:500}
@@ -3234,10 +3237,20 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return null;
   }
   function lastPayday(anchor, schedule, iso) { return lastPay({ payDate: anchor, schedule: schedule }, iso); }
+  // A check that landed up to four days ahead of its date has already arrived,
+  // so the wait is for the one after it. Null when nothing came early.
+  function earlyPay(pay, today) {
+    if (!pay.paid || pay.paid > today) return null;
+    var d = C.payNext(Object.assign({}, pay, { more: null }), today);
+    var gap = d ? dayDiff(pay.paid, d) : 9;
+    return gap >= 0 && gap <= (pay.schedule === "weekly" ? 2 : 4) ? { start: pay.paid, end: C.payNext(pay, addDays(d, 1)) } : null;
+  }
   // The period `today` sits in: payday to payday when one is set, else the month.
   function periodAt(settings, today, cycle) {
     var pay = settings.paycheck || {};
     if (cycle && pay.payDate) {
+      var early = earlyPay(pay, today);
+      if (early) return { mode: "cycle", start: early.start, end: early.end };
       var start = lastPay(pay, today);
       var end = C.payNext(pay, addDays(today, 1));
       if (start && end) return { mode: "cycle", start: start, end: end };
@@ -3358,7 +3371,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       if (skipped(settings, id, at)) return;
       out.push({
         id: id, name: cleanName(last.merchant) || (byId[last.categoryId] || {}).name || "Bill", cents: cents,
-        date: at < today ? today : at, late: at < today, guess: true, skip: id + "@" + at,
+        date: at < today ? today : at, late: at < today, was: at, guess: true, skip: id + "@" + at,
       });
     };
     var rest = {};
@@ -3371,6 +3384,18 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     Object.keys(rest).forEach(function (cat) { look(cat + ":", rest[cat], true); });
     open.forEach(settle);
     return out;
+  }
+
+  // Everything known to be on its way before `until`, in date order: typed
+  // bills, subscriptions and bills the past months say to expect.
+  function upcoming(p, all, until) {
+    var today = p.today, settings = p.settings || {}, due = dues(settings.commitments, today, until);
+    all.forEach(function (c) {
+      if (c.kind === "bill" || c.off || c.bill || c.ended) return;
+      for (var i = 1, d = c.next; d < until; d = step(c.last, c.every, ++i))
+        if (!skipped(settings, c.id, d)) due.push({ id: c.id, name: c.name, cents: c.cents, date: d < today ? today : d, sub: true, skip: c.id + "@" + d });
+    });
+    return due.concat(expected(p, all, until)).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
 
   /* ---------- replaying the past ---------- */
@@ -3501,7 +3526,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     // the month's own in − out. On payday itself the horizon is the NEXT payday.
     var pay = settings.paycheck || {};
     var freelance = (settings.incomeMode || "paycheck") === "freelance";
-    var nextPay = freelance ? null : C.payNext(pay, today);
+    var early = freelance ? null : earlyPay(pay, today);
+    var nextPay = freelance ? null : early ? early.end : C.payNext(pay, today);
     var payEnd = nextPay === today ? C.payNext(pay, addDays(today, 1)) : nextPay;
     var horizon = bank == null ? "month" : payEnd ? "pay" : "free";
     var toPay = payEnd ? dayDiff(today, payEnd) : null;
@@ -3513,16 +3539,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     var until = horizon === "pay" && payEnd > nextMonth ? payEnd : nextMonth;
     // Subscriptions with a known next charge are held like a bill, and leave the
     // daily pace so the same charge is never counted twice.
-    var all = series(p), subIds = {}, due = dues(settings.commitments, today, until);
+    var all = series(p), subIds = {}, due = upcoming(p, all, until);
     all.forEach(function (c) {
-      if (c.kind === "bill" || c.off || c.bill) return;
-      if (!c.ended) c.charges.forEach(function (t) { subIds[t.id] = 1; });
-      if (c.ended) return;
-      for (var i = 1, d = c.next; d < until; d = step(c.last, c.every, ++i))
-        if (!skipped(settings, c.id, d)) due.push({ id: c.id, name: c.name, cents: c.cents, date: d < today ? today : d, sub: true, skip: c.id + "@" + d });
+      if (c.kind !== "bill" && !c.off && !c.bill && !c.ended) c.charges.forEach(function (t) { subIds[t.id] = 1; });
     });
-    due = due.concat(expected(p, all, until));
-    due.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     var cents = function (list) { return list.reduce(function (s, d) { return s + d.cents; }, 0); };
     var monthsAll = C.monthsWithData(income, txns).filter(function (m) { return m < month; });
     var recent = monthsAll.slice(-3);
@@ -3703,7 +3723,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   // The savings reminder for this pay cycle: what was planned or what fits.
   function planDue(settings, n) {
     var s = (settings || {}).savePlan;
-    if (!s || !(s.cents > 0) || n.bank == null || n.period.start < s.from || s.done === n.period.start) return null;
+    if (!s || !(s.cents > 0) || n.bank == null || n.period.start < s.from || (s.done && dayDiff(s.done, n.period.start) <= 4)) return null;
     var cents = Math.min(s.cents, n.safe);
     return cents >= 500 ? { cents: cents, less: cents < s.cents } : null;
   }
@@ -4121,6 +4141,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   }
 
   root.BudgetInsights = {
+    upcoming: upcoming, landing: landing, isEveryday: isEveryday, counts: counts, placeKey: placeKey,
     addDays: addDays, dayDiff: dayDiff, addMonths: addMonths, kindOf: kindOf, lastPayday: lastPayday,
     periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, plan: plan, planDue: planDue, reach: reach, byCategory: byCategory, map: map,
     blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim, cleanName: cleanName,
@@ -4588,7 +4609,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       var steady = alike >= n * 0.7;
       // deposits that vary and never say payroll need a longer record
       if (amount < 5000 || (!steady && !g.payroll && n < 6)) return null;
-      var pay = { payDate: iso(r.last), schedule: r.schedule, amount: amount };
+      var pay = { payDate: iso(r.last), schedule: r.schedule, amount: amount, paid: iso(dates[n - 1]) };
       if (r.days) pay.days = r.days;
       if (r.nth) pay.nth = r.nth;
       return { key: g.key, name: g.name, pay: pay, steady: steady, month: Math.round(amount * PER_MONTH[r.schedule]), times: n };
@@ -4626,7 +4647,20 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     var was = settings.payAuto.amount, is = found.main.pay.amount;
     return was > 0 && Math.abs(is - was) >= was * 0.025 ? { from: was, to: is } : null;
   }
-  root.StashPayday = { find: find, apply: apply, ask: ask, on: on, changed: changed, who: who, isPay: isPay };
+  // A check that landed in the last few days: { date, cents, name } or null.
+  function landed(p) {
+    var s = p.settings || {}, pay = s.paycheck || {}, auto = on(s, p.found), out = null;
+    if (s.incomeMode === "freelance" || !pay.payDate) return null;
+    (p.income || []).forEach(function (e) {
+      if (!isPay(e) || e.date > p.today || num(e.date) < num(p.today) - 3) return;
+      var w = who(e.source);
+      if (auto ? w.key !== p.found.main.key : !(pay.amount > 0) || Math.abs(e.amount - pay.amount) > pay.amount * 0.25) return;
+      if (out && out.date === e.date) out.cents += e.amount;
+      else if (!out || e.date > out.date) out = { date: e.date, cents: e.amount, name: w.name };
+    });
+    return out && out.cents >= (pay.amount || 0) * 0.5 ? out : null;
+  }
+  root.StashPayday = { landed: landed, find: find, apply: apply, ask: ask, on: on, changed: changed, who: who, isPay: isPay };
 })(typeof globalThis !== "undefined" ? globalThis : this);
 </script>
 <script>/* Paychecks found in bank deposits. */
@@ -4694,6 +4728,206 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 
     /* typed twice a month paydays */
     eq("twice a month never drifts", ["2026-11-02", "2026-11-16", "2027-02-20"].map(function (d) { return C.nextPayday("2026-01-15", "semimonthly", d); }), ["2026-11-15", "2026-12-01", "2027-03-01"]);
+    return { pass: pass, fail: fail, log: log };
+  };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
+<script>/* =====================================================================
+   WATCH: the things worth telling someone before they go looking.
+     low(p, n)      a bill or a day that would take the bank under the floor
+     late(n)        an expected bill that has not come out
+     high(p, n)     a bill that came in well above its usual
+     refunds(p)     returns the person asked us to track
+     recap(p, n)    last week next to a usual week
+   p is the app's `src` and n is BudgetInsights.now(p). Nothing is stored here.
+   ===================================================================== */
+(function (root) {
+  "use strict";
+  var make = function (I, C) {
+    var middle = function (list) { var a = list.slice().sort(function (x, y) { return x - y; }); return a[(a.length - 1) >> 1]; };
+
+    // Walk the days ahead: checks land, bills go out and a usual day is spent.
+    // With a known check this looks past payday, which Home's number does not.
+    function low(p, n) {
+      if (n.bank == null || n.horizon === "month") return null;
+      var pay = (p.settings || {}).paycheck || {}, known = n.horizon === "pay" && n.payAmount > 0;
+      var end = I.addDays(n.today, known ? 32 : 10), due = I.upcoming(p, n.series, end), rate = n.pace || 0, bal = n.bank, spent = 0;
+      for (var d = n.today, i = 0; d < end; d = I.addDays(d, 1), i++) {
+        if (known && d >= n.nextPay && C.payNext(pay, d) === d && !(d === n.today && pay.paid === d)) bal += I.landing(pay, d);
+        var bills = due.filter(function (x) { return x.date === d; }).sort(function (a, b) { return b.cents - a.cents; });
+        bills.forEach(function (x) { bal -= x.cents; });
+        if (bal < n.floor - 500) {
+          // running out on everyday spending before payday is Home's "Lasts to"
+          if (!bills.length && (!known || d < n.payEnd)) return null;
+          var short = n.floor - bal, day = i > 0 ? Math.floor((spent - short) / i / 100) * 100 : 0;
+          return {
+            id: "low:" + (bills.length ? bills[0].id : "") + "@" + d, date: d, name: bills.length ? bills[0].name : null, bill: bills.length ? bills[0].cents : 0,
+            short: short, broke: bal < 0, floor: n.floor, days: i,
+            // spending this much a day avoids it, when that is a fair ask
+            perDay: day >= rate * 0.5 && day >= 500 ? day : 0,
+          };
+        }
+        bal -= rate; spent += rate;
+      }
+      return null;
+    }
+
+    function late(n) {
+      return n.due.filter(function (d) { return d.late && d.skip && I.dayDiff(d.was, n.today) >= 4; })[0] || null;
+    }
+
+    // Needs three earlier months at one bill a month to know what usual is.
+    function high(p, n) {
+      var byId = {}, groups = {}, best = null, up = {};
+      (p.categories || []).forEach(function (c) { byId[c.id] = c; });
+      n.series.forEach(function (c) { if (c.up) c.charges.forEach(function (t) { up[t.id] = 1; }); });
+      (p.txns || []).forEach(function (t) {
+        if (!I.counts(t) || !(t.amount > 0) || t.date > n.today || String(t.id || "").indexOf("rec") === 0 || I.kindOf(byId[t.categoryId]) !== "bill") return;
+        var k = I.placeKey(t.merchant);
+        if (k) (groups[k] = groups[k] || []).push(t);
+      });
+      Object.keys(groups).forEach(function (k) {
+        var list = groups[k].sort(function (a, b) { return a.date < b.date ? -1 : 1; }), last = list[list.length - 1], was = list.slice(0, -1).slice(-6), months = {};
+        if (was.length < 3 || up[last.id] || I.dayDiff(last.date, n.today) > 10) return;
+        list.slice(-7).forEach(function (t) { months[t.date.slice(0, 7)] = 1; });
+        if (Object.keys(months).length < Math.min(7, list.length) - 1) return;
+        var usual = middle(was.map(function (t) { return t.amount; })), more = last.amount - usual;
+        if (more >= 2500 && more > usual * 0.3 && (!best || more > best.more))
+          best = { id: "high:" + last.id, name: I.cleanName(last.merchant), cents: last.amount, usual: usual, more: more, key: last.categoryId, q: last.merchant, first: was[0].date };
+      });
+      return best;
+    }
+
+    // settings.refunds = { entryId: { name, place, cents, at, on, ask } }
+    function samePlace(a, b) {
+      if (!a || !b) return false;
+      var x = a.split(" ")[0], y = b.split(" ")[0];
+      return a === b || (x.length >= 4 && x === y) || (Math.min(a.length, b.length) >= 4 && (a.indexOf(b) >= 0 || b.indexOf(a) >= 0));
+    }
+    function refunds(p) {
+      var R = (p.settings || {}).refunds || {}, used = {}, back = [];
+      (p.txns || []).forEach(function (t) { if (t.amount < 0 && !t.back) back.push({ id: t.id, date: t.date, cents: -t.amount, place: I.placeKey(t.merchant) }); });
+      (p.income || []).forEach(function (e) { if (e.amount > 0 && !e.isTransfer) back.push({ id: e.id, date: e.date, cents: e.amount, place: I.placeKey(e.source) }); });
+      return Object.keys(R).sort(function (a, b) { return R[a].at < R[b].at ? -1 : 1; }).map(function (id) {
+        var r = R[id], got = null;
+        back.forEach(function (b) {
+          if (used[b.id] || b.date < r.at || b.cents > r.cents * 1.02 + 100 || b.cents < r.cents * 0.1 || !samePlace(b.place, r.place)) return;
+          if (!got || Math.abs(b.cents - r.cents) < Math.abs(got.cents - r.cents)) got = b;
+        });
+        if (got) used[got.id] = 1;
+        return { id: id, name: r.name, cents: r.cents, on: r.on, days: I.dayDiff(r.on, p.today), got: got && { cents: got.cents, date: got.date }, ask: !got && p.today >= r.ask };
+      });
+    }
+
+    // Monday to Sunday, shown Monday to Wednesday. Bills are left out because
+    // a rent week is not a spending week.
+    function recap(p, n) {
+      var dow = new Date(n.today + "T12:00").getDay();
+      if (n.empty || dow < 1 || dow > 3) return null;
+      var start = I.addDays(n.today, -dow - 6), byId = {}, first = null, weeks = [];
+      (p.categories || []).forEach(function (c) { byId[c.id] = c; });
+      for (var i = 0; i < 9; i++) weeks.push({ sum: 0, n: 0, by: {}, days: [0, 0, 0, 0, 0, 0, 0] });
+      (p.txns || []).forEach(function (t) {
+        if (String(t.id || "").indexOf("rec") === 0 || !I.isEveryday(t, byId) || n.subIds[t.id]) return;
+        if (first == null || t.date < first) first = t.date;
+        var back = I.dayDiff(t.date, I.addDays(start, 6)), w = weeks[Math.floor(back / 7)];
+        if (back < 0 || !w) return;
+        var k = byId[t.categoryId] ? t.categoryId : "_un";
+        w.sum += t.amount; w.n++; w.by[k] = (w.by[k] || 0) + t.amount; w.days[6 - (back % 7)] += t.amount;
+      });
+      var was = weeks.slice(1).filter(function (w, i) { return w.n && first <= I.addDays(start, -7 * (i + 1)); }), it = weeks[0];
+      if (it.n < 2 || it.sum <= 0 || was.length < 4) return null;
+      var usual = middle(was.map(function (w) { return w.sum; })), moved = null;
+      Object.keys(it.by).forEach(function (k) {
+        var d = it.by[k] - was.reduce(function (s, w) { return s + (w.by[k] || 0); }, 0) / was.length;
+        if (k !== "_un" && d > 0 && (!moved || d > moved.more)) moved = { key: k, name: byId[k].name, more: d };
+      });
+      return { id: "week:" + start, start: start, end: I.addDays(start, 7), cents: it.sum, usual: usual, diff: it.sum - usual, moved: moved, days: it.days };
+    }
+    return { low: low, late: late, high: high, refunds: refunds, recap: recap, samePlace: samePlace };
+  };
+  root.makeStashWatch = make;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
+<script>/* Heads up cards: low balance, payday, bills, refunds and the week. */
+(function (root) {
+  root.runWatchTests = function (W, PD, C, I) {
+    var log = [], pass = 0, fail = 0;
+    var eq = function (name, got, want) {
+      var ok = JSON.stringify(got) === JSON.stringify(want);
+      ok ? pass++ : fail++;
+      log.push([ok ? "pass" : "fail", name + (ok ? "" : " got " + JSON.stringify(got) + " want " + JSON.stringify(want))]);
+    };
+    var id = 0, cats = [{ id: "gro", class: "NEED", name: "Groceries" }, { id: "dine", class: "WANT", name: "Food out" }, { id: "rent", class: "NEED", name: "Rent" }, { id: "util", class: "NEED", name: "Utilities" }];
+    var tx = function (date, dollars, cat, name, more) { return Object.assign({ id: "s" + ++id, date: date, amount: Math.round(dollars * 100), categoryId: cat, merchant: name, account: "Checking" }, more); };
+    // $20 a day for twelve weeks
+    var daily = function (to, skip) { var l = []; for (var i = 90; i >= 1; i--) { var d = I.addDays(to, -i); if (!skip || d < skip) l.push(tx(d, 20, "dine", "Stall " + String.fromCharCode(97 + i % 26) + String.fromCharCode(97 + i % 7) + "x")); } return l; };
+    var src = function (o) {
+      o = o || {}; var today = o.today || "2026-11-14";
+      return { today: today, txns: daily(today).concat(o.txns || []), income: o.income || [], categories: cats, availableNow: o.bank == null ? C.c(1000) : o.bank === "none" ? null : C.c(o.bank),
+        totalCushion: 0, burn: 0, savedTotal: 0, settings: Object.assign({ balanceFloor: 0, targetRunway: 0, paycheck: { payDate: "2026-11-20", schedule: "biweekly", amount: C.c(800) } }, o.set) };
+    };
+    var rent = function (dollars, day) { return { commitments: [{ id: "r", name: "Rent", amount: C.c(dollars), dueDay: day }] }; };
+    var low = function (o) { var p = src(o); return W.low(p, I.now(p)); };
+
+    /* low balance: Nov 14, $800 on Nov 20 and every 2 weeks after */
+    eq("plenty is quiet", low({ bank: 1000, set: rent(500, 25) }), null);
+    // 1000 - 6 days + 800 - 11 more days = 1460 on Dec 1
+    var w = low({ bank: 1000, set: rent(1600, 1) });
+    eq("names the bill after payday", [w.name, w.date, w.short / 100, w.broke], ["Rent", "2026-12-01", 140, true]);
+    eq("a fair daily amount that avoids it", w.perDay / 100, 11);
+    eq("no daily amount when it would not be fair", low({ bank: 1000, set: rent(1900, 1) }).perDay, 0);
+    eq("warns above the floor too", [low({ bank: 1000, set: Object.assign(rent(1300, 1), { balanceFloor: C.c(300) }) })].map(function (x) { return [x.short / 100, x.broke]; })[0], [140, false]);
+    eq("everyday spending before payday is Home's job", low({ bank: 60 }), null);
+    eq("a bill before payday is named", low({ bank: 300, set: rent(250, 18) }).name, "Rent");
+    eq("without a payday it only looks ten days out", [low({ bank: 1000, set: Object.assign(rent(1600, 1), { paycheck: {} }) }), (low({ bank: 1000, set: Object.assign(rent(1600, 20), { paycheck: {} }) }) || {}).name], [null, "Rent"]);
+    eq("no bank no warning", low({ bank: "none", set: rent(1600, 1) }), null);
+    eq("a check due the same day covers the bill", low({ bank: 600, set: rent(900, 20) }), null);
+
+    /* a check that came early */
+    var pay = { payDate: "2026-11-20", schedule: "biweekly", amount: C.c(800), paid: "2026-11-18" };
+    var e = I.now(src({ today: "2026-11-18", set: { paycheck: pay } }));
+    eq("an early check starts the next cycle", [e.nextPay, e.days, e.period.start], ["2026-12-04", 16, "2026-11-18"]);
+    eq("and it stays that way on the day it was due", I.now(src({ today: "2026-11-20", set: { paycheck: pay } })).payEnd, "2026-12-04");
+    eq("last cycle's check is not early for this one", I.now(src({ today: "2026-11-14", set: { paycheck: Object.assign({}, pay, { paid: "2026-11-06" }) } })).payEnd, "2026-11-20");
+    var plan = { cents: C.c(40), from: "2026-11-06", done: "2026-11-18" };
+    eq("a stash made on an early check is not asked for twice", I.planDue({ savePlan: plan }, I.now(src({ today: "2026-11-21", set: { paycheck: pay } }))), null);
+    var inc = [{ id: "p", date: "2026-11-19", amount: C.c(790), source: "Acme Payroll", account: "Checking" }, { id: "z", date: "2026-11-20", amount: C.c(800), source: "Zelle from Pat", account: "Checking" }];
+    var landed = function (today, more) { return PD.landed({ today: today, income: inc, settings: Object.assign({ paycheck: pay }, more) }); };
+    eq("a check in the last three days", landed("2026-11-21"), { date: "2026-11-19", cents: C.c(790), name: "Acme" });
+    eq("not after that and not for freelance", [landed("2026-11-24"), landed("2026-11-21", { incomeMode: "freelance" })], [null, null]);
+
+    /* bills */
+    var power = function (list) { return list.map(function (x, i) { return tx(["2026-08", "2026-09", "2026-10", "2026-11"][i] + "-12", x, "util", "City Power 00" + i); }); };
+    var high = function (list) { var p = src({ txns: power(list) }); return W.high(p, I.now(p)); };
+    var h = high([90, 95, 100, 142]);
+    eq("a bill well above usual", [h.name, h.usual / 100, h.more / 100], ["City Power 003", 95, 47]);
+    eq("a small rise is quiet", high([90, 95, 100, 110]), null);
+    eq("needs three to compare", high([90, 95]), null);
+    var lateAt = function (today) { var p = src({ today: today, txns: ["2026-08-04", "2026-09-04", "2026-10-04"].map(function (d) { return tx(d, 700, "rent", "Oak Apartments"); }), set: { paycheck: {} } }); return W.late(I.now(p)); };
+    eq("a bill that never came out", [lateAt("2026-11-06"), lateAt("2026-11-09").name, lateAt("2026-11-09").was], [null, "Oak Apartments", "2026-11-04"]);
+
+    /* refunds */
+    var R = { a: { name: "Target", place: "target", cents: 5400, at: "2026-11-01", on: "2026-11-02", ask: "2026-11-16" } };
+    var ref = function (today, txns, income, more) { return W.refunds({ today: today, txns: txns || [], income: income || [], settings: { refunds: Object.assign({}, R, more) } }); };
+    eq("still waiting", ref("2026-11-10").map(function (r) { return [r.days, r.got, r.ask]; }), [[8, null, false]]);
+    eq("asks after two weeks", ref("2026-11-16")[0].ask, true);
+    eq("lands on a card", ref("2026-11-10", [tx("2026-11-08", -54, "gen", "TARGET 00012")])[0].got, { cents: 5400, date: "2026-11-08" });
+    eq("lands as a deposit", ref("2026-11-10", [], [{ id: "d", date: "2026-11-08", amount: 5400, source: "Target Refund" }])[0].got.cents, 5400);
+    eq("part of it counts", ref("2026-11-10", [tx("2026-11-08", -20, "gen", "Target")])[0].got.cents, 2000);
+    eq("not another store or a bigger amount or an older one", [tx("2026-11-08", -54, "gen", "Walmart"), tx("2026-11-08", -80, "gen", "Target"), tx("2026-10-20", -54, "gen", "Target")].map(function (t) { return ref("2026-11-10", [t])[0].got; }), [null, null, null]);
+    eq("one refund answers one return", ref("2026-11-10", [tx("2026-11-08", -54, "gen", "Target")], [], { b: Object.assign({}, R.a, { at: "2026-11-03" }) }).filter(function (r) { return r.got; }).length, 1);
+
+    /* the week of Nov 9 seen on Monday Nov 16 */
+    var week = function (o) { var p = src(o); return W.recap(p, I.now(p)); };
+    var r = week({ today: "2026-11-16" });
+    eq("last week next to usual", [r.start, r.cents / 100, r.usual / 100, r.diff, r.days.length], ["2026-11-09", 140, 140, 0, 7]);
+    var big = week({ today: "2026-11-17", txns: [tx("2026-11-11", 60, "gro", "Corner Shop")] });
+    eq("says what grew", [big.diff / 100, big.moved.name, big.days[2] / 100], [60, "Groceries", 80]);
+    eq("bills are not a spending week", week({ today: "2026-11-16", txns: [tx("2026-11-10", 900, "rent", "Oak")] }).diff, 0);
+    eq("only early in the week", [week({ today: "2026-11-19" }), week({ today: "2026-11-15" })], [null, null]);
+    var quiet = src({ today: "2026-11-16" }); quiet.txns = quiet.txns.filter(function (t) { return t.date < "2026-11-09"; });
+    eq("a week with nothing synced says nothing", W.recap(quiet, I.now(quiet)), null);
     return { pass: pass, fail: fail, log: log };
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
@@ -8423,7 +8657,7 @@ function Main({
   }, [undoItem]);
   useEffect(() => {
     if (!bulkPrompt) return;
-    const t = setTimeout(() => setBulkPrompt(null), 6000);
+    const t = setTimeout(() => setBulkPrompt(null), 12000);
     return () => clearTimeout(t);
   }, [bulkPrompt]);
   useEffect(() => {
@@ -10707,17 +10941,17 @@ function Main({
       ),
     }));
     // offer to apply this category to the merchant's OTHER transactions.
-    // match by normalized name (trim/case/whitespace) so near-identical
-    // labels — e.g. repeated "Round Up to Savings" — are caught.
+    // match by place so "MART #0012" and "MART #0415" are the same store.
+    const place = I.placeKey(merchant);
     if (nm && catId) {
-      const others = txns.filter((t) => t.id !== txnId && normM(t.merchant) === nm && t.categoryId !== catId);
+      const others = txns.filter((t) => t.id !== txnId && !t.isTransfer && !t.place && (normM(t.merchant) === nm || (place && I.placeKey(t.merchant) === place)) && t.categoryId !== catId);
       setUndoItem(null);
       setBulkPrompt(
         others.length
           ? {
               merchant,
-              nm,
               catId,
+              was: Object.fromEntries(others.map((t) => [t.id, t.categoryId || null])),
               count: others.length,
             }
           : null,
@@ -10728,18 +10962,13 @@ function Main({
     const b = bulkPrompt;
     setBulkPrompt(null);
     if (!b) return;
-    setData((d) => ({
-      ...d,
-      txns: d.txns.map((t) =>
-        normM(t.merchant) === b.nm && t.categoryId !== b.catId
-          ? {
-              ...t,
-              categoryId: b.catId,
-              _m: Date.now(),
-            }
-          : t,
-      ),
-    }));
+    const put = (to) =>
+      setData((d) => ({
+        ...d,
+        txns: d.txns.map((t) => (t.id in b.was ? { ...t, categoryId: to(t), _m: Date.now() } : t)),
+      }));
+    put(() => b.catId);
+    say(plural(b.count, "purchase") + " moved to " + ((catById[b.catId] || {}).name || "that category") + ".", () => put((t) => b.was[t.id]));
   };
   const setSetting = (key, val) =>
     setData((d) => ({
@@ -11100,13 +11329,10 @@ function Main({
       )
       , !undoItem && bulkPrompt && (
         React.createElement('div', { className: "undo-toast",}
-          , React.createElement('span', { className: "undo-msg",}
-            , "Apply to "
-            , bulkPrompt.count
-            , " more “"
-            , I.cleanName(bulkPrompt.merchant), "”?"
+          , React.createElement('span', { className: "undo-msg full-text" ,}, "Move "
+             , bulkPrompt.count, " more from "   , I.cleanName(bulkPrompt.merchant), " to "  , (catById[bulkPrompt.catId] || {}).name, "?"
           )
-          , React.createElement('button', { className: "undo-btn", onClick: applyBulk,}, "Apply all"
+          , React.createElement('button', { className: "undo-btn", onClick: applyBulk,}, "Move"
 
           )
         )
@@ -11602,6 +11828,9 @@ function SimpleHome(p) {
     payAsk = PD.ask(p.data.settings, p.found),
     payChange = PD.changed(p.data.settings, p.found);
   const netDone = plan && !(settings.savingsGoal > 0) && plan.met > (settings.netStep || 0);
+  const watch = useWatchActions(p);
+  const refunds = useMemo(() => W.refunds(src), [src]);
+  const low = useMemo(() => (n.empty ? null : W.low(src, n)), [src, n]);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
   // The list below has a "Not due" button on each expected charge.
@@ -11806,6 +12035,8 @@ function SimpleHome(p) {
   const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents, loop: d.sub, due: d.skip ? d : null, sub: d.late ? "Any day now" : "" }));
   if (n.nextPay) coming.push({ key: "pay", date: n.nextPay, name: "Payday", cents: n.payAmount || null, pay: true });
   coming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  // No date is promised for a refund so it waits at the end and counts for nothing.
+  refunds.forEach((r) => !r.got && coming.push({ key: "rf" + r.id, name: r.name + " refund", cents: r.cents, pay: true, back: true, sub: r.days > 0 ? "Waiting " + plural(r.days, "day") : "Watching for it" }));
 
   const recent = []
     .concat(
@@ -11815,6 +12046,49 @@ function SimpleHome(p) {
     .sort((a, b) => (a.t.date < b.t.date ? 1 : a.t.date > b.t.date ? -1 : (b.t._m || 0) - (a.t._m || 0)))
     .slice(0, 3);
   const share = n.horizon === "month" ? (n.monthIn > 0 ? n.free / n.monthIn : 0) : n.bank > 0 ? n.free / n.bank : 0;
+
+  // One card at a time. What could cost money soonest goes first.
+  const card = () => {
+    if (low && n.free >= 0 && watch.isNew(low.id)) return React.createElement(LowCard, { key: low.id, low: low, act: watch, see: coming.length ? showComing : null,} );
+    if (payAsk) return React.createElement(PayAsk, { key: payAsk.key, m: payAsk, act: payAct,} );
+    if (n.basics > 0 && !settings.basicsSeen)
+      return (
+        React.createElement('section', { className: "g tip swap"  , 'aria-label': "How free to spend works"    ,}
+          , React.createElement(IconChip, { kind: "need", icon: "cart",} )
+          , React.createElement('div', null
+            , React.createElement('h2', null, "Your basics come out first now"     )
+            , React.createElement('p', { className: "dim",}, "We set aside "
+                 , whole(n.basics), " for "  , basicsLike(n), " until "  , end, "."
+            )
+          )
+          , React.createElement('div', { className: "btn-row",}
+            , React.createElement('button', { className: "act", onClick: () => setSetting("basicsSeen", 1),}, "Got it"
+
+            )
+          )
+        )
+      );
+    const check = n.horizon === "pay" && n.free >= 0 && PD.landed({ today: TODAY, income: p.data.income, settings, found: p.found });
+    if (check && watch.isNew("paid:" + check.date)) {
+      const want = planDue ? planDue.cents : settings.savePlan || settings.monthlySavings > 0 ? 0 : ((plan && plan.save) || {}).each || 0;
+      const stash = Math.min(want, n.safe) >= 500 ? Math.min(want, n.safe) : 0;
+      return React.createElement(PaydayCard, { key: check.date, act: watch, ...{ check, n, stash, planAct, stashIt, settings },} );
+    }
+    if (payChange) return React.createElement(PayChanged, { change: payChange, act: payAct,} );
+    const refund = refunds.find((r) => r.got) || refunds.find((r) => r.ask);
+    if (refund) return React.createElement(RefundCard, { key: refund.id, r: refund, act: watch,} );
+    const late = n.empty ? null : W.late(n);
+    if (late && watch.isNew("late:" + late.skip)) return React.createElement(LateBill, { key: late.skip, d: late, act: watch, notDue: act.notDue,} );
+    const high = n.empty ? null : W.high(src, n);
+    if (high && watch.isNew(high.id)) return React.createElement(HighBill, { key: high.id, b: high, act: watch, find: find,} );
+    if (netDone) return React.createElement(NetReached, { plan: plan, setSetting: setSetting,} );
+    if (placeAsk) return React.createElement(PlaceCard, { key: placeAsk.key, ask: placeAsk, act: placeAct, start: settings.savingsAnchor ? 0 : settings.savedStart || 0,} );
+    if (planDue) return React.createElement(PlanDue, { due: planDue, plan: plan, act: planAct,} );
+    const recap = W.recap(src, n);
+    if (recap && watch.isNew(recap.id)) return React.createElement(RecapCard, { key: recap.id, r: recap, act: watch, safe: n.safe, stashIt: stashIt, openMap: () => setTab("trends"),} );
+    if (planKind) return React.createElement(PlanTip, { key: planKind, kind: planKind, ...{ plan, n }, act: planAct,} );
+    return tip && React.createElement(TipCard, { key: tip.type + tip.id, ...{ tip, act, stashIt, openRepeats }, safe: n.safe,} );
+  };
 
   return (
     React.createElement('div', null
@@ -11862,22 +12136,7 @@ function SimpleHome(p) {
           , views[shown]
         )
       )
-      , payAsk ? React.createElement(PayAsk, { key: payAsk.key, m: payAsk, act: payAct,} ) : n.basics > 0 && !settings.basicsSeen ? (
-        React.createElement('section', { className: "g tip swap"  , 'aria-label': "How free to spend works"    ,}
-          , React.createElement(IconChip, { kind: "need", icon: "cart",} )
-          , React.createElement('div', null
-            , React.createElement('h2', null, "Your basics come out first now"     )
-            , React.createElement('p', { className: "dim",}, "We set aside "
-                 , whole(n.basics), " for "  , basicsLike(n), " until "  , end, "."
-            )
-          )
-          , React.createElement('div', { className: "btn-row",}
-            , React.createElement('button', { className: "act", onClick: () => setSetting("basicsSeen", 1),}, "Got it"
-
-            )
-          )
-        )
-      ) : payChange ? React.createElement(PayChanged, { change: payChange, act: payAct,} ) : netDone ? React.createElement(NetReached, { plan: plan, setSetting: setSetting,} ) : placeAsk ? React.createElement(PlaceCard, { key: placeAsk.key, ask: placeAsk, act: placeAct, start: settings.savingsAnchor ? 0 : settings.savedStart || 0,} ) : planDue ? React.createElement(PlanDue, { due: planDue, plan: plan, act: planAct,} ) : planKind ? React.createElement(PlanTip, { key: planKind, kind: planKind, ...{ plan, n }, act: planAct,} ) : tip && React.createElement(TipCard, { key: tip.type + tip.id, ...{ tip, act, stashIt, openRepeats }, safe: n.safe,} )
+      , card()
       , React.createElement('div', null
         , !settings.checklistHidden && steps.length > 0 && (
           React.createElement('section', { 'aria-labelledby': "ck-h",}
@@ -11915,7 +12174,7 @@ function SimpleHome(p) {
             , React.createElement('div', { className: "g list" ,}
               , coming.map((u) => (
                 React.createElement('div', { key: u.key, className: "row",}
-                  , React.createElement(IconChip, { kind: u.pay ? "stash" : u.loop ? "need" : "bill", icon: u.pay ? "down" : u.loop ? "loop" : "bill",} )
+                  , React.createElement(IconChip, { kind: u.pay ? "stash" : u.loop ? "need" : "bill", icon: u.back ? "bag" : u.pay ? "down" : u.loop ? "loop" : "bill",} )
                   , React.createElement('span', null
                     , React.createElement('div', { className: "row-t",}, u.name)
                     , React.createElement('div', { className: "row-s",}, u.sub || relDate(u.date))
@@ -13330,6 +13589,226 @@ function Repeats(p) {
     )
   );
 }
+/* ---- Heads up: what watch.js noticed, one card at a time on Home. "Got it"
+   hides a card through settings.tipsOff with a date, so nothing piles up. ---- */
+const W = window.makeStashWatch(I, C);
+function useWatchActions({ settings, setSetting, say }) {
+  const off = settings.tipsOff || {};
+  const refunds = settings.refunds || {};
+  const put = (next, msg) => {
+    setSetting("refunds", next);
+    if (msg) say(msg, () => setSetting("refunds", refunds));
+  };
+  return {
+    seen: (id) => {
+      const keep = {}; // notes from long ago have nothing left to hide
+      Object.keys(off).forEach((k) => off[k] >= TODAY && (keep[k] = off[k]));
+      setSetting("tipsOff", { ...keep, [id]: I.addDays(TODAY, 60) });
+    },
+    isNew: (id) => !((off[id] || "") > TODAY),
+    watchRefund: (t) => {
+      const name = I.cleanName(t.merchant) || "this store";
+      put(
+        { ...refunds, [t.id]: { name, place: I.placeKey(t.merchant), cents: t.amount, at: t.date, on: TODAY, ask: I.addDays(TODAY, 14) } },
+        "We'll tell you when " + name + " pays you back.",
+      );
+    },
+    dropRefund: (id, quiet) => put(without(refunds, id), quiet ? null : "We stopped watching for that refund."),
+    waitRefund: (id) => put({ ...refunds, [id]: { ...refunds[id], ask: I.addDays(TODAY, 7) } }, "We'll keep watching."),
+  };
+}
+function WatchCard({ label, kind, icon, title, children, buttons }) {
+  return (
+    React.createElement('section', { className: "g tip swap"  , 'aria-label': label,}
+      , React.createElement(IconChip, { kind: kind, icon: icon,} )
+      , React.createElement('div', null
+        , React.createElement('h2', null, title)
+        , children
+      )
+      , React.createElement('div', { className: "btn-row",}, buttons)
+    )
+  );
+}
+const GotIt = ({ onClick, main }) => (
+  React.createElement('button', { className: main ? "act" : "act soft", onClick: onClick,}, "Got it"
+
+  )
+);
+// A day by name when it is close and by date when it is not.
+const soonDay = (iso) => (iso === TODAY ? "today" : I.dayDiff(TODAY, iso) === 1 ? "tomorrow" : "on " + (I.dayDiff(TODAY, iso) < 7 ? weekday(iso, true) : shortDay(iso)));
+function LowCard({ low: w, act, see }) {
+  const under = w.broke || !w.floor ? "short" : "under your floor";
+  return (
+    React.createElement(WatchCard, {
+      label: "Low balance warning"  ,
+      kind: "spend",
+      icon: "shield",
+      title: w.name ? w.name + " " + soonDay(w.date) + " could leave you " + wholeUp(w.short) + " " + under : "You could be " + wholeUp(w.short) + " " + under + " " + soonDay(w.date),
+      buttons: 
+        React.createElement(React.Fragment, null
+          , see && (
+            React.createElement('button', { className: "act", onClick: see,}, "See what's coming"
+
+            )
+          )
+          , React.createElement(GotIt, { main: !see, onClick: () => act.seen(w.id),} )
+        )
+      ,}
+
+      , React.createElement('p', { className: "dim",}
+        , w.perDay ? "Keeping to " + fmt0(w.perDay) + " a day until then avoids it." : w.name ? "Ask for a later due date or move money over before then." : "Moving some money over before then avoids it."
+      )
+    )
+  );
+}
+// The check that just landed, already split up.
+function PaydayCard({ check, n, stash, act, planAct, stashIt, settings }) {
+  const parts = [["Bills", n.held, "bill"], ["Basics", n.basics, "need"], ["Stash", stash, "stash"], ["Free", n.free - stash, "spend"]].filter((x) => x[1] >= 100);
+  const id = "paid:" + check.date;
+  const go = () => {
+    settings.savePlan ? planAct.stash(stash) : stashIt(stash);
+    act.seen(id);
+  };
+  return (
+    React.createElement(WatchCard, {
+      label: "Your payday plan"  ,
+      kind: "stash",
+      icon: "down",
+      title: "Your " + fmt0(check.cents) + " check is in",
+      buttons: 
+        React.createElement(React.Fragment, null
+          , stash > 0 && (
+            React.createElement('button', { className: "act", onClick: go,}, "Stash "
+               , fmt0(stash)
+            )
+          )
+          , React.createElement(GotIt, { main: !(stash > 0), onClick: () => act.seen(id),} )
+        )
+      ,}
+
+      , React.createElement('p', { className: "dim",}, "Here is your money until "     , shortDay(n.payEnd), ".")
+      , React.createElement(Split, { parts: parts,} )
+    )
+  );
+}
+function LateBill({ d, act, notDue }) {
+  return (
+    React.createElement(WatchCard, {
+      label: "A bill is late"   ,
+      kind: "bill",
+      icon: "bill",
+      title: d.name + " hasn't come out yet",
+      buttons: 
+        React.createElement(React.Fragment, null
+          , React.createElement('button', { className: "act", onClick: () => notDue(d),}, "It's not due"
+
+          )
+          , React.createElement(GotIt, { onClick: () => act.seen("late:" + d.skip),} )
+        )
+      ,}
+
+      , React.createElement('p', { className: "dim",}, "We expected it around "
+            , shortDay(d.was), " and "  , money(d.cents), " is still held."
+      )
+    )
+  );
+}
+function HighBill({ b, act, find }) {
+  return (
+    React.createElement(WatchCard, {
+      label: "A bill is higher than usual"     ,
+      kind: "bill",
+      icon: "bill",
+      title: b.name + " is " + fmt0(b.more) + " higher this time",
+      buttons: 
+        React.createElement(React.Fragment, null
+          , React.createElement('button', { className: "act", onClick: () => find({ key: b.key, name: b.q }, { start: b.first, end: I.addDays(TODAY, 1) }),}, "See the charges"
+
+          )
+          , React.createElement(GotIt, { onClick: () => act.seen(b.id),} )
+        )
+      ,}
+
+      , React.createElement('p', { className: "dim",}, "It was "
+          , money(b.cents), " and is usually about "     , fmt0(b.usual), "."
+      )
+    )
+  );
+}
+function RefundCard({ r, act }) {
+  if (r.got)
+    return (
+      React.createElement(WatchCard, { label: "Refund landed" , kind: "stash", icon: "star", title: "Your " + r.name + " refund landed", buttons: React.createElement(GotIt, { main: true, onClick: () => act.dropRefund(r.id, true),} ),}
+        , React.createElement('p', { className: "dim",}
+          , r.got.cents < r.cents * 0.95 ? money(r.got.cents) + " of " + money(r.cents) + " came back on " : money(r.got.cents) + " came back on "
+          , shortDay(r.got.date), "."
+        )
+      )
+    );
+  return (
+    React.createElement(WatchCard, {
+      label: "Refund still missing"  ,
+      kind: "spend",
+      icon: "bag",
+      title: r.name + " hasn't refunded you yet",
+      buttons: 
+        React.createElement(React.Fragment, null
+          , React.createElement('button', { className: "act", onClick: () => act.waitRefund(r.id),}, "Keep watching"
+
+          )
+          , React.createElement('button', { className: "act soft" , onClick: () => act.dropRefund(r.id),}, "Stop"
+
+          )
+        )
+      ,}
+
+      , React.createElement('p', { className: "dim",}, "You have waited "
+           , plural(r.days, "day"), " for "  , money(r.cents), "."
+      )
+    )
+  );
+}
+// Last week as seven small columns with one thing to do about it.
+function RecapCard({ r, act, safe, stashIt, openMap }) {
+  const max = Math.max(1, ...r.days),
+    keep = Math.floor(Math.min(-r.diff, safe) / 500) * 500;
+  return (
+    React.createElement(WatchCard, {
+      label: "Your week" ,
+      kind: r.diff > 1000 ? "spend" : "stash",
+      icon: "star",
+      title: "You spent " + fmt0(r.cents) + " last week",
+      buttons: 
+        React.createElement(React.Fragment, null
+          , keep >= 500 ? (
+            React.createElement('button', { className: "act", onClick: () => { stashIt(keep); act.seen(r.id); },}, "Stash "
+               , fmt0(keep)
+            )
+          ) : (
+            React.createElement('button', { className: "act", onClick: openMap,}, "See where it went"
+
+            )
+          )
+          , React.createElement(GotIt, { onClick: () => act.seen(r.id),} )
+        )
+      ,}
+
+      , React.createElement('p', { className: "dim",}
+        , Math.abs(r.diff) <= 1000
+          ? "That is about your usual week."
+          : "That is " + fmt0(Math.abs(r.diff)) + (r.diff < 0 ? " less than usual." : " more than usual" + (r.moved && r.moved.more >= 500 ? " and " + r.moved.name + " grew the most." : "."))
+      )
+      , React.createElement('div', { className: "week", role: "img", 'aria-label': "Spending by day was " + r.days.map((c) => fmt0(Math.max(0, c))).join(" then "),}
+        , r.days.map((c, i) => (
+          React.createElement('span', { key: i,}
+            , React.createElement('i', { style: { height: 4 + 40 * Math.max(0, c / max) },} )
+            , "MTWTFSS"[i]
+          )
+        ))
+      )
+    )
+  );
+}
 // Label normalizer for the transfer-classification map: lowercase, strip
 // digits/punctuation, collapse spaces — "Transfer from Savings ****1234" and
 // "TRANSFER FROM SAVINGS 5678" learn as the same pattern.
@@ -13504,6 +13983,8 @@ function Activity(p) {
   // still deletes as a shortcut; this makes every action reachable by tap,
   // mouse and keyboard too.
   const placeAct = usePlaceActions(p);
+  const watchAct = useWatchActions(p),
+    waiting = p.settings.refunds || {};
   const [edit, setEdit] = useState(null); // { r, kind: "spend"|"income"|"save"|"xfer-spend"|"xfer-income" }
   const closeEdit = () => setEdit(null);
   const pickCategory = (t, cid) => {
@@ -13605,6 +14086,17 @@ function Activity(p) {
 
               )
             )
+            , kind === "spend" && r.amount > 0 && I.placeKey(r.merchant) && !String(r.id || "").startsWith("rec") && (
+              React.createElement('button', {
+                className: "btn quiet" ,
+                onClick: () => {
+                  waiting[r.id] ? watchAct.dropRefund(r.id) : watchAct.watchRefund(r);
+                  closeEdit();
+                },}
+
+                , waiting[r.id] ? "Stop waiting for a refund" : "I'm waiting for a refund"
+              )
+            )
             , kind === "spend" && (
               React.createElement('button', {
                 className: "btn quiet" ,
@@ -13685,6 +14177,7 @@ function Activity(p) {
     if (xfer) subBits.push("transfer · not counted");
     else if (kind === "save") subBits.push(r.amount < 0 ? "taken back out" : r.categoryId === PL.INVEST.id ? "invested" : "stashed");
     else if (r.amount < 0) subBits.push("refund");
+    else if (kind === "spend" && waiting[r.id]) subBits.push("refund on the way");
     const amt =
       kind === "save"
         ? (r.amount < 0 ? "−" : "+") + money(Math.abs(r.amount))
@@ -14603,6 +15096,7 @@ function Settings(p) {
       window.runReceiptTests && window.runReceiptTests(window.BudgetReceipt, seed.categories),
       window.runSyncTests && window.BudgetSync && window.runSyncTests(window.BudgetSync),
       window.runInsightTests && window.runInsightTests(I, C),
+      window.runWatchTests && window.runWatchTests(W, PD, C, I),
       window.runPaydayTests && window.runPaydayTests(PD, C, I),
       window.runPlaceTests && window.runPlaceTests(PL, I),
     ].filter(Boolean);

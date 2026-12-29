@@ -120,7 +120,7 @@
       var steady = alike >= n * 0.7;
       // deposits that vary and never say payroll need a longer record
       if (amount < 5000 || (!steady && !g.payroll && n < 6)) return null;
-      var pay = { payDate: iso(r.last), schedule: r.schedule, amount: amount };
+      var pay = { payDate: iso(r.last), schedule: r.schedule, amount: amount, paid: iso(dates[n - 1]) };
       if (r.days) pay.days = r.days;
       if (r.nth) pay.nth = r.nth;
       return { key: g.key, name: g.name, pay: pay, steady: steady, month: Math.round(amount * PER_MONTH[r.schedule]), times: n };
@@ -158,5 +158,18 @@
     var was = settings.payAuto.amount, is = found.main.pay.amount;
     return was > 0 && Math.abs(is - was) >= was * 0.025 ? { from: was, to: is } : null;
   }
-  root.StashPayday = { find: find, apply: apply, ask: ask, on: on, changed: changed, who: who, isPay: isPay };
+  // A check that landed in the last few days: { date, cents, name } or null.
+  function landed(p) {
+    var s = p.settings || {}, pay = s.paycheck || {}, auto = on(s, p.found), out = null;
+    if (s.incomeMode === "freelance" || !pay.payDate) return null;
+    (p.income || []).forEach(function (e) {
+      if (!isPay(e) || e.date > p.today || num(e.date) < num(p.today) - 3) return;
+      var w = who(e.source);
+      if (auto ? w.key !== p.found.main.key : !(pay.amount > 0) || Math.abs(e.amount - pay.amount) > pay.amount * 0.25) return;
+      if (out && out.date === e.date) out.cents += e.amount;
+      else if (!out || e.date > out.date) out = { date: e.date, cents: e.amount, name: w.name };
+    });
+    return out && out.cents >= (pay.amount || 0) * 0.5 ? out : null;
+  }
+  root.StashPayday = { landed: landed, find: find, apply: apply, ask: ask, on: on, changed: changed, who: who, isPay: isPay };
 })(typeof globalThis !== "undefined" ? globalThis : this);
