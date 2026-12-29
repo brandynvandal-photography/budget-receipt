@@ -224,6 +224,15 @@ button.hero:active{transform:scale(.98)}
 .week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end;margin-top:14px;font-size:12px;text-align:center;color:var(--ink2)}
 .week i{display:block;border-radius:6px;background:rgb(var(--spend)/.75);margin-bottom:4px}
 .tip .split{margin-top:12px}
+.latercard{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;text-align:left;border:0;padding:16px 18px;margin-top:14px;color:inherit;font:inherit;cursor:pointer}
+.latercard span span{display:block}.latercard strong{display:block;font:500 24px/1.2 var(--display,inherit)}
+.laterbal strong{display:block;font:500 40px/1.15 var(--display,inherit);letter-spacing:-.03em}
+.later-h{font-size:20px;margin:6px 0 4px}.setpage .dim+.dim{margin-top:6px}
+.setpage .btn-row .act{margin-top:0}.picks a.act{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.filebtn{position:relative;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.filebtn input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.filebtn:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.needit summary{list-style-position:inside;display:flex;align-items:center}
 .netsteps-h{font-size:17px;margin:18px 0 4px}
 .netsteps{list-style:none;margin:0;padding:0}
 .netsteps li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;align-items:start;padding:10px 0;font-weight:500}
@@ -270,6 +279,7 @@ button.hero:active{transform:scale(.98)}
 .nc-col{position:relative;height:100%;padding:0;border:0;border-radius:14px;background:none}
 .nc-col.on{background:var(--glass)}
 .nc-bar{position:absolute;left:50%;width:min(28px,60%);transform:translateX(-50%);background:rgb(var(--stash)/.75);border-radius:9px 9px 3px 3px}
+.nc-bar{overflow:hidden}.nc-bar i{position:absolute;left:0;right:0;bottom:0;background:rgb(var(--coin))}
 .nc-col.neg .nc-bar{background:rgb(var(--spend)/.8);border-radius:3px 3px 9px 9px}
 .nc-val{position:absolute;left:50%;transform:translateX(-50%);font-size:var(--t-caption);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none}
 .nc-axis{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;margin-top:8px;text-align:center;font-size:var(--t-caption);color:var(--ink2)}
@@ -3764,7 +3774,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     if (past) {
       var left = C.monthIncome(p.income || [], month) - C.monthSpend(p.txns || [], month);
       if (left > 0) parts.push({ key: "free", kind: "free", name: "Left over", cents: left });
-      short = Math.max(0, -left);
+      // money that was stashed was kept, so it never makes a month go over
+      short = Math.max(0, -left - cats.reduce(function (s, c) { return c.kind === "stash" ? s + c.cents : s; }, 0));
     } else {
       // Only real money gets a tile: when free is negative the bank itself
       // is split between the bills and the floor, and the gap is reported.
@@ -3782,6 +3793,14 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       period: period, past: !!past, parts: parts, spent: spent, short: short,
       total: parts.reduce(function (s, c) { return s + c.cents; }, 0),
     };
+  }
+  // What a month kept: everything that came in and was not spent. Stashed money
+  // counts as kept. stashed is the part of it that was put away.
+  function kept(p, month) {
+    var byId = indexCats(p.categories), inn = C.monthIncome(p.income || [], month), stashed = 0;
+    (p.txns || []).forEach(function (t) { if (counts(t) && t.date.slice(0, 7) === month && kindOf(byId[t.categoryId]) === "stash") stashed += t.amount; });
+    var spent = C.monthSpend(p.txns || [], month) - stashed;
+    return { in: inn, spent: spent, stashed: stashed, kept: inn - spent };
   }
   // Squarified treemap in a w × h box: bigger amount, bigger tile.
   function blocks(parts, w, h) {
@@ -4143,7 +4162,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   root.BudgetInsights = {
     upcoming: upcoming, landing: landing, isEveryday: isEveryday, counts: counts, placeKey: placeKey,
     addDays: addDays, dayDiff: dayDiff, addMonths: addMonths, kindOf: kindOf, lastPayday: lastPayday,
-    periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, plan: plan, planDue: planDue, reach: reach, byCategory: byCategory, map: map,
+    periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, plan: plan, planDue: planDue, reach: reach, byCategory: byCategory, map: map, kept: kept,
     blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim, cleanName: cleanName,
     covers: covers, stashLine: stashLine, cap: cap, spentToday: spentToday,
   };
@@ -4482,6 +4501,12 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     eq("a charge after cancelling is flagged first", run(monthly("Tunebox", [11.99, 11.99, 11.99], 22), cx).tips[0].type, "again");
     eq("silence after cancelling is money kept", run(monthly("Tunebox", [11.99, 11.99, 11.99], 22, "fun", "2026-09").concat(tx("2026-11-02", 9, "gro", "Market")), cx).tips.map(function (t) { return [t.type, t.cents]; }), [["stopped", 1199]]);
     eq("silence with no other purchases proves nothing", run(monthly("Tunebox", [11.99, 11.99, 11.99], 22, "fun", "2026-09"), cx).tips, []);
+    var kp = { today: "2026-11-14", settings: {}, categories: [{ id: "g", class: "NEED" }, { id: "s", class: "SAVING" }], income: [{ id: "a", date: "2026-10-02", amount: 300000 }],
+      txns: [{ id: "b", date: "2026-10-03", amount: 270000, categoryId: "g" }, { id: "c", date: "2026-10-04", amount: 50000, categoryId: "s" }, { id: "d", date: "2026-10-05", amount: 90000, categoryId: "s", isTransfer: true }] };
+    eq("stashed money is kept", I.kept(kp, "2026-10"), { in: 300000, spent: 270000, stashed: 50000, kept: 30000 });
+    eq("stashing never makes a month go over", I.map(kp, { month: "2026-11" }, "2026-10").short, 0);
+    kp.txns[0].amount = 320000;
+    eq("spending still does", I.map(kp, { month: "2026-11" }, "2026-10").short, 20000);
     return { pass: pass, fail: fail, log: log };
   }
   root.runInsightTests = runInsightTests;
@@ -5198,6 +5223,209 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
 </script>
+<script>/* =====================================================================
+   LATER: 401(k), IRA and pension money. It belongs to the person but it is
+   not money to live on, so it never counts in Set aside, Stash covers, a goal
+   or Free to spend.
+     isLater(name, over)        is this account retirement money?
+     anchor(a)                  a synced savings balance without that part
+     readStub(text, today)      pay before tax, what they put in, what the job
+                                put in and take-home, read from pay stub text
+     view(p)                    everything the For later card shows
+   settings.later = { gross, mine, job, pay, on, upTo, rate, status, bal, accts, seen }
+   pay is the usual deposit when the stub was read. A raise moves gross, mine
+   and job with it, so a new stub is only needed once in a while.
+   Money is per check in cents. Nothing here is advice: the rules of a plan
+   are asked for and never guessed.
+   ===================================================================== */
+(function (root) {
+  "use strict";
+  var CHECKS = { weekly: 52, biweekly: 26, semimonthly: 24, monthly: 12 };
+  // "Simple Checking" and "Savings 4571" are ordinary accounts.
+  var NAMES = /\b401\s?\(?[ak]\b|\b403\s?\(?b\b|\b457\s?\(?b\b|\b(?:401|403|457) plan\b|\btsp\b|thrift savings|\broth\b|\brollover\b|\bira\b|retire|pension|\bdeferred comp|\bprofit.sharing|^(?!.*\b(?:529|college|education)\b).*\b(?:savings|investment|ownership) plan\b/i;
+  function isLater(name, over) {
+    if (over && over[name] != null) return !!over[name];
+    return NAMES.test(name || "");
+  }
+  // a.cents and a.inv keep their old meaning (every savings account), so an
+  // older copy of the app on another device does not fight over them.
+  function anchor(a) {
+    if (!a || a.cents == null || !(a.later > 0 || a.only)) return a;
+    if (a.only) return undefined; // no ordinary savings account is connected
+    return Object.assign({}, a, { cents: a.cents - a.later, inv: Math.max(0, (a.inv || 0) - (a.laterInv || 0)) });
+  }
+
+  /* ---------- pay stubs ---------- */
+  var AMOUNT = /\(?-?\$?\s?(\d{1,3}(?:[,. ]\d{3})+|\d{1,7})[.,]\s?(\d{2})(?!\d)/g;
+  function amounts(line) {
+    var out = [], m; AMOUNT.lastIndex = 0;
+    while ((m = AMOUNT.exec(line))) out.push(parseInt(m[1].replace(/\D/g, ""), 10) * 100 + parseInt(m[2], 10));
+    return out;
+  }
+  // 401(k) is easy to misread: 4O1(k), 40l(k), 401{k)
+  var PLAN = /\b4\s?[0o]\s?[1il|!3]\s?[({\[]?\s?[kb]\b|\b4[0o][1il|3][({\[][^\s]{0,2}|\b401\s?k|\b403\s?b|\b457\s?\(?b|\btsp\b|thrift sav|retirement|\bdef(?:erred)? comp|\bret(?:ire)? ?plan|\broth\b/i;
+  var NOT = /\bloan|\blimit|\bwages|\btaxable|\bmed(?:icare|ical)|\bimputed|\bgtl\b|\bfund\b/i;
+  var JOB = /\bemployer\b|\bemplr\b|\ber\b|\bmatch(?:ing)?\b|\bcompany\b|\bco\.? (?:match|contrib|paid)|\bnon.?elective|\bprofit shar/i;
+  var JOB_HEAD = /\b(?:employer|company)[ -]*(?:paid|contrib\w*|benefits?|match\w*|provided)|\bother benefits/i;
+  var OWN_HEAD = /\b(?:employee )?(?:deductions?|before.?tax|pre.?tax|after.?tax|earnings|taxes|statutory)\b/i;
+  function date(y, m, d) { y = +y < 100 ? 2000 + +y : +y; return m >= 1 && m <= 12 && d >= 1 && d <= 31 ? y + "-" + ("0" + +m).slice(-2) + "-" + ("0" + +d).slice(-2) : null; }
+  function readStub(text, today) {
+    // two columns side by side read as one line, so a label after a number starts a new one
+    var lines = String(text || "").replace(/([.,]\d{2}\)?\*?)[ \t|]+(?=[A-Za-z]{2}|4[0O][1Il3]\s?[({\[k])/g, "$1\n").split(/\r?\n/).map(function (l) { return l.replace(/\s+/g, " ").trim(); }).filter(Boolean);
+    var gross = null, net = null, mine = 0, job = 0, sawMine = false, on = null, inJob = false;
+    lines.forEach(function (l, i) {
+      var a = amounts(l);
+      var dm = l.match(/(?:pay|check|advice|deposit)\s*(?:day|date)\D{0,12}(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})/i);
+      if (dm && !on) on = date(dm[3], dm[1], dm[2]);
+      if (!a.length) { if (JOB_HEAD.test(l)) inJob = true; else if (OWN_HEAD.test(l)) inJob = false; }
+      // some stubs put the numbers on the line under the label
+      var next = lines[i + 1] || "", under = !a.length && /^[\d$.,() *-]+$/.test(next) ? amounts(next) : [];
+      var v = a.length ? a : under;
+      if (!v.length) return;
+      if (gross == null && /\bgross\b|\btotal earnings\b|\bcurrent earnings\b/i.test(l) && !/taxable|ytd gross|year.to.date/i.test(l)) gross = v[0];
+      else if (net == null && /\bnet (?:pay|check|amount|earnings)\b|\btake.?home\b|\btotal net\b/i.test(l)) net = v[0];
+      else if (PLAN.test(l) && !NOT.test(l)) {
+        // the first amount is this check and the second is the year so far
+        var now = v.length > 1 && v[0] > v[v.length - 1] ? 0 : v[0];
+        if (JOB.test(l) || inJob) job += now;
+        else { mine += now; sawMine = true; }
+      }
+    });
+    if (gross != null && net != null && net > gross) { var s = gross; gross = net; net = s; }
+    if (gross == null || gross < 5000) return null;
+    if (mine > gross * 0.75) { mine = 0; sawMine = false; }
+    if (job > gross * 0.5) job = 0;
+    return { gross: gross, mine: mine, job: job, net: net, on: on && on <= today ? on : today, found: sawMine };
+  }
+
+  /* ---------- what it means ---------- */
+  // Federal amounts for 2026 tax returns: standard deduction, top of 10%, top of 12%.
+  var TAX = { single: [16100, 12400, 50400], couple: [32200, 24800, 100800], head: [24150, 17700, 67450] };
+  function rate(year, status) {
+    if (!(year > 0)) return 0.12;
+    var t = TAX[status] || TAX.single, x = year / 100 - t[0];
+    return x <= 0 ? 0 : x <= t[1] ? 0.1 : x <= t[2] ? 0.12 : 0.22;
+  }
+  // The Saver's Match for 2027: 50% of up to $2,000 below the first number,
+  // then shrinking a whole percent at a time to nothing at the second.
+  var SAVERS = { single: [20500, 35500], couple: [41000, 71000], head: [30750, 53250] };
+  function savers(year, mineYear, status) {
+    var s = SAVERS[status], x = year / 100;
+    if (!s || !(year > 0) || x >= s[1]) return null;
+    var pct = x <= s[0] ? 50 : Math.ceil(50 * (1 - (x - s[0]) / (s[1] - s[0])) - 1e-9);
+    return { pct: pct, now: Math.round(Math.min(200000, mineYear) * pct / 100), most: 200000 * pct / 100 };
+  }
+  // What is left of an early withdrawal after the 10% tax and income tax.
+  function early(cents, r) { return Math.round(cents * (1 - 0.1 - r)); }
+  var pct1 = function (part, whole) { return whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0; };
+
+  // p = { today, settings, monthsPay }
+  function view(p) {
+    var s = p.settings || {}, L = s.later || {}, pay = s.paycheck || {}, a = s.laterAnchor;
+    var checks = CHECKS[pay.schedule] || 0, out = { has: false, checks: checks };
+    var moved = L.pay > 0 && pay.amount > 0 ? pay.amount / L.pay : 1, by = Math.abs(moved - 1) > 0.02 && moved > 0.67 && moved < 1.5 ? moved : 1;
+    var gross = Math.round((L.gross || 0) * by), mine = Math.round((L.mine || 0) * by), job = Math.round((L.job || 0) * by);
+    // the balance: synced, or typed once and carried forward by each check
+    if (a && a.cents > 0) out.bal = { cents: a.cents, live: true, asOf: a.asOf };
+    else if (L.bal && L.bal.cents > 0) {
+      var n = 0, per = mine + job;
+      if (per > 0 && checks && p.paydays) n = p.paydays(L.bal.at, p.today);
+      out.bal = { cents: L.bal.cents + n * per, live: false, est: n > 0, asOf: L.bal.at };
+    }
+    if (out.bal) out.has = true;
+    if (L.gross > 0) {
+      out.has = true;
+      out.gross = gross; out.mine = mine; out.job = job; out.moved = by !== 1;
+      out.pct = pct1(L.mine || 0, L.gross); out.jobPct = pct1(L.job || 0, L.gross);
+      var year = gross * checks, r = rate(year, L.status);
+      out.year = year; out.rate = r;
+      // the stub is old, or pay moved so much that it could be a new job
+      out.stale = (p.days ? p.days(L.on, p.today) : 0) > 200 || moved <= 0.67 || moved >= 1.5;
+      // how much the job adds per dollar: seen on the stub, else what they said
+      var base = L.upTo > 0 ? Math.min(out.pct, L.upTo) : out.pct;
+      var per1 = out.job > 0 && base > 0 ? Math.min(1, Math.round((out.jobPct / base) * 20) / 20) : L.rate;
+      if (L.upTo === -1) out.match = { state: "unsure" };
+      else if (L.upTo === 0 || per1 === 0) out.match = { state: "none" };
+      else if (per1 == null) out.match = { state: "ask-rate" };
+      else if (!(L.upTo > 0)) out.match = { state: "ask-top" };
+      else {
+        var gap = Math.round((L.upTo - out.pct) * 10) / 10;
+        if (gap < 0.3) out.match = { state: "full", upTo: L.upTo };
+        else {
+          var more = Math.round(gross * gap / 100);
+          out.match = { state: "gap", upTo: L.upTo, gap: gap, more: more, cost: Math.round(more * (1 - r)), adds: Math.round(more * per1), year: Math.round(more * per1) * checks };
+        }
+      }
+      if (L.status && checks) out.savers = savers(year, out.mine * checks, L.status);
+    }
+    return out;
+  }
+  root.StashLater = { isLater: isLater, anchor: anchor, readStub: readStub, view: view, rate: rate, savers: savers, early: early, SAVERS: SAVERS };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
+<script>/* 401(k) money: accounts, pay stubs, the match and what taking it out costs. */
+(function (root) {
+  root.runLaterTests = function (L, PL) {
+    var log = [], pass = 0, fail = 0;
+    var eq = function (name, got, want) {
+      var ok = JSON.stringify(got) === JSON.stringify(want);
+      ok ? pass++ : fail++;
+      log.push([ok ? "pass" : "fail", name + (ok ? "" : " got " + JSON.stringify(got) + " want " + JSON.stringify(want))]);
+    };
+    /* accounts */
+    eq("retirement accounts", ["ACME 401(k) Plan", "ACME 401K", "Roth IRA", "Thrift Savings Plan", "TSP", "403(b)", "457b", "Company Savings Plan", "City Pension", "ACME SAVINGS AND INVESTMENT PLAN", "Profit Sharing", "Rollover", "Retirement Savings"].filter(function (n) { return !L.isLater(n); }), []);
+    eq("money to use now", ["High Yield Savings", "Brokerage", "Vacation", "Savings ··4010", "Checking 4571", "Money Market", "HSA", "529 College Savings Plan", "Simple Checking", "Traditional Savings", "Savings 457", "Virginia Savings", "Savings Account"].filter(function (n) { return L.isLater(n); }), []);
+    eq("the person can say so", [L.isLater("Roth IRA", { "Roth IRA": 0 }), L.isLater("Plan 7", { "Plan 7": 1 })], [false, true]);
+    eq("later money leaves the savings balance", L.anchor({ cents: 1900000, inv: 1850000, later: 1840000, laterInv: 1840000, _ts: 1 }), { cents: 60000, inv: 10000, later: 1840000, laterInv: 1840000, _ts: 1 });
+    eq("a 401(k) alone is not a savings account", L.anchor({ cents: 1840000, inv: 0, later: 1840000, only: 1 }), undefined);
+    eq("others are untouched", L.anchor({ cents: 5, inv: 1 }), { cents: 5, inv: 1 });
+    if (PL) {
+      var sv = PL.saved({ txns: [], categories: [], settings: { savingsAnchor: L.anchor({ cents: 1845000, inv: 1840000, later: 1840000, laterInv: 1840000 }) } });
+      eq("set aside leaves it out", [sv.total, sv.ready, sv.invested], [5000, 5000, 0]);
+    }
+
+    /* pay stubs: columns are this check then the year so far */
+    var stub = function (t) { return L.readStub(t, "2026-11-14"); };
+    var A = stub("ACME FOODS LLC   Earnings Statement\nPeriod Ending: 11/07/2026\nPay Date: 11/13/2026\nEarnings rate hours this period year to date\nRegular 26.25 80.00 2,100.00 46,200.00\nGross Pay $2,100.00 46,200.00\nDeductions Statutory\nFederal Income Tax -128.40 2,824.80\nSocial Security Tax -130.20 2,864.40\nOther\n401(K) -63.00* 1,386.00\nMedical -58.40* 1,284.80\nNet Pay $1,680.00\nOther Benefits and Information this period total to date\n401(K) Match 63.00 1,386.00\n* Excluded from federal taxable wages");
+    eq("a common stub", A, { gross: 210000, mine: 6300, job: 6300, net: 168000, on: "2026-11-13", found: true });
+    eq("a section for what the job pays", stub("Current YTD\nTotal Gross 1,850.00 40,700.00\nEmployee Deductions\n401k Pre-Tax 92.50 2,035.00\nRoth 401k 18.50 407.00\nEmployer Contributions\n401k 46.25 1,017.50\nNet Pay 1,402.11 30,846.42"), { gross: 185000, mine: 11100, job: 4625, net: 140211, on: "2026-11-14", found: true });
+    eq("misread letters", stub("Gross Earnings 2,100.00\n4O1(k) 63.00 1,386.00\nER 40l(k) 31.50 693.00\nNet Pay 1,680.00").mine + stub("Gross Earnings 2,100.00\n4O1(k) 63.00 1,386.00\nER 40l(k) 31.50 693.00").job, 6300 + 3150);
+    eq("loans and taxable wages are not savings", stub("Gross Pay 2,100.00\n401k Loan 45.00 990.00\nRetirement Taxable Wages 2,037.00\nNet Pay 1,700.00"), { gross: 210000, mine: 0, job: 0, net: 170000, on: "2026-11-14", found: false });
+    eq("numbers on the next line", stub("Gross Pay\n$2,100.00\n401(k)\n63.00\nNet Pay\n$1,680.00"), { gross: 210000, mine: 6300, job: 0, net: 168000, on: "2026-11-14", found: true });
+    eq("columns side by side", stub("Gross Pay 1,194.50 Medical 22.00\nHourly 980.00 Roth 401(k) 35.84\n401(k) 10.00 401(k) Match 20.00\nNet Pay $1,003.77"), { gross: 119450, mine: 4584, job: 2000, net: 100377, on: "2026-11-14", found: true });
+    eq("nothing this check but some this year", stub("Gross Pay 2,100.00 4,200.00\n401(k) 0.00 63.00").mine, 0);
+    eq("a receipt is not a pay stub", [stub("CORNER MARKET\nTotal 23.10"), stub("")], [null, null]);
+
+    /* the match. $2,100 every two weeks is $54,600 a year */
+    var view = function (l, more) { return L.view(Object.assign({ today: "2026-11-14", settings: { paycheck: { schedule: "biweekly", amount: 168000 }, later: l }, days: function () { return 1; } }, more)); };
+    var base = { gross: 210000, mine: 6300, job: 6300, pay: 168000, on: "2026-11-13" };
+    eq("nothing without a stub or a balance", view(undefined), { has: false, checks: 26 });
+    eq("asks for the top of the match", [view(base).pct, view(base).match], [3, { state: "ask-top" }]);
+    eq("one percent more", view(Object.assign({ upTo: 4 }, base)).match, { state: "gap", upTo: 4, gap: 1, more: 2100, cost: 1848, adds: 2100, year: 54600 });
+    eq("half matches are seen on the stub", view(Object.assign({}, base, { job: 3150, upTo: 6 })).match.adds, 3150);
+    eq("the whole match", view(Object.assign({ upTo: 3 }, base)).match, { state: "full", upTo: 3 });
+    eq("past the match keeps its rate", view(Object.assign({}, base, { mine: 12600, job: 6300, upTo: 3 })).match.state, "full");
+    eq("not in the plan yet", [view(Object.assign({}, base, { mine: 0, job: 0 })).match.state, view(Object.assign({}, base, { mine: 0, job: 0, rate: 0.5, upTo: 4 })).match.adds], ["ask-rate", 4200]);
+    eq("no match and not sure", [view(Object.assign({ upTo: 0 }, base)).match.state, view(Object.assign({ upTo: -1 }, base)).match.state], ["none", "unsure"]);
+    var raised = view(Object.assign({ upTo: 4 }, base, { pay: 160000 }));
+    eq("a raise moves it all", [raised.gross, raised.mine, raised.pct, raised.moved, raised.stale, raised.match.adds], [220500, 6615, 3, true, false, 2205]);
+    eq("a new stub is due after a big change or a long time", [view(base).stale, view(Object.assign({}, base, { pay: 90000 })).stale, view(base, { days: function () { return 220; } }).stale], [false, true, true]);
+    eq("a typed balance grows by each check", view(Object.assign({ bal: { cents: 1000000, at: "2026-10-01" } }, base), { paydays: function () { return 3; } }).bal, { cents: 1037800, live: false, est: true, asOf: "2026-10-01" });
+    eq("a synced balance wins", L.view({ today: "2026-11-14", settings: { laterAnchor: { cents: 5, asOf: "x" }, later: { bal: { cents: 9 } } } }).bal, { cents: 5, live: true, asOf: "x" });
+
+    /* the Saver's Match. The IRS example: $63,000 together is 14% */
+    eq("full match", L.savers(2000000, 200000, "single"), { pct: 50, now: 100000, most: 100000 });
+    eq("the IRS example", [L.savers(6300000, 200000, "couple").now, L.savers(6300000, 100000, "couple").now], [28000, 14000]);
+    eq("shrinks for one person", L.savers(3000000, 200000, "single").pct, 19);
+    eq("ends", [L.savers(3550000, 1, "single"), L.savers(7100000, 1, "couple"), L.savers(2000000, 1)], [null, null, null]);
+
+    /* tax and taking it out */
+    eq("tax rates", [L.rate(1500000, "single"), L.rate(2500000, "single"), L.rate(5460000, "single"), L.rate(9000000, "single"), L.rate(9000000, "couple"), L.rate(0)], [0, 0.1, 0.12, 0.22, 0.12, 0.12]);
+    eq("what $1,000 leaves", L.early(100000, 0.12), 78000);
+    return { pass: pass, fail: fail, log: log };
+  };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
 <script>/* app UI (compiled from src/ui/*.jsx) */
 /* app UI (precompiled from JSX) */
 const { useState, useEffect, useMemo, useCallback, useRef, Component } = React;
@@ -5413,7 +5641,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.59";
+const BUILD_ID = "2026-12-29.60";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -8459,7 +8687,12 @@ function Main({
   const { overrides, sinkingFunds } = data;
   // A paycheck found in the deposits is laid over the saved one, never written.
   const found = useMemo(() => PD.find({ today: TODAY, income: data.income }), [data.income]);
-  const settings = useMemo(() => PD.apply(data.settings, found), [data.settings, found]);
+  // The same goes for retirement money: it is split off the savings balance here.
+  const settings = useMemo(() => {
+    const s = PD.apply(data.settings, found),
+      a = s.savingsAnchor;
+    return a && (a.later > 0 || a.only) ? { ...s, savingsAnchor: SL.anchor(a), laterAnchor: { cents: a.later || 0, asOf: a.asOf, names: a.names || [] } } : s;
+  }, [data.settings, found]);
   // Investments is added here and not saved, so an older copy of the app on
   // another device can never sync it away.
   const categories = useMemo(() => PL.withInvest(data.categories), [data.categories]);
@@ -9332,10 +9565,15 @@ function Main({
           if (ac && ac.name && ac.kind) kindByName[ac.name] = ac.kind;
         }),
       );
+      // some banks list a pension as plain cash and it is not money to spend
+      const later = SL.isLater(a, (settings.later || {}).accts);
+      if (known[a] === "bank" && later) adds[a] = "save";
       if (!known[a])
         adds[a] =
           kindByName[a] === "credit"
             ? "credit"
+            : later
+            ? "save"
             : kindByName[a] === "save"
               ? "save"
               : /\b(loan|mortgage|student|heloc|auto\s*loan)\b/i.test(a)
@@ -9451,8 +9689,13 @@ function Main({
       haveBank = false;
     let save = 0,
       saveInv = 0, // the invested part
+      later = 0, // retirement accounts, still inside save and saveInv
+      laterInv = 0,
+      names = [],
+      saveNow = false, // is there an account that is not for later?
       saveTs = 0,
       haveSave = false;
+    const accts = (settings.later || {}).accts;
     sfBal.forEach((b) => {
       if (!b || !b.account) return;
       if (gate && !live[b.account]) return; // skip disconnected accounts
@@ -9467,7 +9710,13 @@ function Main({
       if (roles[b.account] === "save") {
         haveSave = true;
         save += cents;
-        if (cents > 0 && PL.investAccount(b.account)) saveInv += cents;
+        const inv = cents > 0 && PL.investAccount(b.account);
+        if (inv) saveInv += cents;
+        if (SL.isLater(b.account, accts)) {
+          names.push(b.account);
+          if (cents > 0) later += cents;
+          if (inv) laterInv += cents;
+        } else saveNow = true;
         saveTs = Math.max(saveTs, ts);
       }
     });
@@ -9477,11 +9726,11 @@ function Main({
       return dd.getFullYear() + "-" + p(dd.getMonth() + 1) + "-" + p(dd.getDate());
     };
     const curB = settings.bankAnchor || {},
-      curS = settings.savingsAnchor || {};
+      curS = data.settings.savingsAnchor || {};
     // update on a newer reading OR when the live total changed (e.g. a
     // disconnect lowered it) — so the balance never stays stuck high.
     const upB = haveBank && (bankTs > (curB._ts || 0) || bank !== curB.cents);
-    const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents || saveInv !== (curS.inv || 0));
+    const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents || saveInv !== (curS.inv || 0) || later !== (curS.later || 0) || names.join() !== (curS.names || []).join());
     if (!upB && !upS) return;
     setData((d) => ({
       ...d,
@@ -9501,6 +9750,7 @@ function Main({
               savingsAnchor: {
                 cents: save,
                 inv: saveInv,
+                ...(names.length ? { later, laterInv, names, only: saveNow ? 0 : 1 } : {}),
                 asOf: iso(saveTs || Date.now()),
                 _ts: Math.max(saveTs, curS._ts || 0),
               },
@@ -9508,7 +9758,7 @@ function Main({
           : {}),
       },
     }));
-  }, [sfBal, data.sfMap, settings.bankLinks, settings.bankAnchor, settings.savingsAnchor, setData]);
+  }, [sfBal, data.sfMap, settings.bankLinks, settings.bankAnchor, data.settings.savingsAnchor, settings.later, setData]);
   // Balance history: each nightly pull is a commit — git history of the
   // inbox file is a day-by-day balance series. Ingest unseen commits into
   // data.sfHist { "YYYY-MM-DD": { bank, save } } (synced, capped).
@@ -11091,7 +11341,7 @@ function Main({
     const id = addTxn({ date: TODAY, merchant: "Stashed", amount: (cents / 100).toFixed(2), categoryId: sc ? sc.id : null });
     if (!id) return;
     buzz([8, 30, 8]);
-    say(bankTruth ? "Now move " + moneyTight(cents) + " in your bank app." : moneyTight(cents) + " stashed.", () => deleteTxn(id, true));
+    say(bankTruth ? "Now move " + moneyTight(cents) + " in your bank app." : "Nice! Your stash is now " + fmt0(savedTotal + cents) + ".", () => deleteTxn(id, true));
   };
   // Open Activity on one part of the map: { key, name } over { start, end }.
   const find = (part, period) => {
@@ -11831,6 +12081,7 @@ function SimpleHome(p) {
   const watch = useWatchActions(p);
   const refunds = useMemo(() => W.refunds(src), [src]);
   const low = useMemo(() => (n.empty ? null : W.low(src, n)), [src, n]);
+  const laterAct = useLaterActions(p);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
   // The list below has a "Not due" button on each expected charge.
@@ -12068,6 +12319,7 @@ function SimpleHome(p) {
           )
         )
       );
+    if (settings.laterAnchor && settings.laterAnchor.cents > 0 && !(settings.later || {}).seen) return React.createElement(LaterMoved, { cents: settings.laterAnchor.cents, act: laterAct,} );
     const check = n.horizon === "pay" && n.free >= 0 && PD.landed({ today: TODAY, income: p.data.income, settings, found: p.found });
     if (check && watch.isNew("paid:" + check.date)) {
       const want = planDue ? planDue.cents : settings.savePlan || settings.monthlySavings > 0 ? 0 : ((plan && plan.save) || {}).each || 0;
@@ -12087,6 +12339,11 @@ function SimpleHome(p) {
     const recap = W.recap(src, n);
     if (recap && watch.isNew(recap.id)) return React.createElement(RecapCard, { key: recap.id, r: recap, act: watch, safe: n.safe, stashIt: stashIt, openMap: () => setTab("trends"),} );
     if (planKind) return React.createElement(PlanTip, { key: planKind, kind: planKind, ...{ plan, n }, act: planAct,} );
+    const later = laterView(settings),
+      match = later.match || {};
+    // Only when the extra fits: a match is no help to someone short on rent.
+    if (match.state === "gap" && match.adds >= 100 && !low && n.safe >= match.cost && !(settings.tipsOff || {})["match:" + match.upTo])
+      return React.createElement(MatchTip, { v: later, act: laterAct, hide: () => setSetting("tipsOff", { ...(settings.tipsOff || {}), ["match:" + match.upTo]: "9999" }),} );
     return tip && React.createElement(TipCard, { key: tip.type + tip.id, ...{ tip, act, stashIt, openRepeats }, safe: n.safe,} );
   };
 
@@ -12202,16 +12459,18 @@ function SimpleHome(p) {
             )
             , React.createElement('div', { className: "g list" ,}
               , recent.map(({ t, inc }) => {
-                const cat = catById[t.categoryId];
+                const cat = catById[t.categoryId],
+                  tucked = !inc && I.kindOf(cat) === "stash",
+                  up = inc || (tucked ? t.amount > 0 : t.amount < 0);
                 return (
                   React.createElement('div', { key: (inc ? "i" : "t") + t.id, className: "row",}
                     , inc ? React.createElement(IconChip, { kind: "income", icon: "down",} ) : React.createElement(CatChip, { cat: cat,} )
                     , React.createElement('span', null
                       , React.createElement('div', { className: "row-t",}, inc ? I.cleanName(t.source) || "Deposit" : I.cleanName(t.merchant) || (cat ? cat.name : "Spending"))
-                      , React.createElement('div', { className: "row-s",}, relDate(t.date))
+                      , React.createElement('div', { className: "row-s",}, relDate(t.date) + (tucked ? (up ? " · stashed" : " · taken back out") : ""))
                     )
-                    , React.createElement('span', { className: "row-a" + (inc || t.amount < 0 ? " pos" : ""),}
-                      , inc ? "+" + money(t.amount) : t.amount < 0 ? "+" + money(-t.amount) : money(t.amount)
+                    , React.createElement('span', { className: "row-a" + (up ? " pos" : ""),}
+                      , (up ? "+" : tucked ? "−" : "") + money(Math.abs(t.amount))
                     )
                   )
                 );
@@ -12220,6 +12479,354 @@ function SimpleHome(p) {
           )
         )
       )
+    )
+  );
+}
+/* ---- For later: 401(k), IRA and pension money (rules in later.js). It has its
+   own card and page and stays out of every other number. The balance comes from
+   the bank. One pay stub, as a photo or a PDF, fills in the rest. It is read on the
+   phone and never kept. ---- */
+const SL = window.StashLater;
+// How many checks landed after `from`.
+function paydaysSince(settings) {
+  return (from, to) => {
+    let n = 0;
+    for (let d = C.payNext(settings.paycheck || {}, I.addDays(from, 1)); d && d <= to && n < 400; d = C.payNext(settings.paycheck, I.addDays(d, 1))) n++;
+    return n;
+  };
+}
+const laterView = (settings) => SL.view({ today: TODAY, settings, paydays: paydaysSince(settings), days: I.dayDiff });
+const pctText = (n) => String(Math.round(n * 10) / 10) + "%";
+function useLaterActions({ settings, setSetting, say, setTab }) {
+  const was = settings.later || {};
+  return {
+    put: (patch, msg) => {
+      setSetting("later", { ...was, ...patch });
+      if (msg) say(msg, () => setSetting("later", was));
+    },
+    open: () => {
+      try {
+        localStorage.setItem("stash.open", "later");
+      } catch (e) {}
+      setTab("settings");
+    },
+  };
+}
+// Home: this money moved out of Set aside.
+function LaterMoved({ cents, act }) {
+  return (
+    React.createElement(WatchCard, {
+      label: "Money for later"  ,
+      kind: "need",
+      icon: "grow",
+      title: "Your " + fmt0(cents) + " for later has its own spot",
+      buttons: 
+        React.createElement(React.Fragment, null
+          , React.createElement('button', { className: "act", onClick: () => { act.put({ seen: 1 }); act.open(); },}, "See it"
+
+          )
+          , React.createElement(GotIt, { onClick: () => act.put({ seen: 1 }),} )
+        )
+      ,}
+
+      , React.createElement('p', { className: "dim",}, "It stays out of Set aside because it's hard to use right now."            )
+    )
+  );
+}
+const matchLines = (v) => [
+  v.pct > 0 ? "You put in " + pctText(v.pct) + " and your job matches up to " + pctText(v.match.upTo) + "." : "Your job matches up to " + pctText(v.match.upTo) + " of your pay.",
+  "Going to " + pctText(v.match.upTo) + " takes about " + fmt0(v.match.cost) + " from your check.",
+];
+function MatchTip({ v, act, hide }) {
+  return (
+    React.createElement(WatchCard, {
+      label: "Your job's match"  ,
+      kind: "stash",
+      icon: "grow",
+      title: "Your job could add up to " + fmt0(v.match.adds) + " more a check",
+      buttons: 
+        React.createElement(React.Fragment, null
+          , React.createElement('button', { className: "act", onClick: act.open,}, "See how"
+
+          )
+          , React.createElement('button', { className: "act soft" , onClick: hide,}, "Hide tip"
+
+          )
+        )
+      ,}
+
+      , React.createElement('p', { className: "dim",}, matchLines(v).join(" "))
+    )
+  );
+}
+// The Stash tab's front page.
+function LaterCard({ v, onClick }) {
+  const m = v.match || {};
+  const line =
+    m.state === "gap" ? "Your job could add up to " + fmt0(m.adds) + " more a check."
+    : m.state === "full" ? "You get the full match from your job."
+    : v.stale ? "Add a new pay stub to update this."
+    : v.gross ? "You put in " + pctText(v.pct) + " of your pay."
+    : "Add a pay stub to check your match.";
+  return (
+    React.createElement('button', { type: "button", className: "g latercard" , onClick: onClick, 'aria-label': "Money for later"  ,}
+      , React.createElement(IconChip, { kind: "need", icon: "grow",} )
+      , React.createElement('span', null
+        , React.createElement('span', { className: "dim",}, "For later" )
+        , React.createElement('strong', null, v.bal ? (v.bal.est ? "About " : "") + fmt0(v.bal.cents) : fmt0(v.mine + v.job) + " a check")
+        , React.createElement('span', { className: "dim",}, line)
+      )
+      , React.createElement('span', { className: "navrow-chev", 'aria-hidden': "true",}, "›"
+
+      )
+    )
+  );
+}
+const Pick = ({ options, onPick }) => (
+  React.createElement('div', { className: "btn-row picks" ,}
+    , options.map(([label, val]) => (
+      React.createElement('button', { key: label, className: "act soft" , onClick: () => onPick(val),}
+        , label
+      )
+    ))
+  )
+);
+function LaterPage({ p }) {
+  const { settings, rev } = p;
+  const act = useLaterActions(p),
+    v = laterView(settings),
+    L = settings.later || {},
+    m = v.match || {};
+  const [scan, setScan] = useState(null); // { busy, pct } | { error } | { form }
+  const accounts = [];
+  (settings.bankLinks || []).forEach((l) => (l.accounts || []).forEach((a) => a && a.name && (p.sfMap || {})[a.name] === "save" && !accounts.includes(a.name) && accounts.push(a.name)));
+  const live = (settings.laterAnchor || {}).names || [];
+  const read = async (file) => {
+    if (!file) return;
+    setScan({ busy: true, pct: 0 });
+    try {
+      const pct = (n) => setScan({ busy: true, pct: n }),
+        stub = (text) => SL.readStub(text, TODAY);
+      const got = /pdf$/i.test(file.type || file.name) ? await readPdf(file, pct, 2400, stub) : stub(await readPhoto(file, pct, 2400));
+      setScan(got ? { form: got, read: true } : { error: "We couldn't find pay on that one. Try another file or type it in." });
+    } catch (e) {
+      setScan({
+        error:
+          e.message === "password" ? "That PDF has a password. Add a screenshot of it instead."
+          : e.message === "image" ? "We couldn't open that file. Try a photo or a PDF."
+          : "The first one needs internet to download the reader.",
+      });
+    }
+  };
+  const form = scan && scan.form;
+  const field = (key, label, sub) => (
+    React.createElement('div', { className: "field", key: key,}
+      , React.createElement('label', null
+        , label
+        , sub && React.createElement('span', { className: "f-sub",}, sub)
+      )
+      , React.createElement(MoneyInput, { 'aria-label': label, defaultValue: centsToField(form[key]), onChange: (e) => (form[key] = C.parseDollars(e.target.value) || 0),} )
+    )
+  );
+  const scanBtn = (cls, text) => (
+    React.createElement('label', { className: cls + " filebtn",}
+      , React.createElement('input', { type: "file", accept: "image/*,application/pdf,.pdf", onChange: (e) => { read(e.target.files[0]); e.target.value = ""; },} )
+      , text
+    )
+  );
+  const scanCard = (
+    React.createElement('section', { className: "card setpage" ,}
+      , form ? (
+        React.createElement(React.Fragment, null
+          , React.createElement('h2', { className: "later-h",}, scan.read ? "Does this look right?" : "Copy these from your pay stub")
+          , React.createElement('p', { className: "dim",}, scan.read && !form.found ? "We didn't see a 401(k) line so check that one." : "Use the amounts for one check.")
+          , field("gross", "Pay before tax", "It is often called gross pay.")
+          , field("mine", "You put in")
+          , field("job", "Your job put in", "Leave it at 0 if your stub doesn't show it.")
+          , React.createElement('div', { className: "btn-row",}
+            , React.createElement('button', {
+              className: "act",
+              disabled: !form,
+              onClick: () => {
+                if (!(form.gross > 0)) return setScan({ ...scan, need: 1 });
+                act.put({ gross: form.gross, mine: Math.min(form.mine, form.gross), job: form.job, pay: (settings.paycheck || {}).amount || 0, on: form.on || TODAY, seen: 1 }, "Saved.");
+                setScan(null);
+              },}
+, "Save"
+
+            )
+            , React.createElement('button', { className: "act soft" , onClick: () => setScan(null),}, "Cancel"
+
+            )
+          )
+          , scan.need && React.createElement('p', { className: "fine",}, "Add your pay before tax first."     )
+        )
+      ) : (
+        React.createElement(React.Fragment, null
+          , React.createElement('h2', { className: "later-h",}, v.stale ? "Time for a new pay stub" : v.gross ? "Keep it current" : "Check for free money from your job")
+          , React.createElement('p', { className: "dim",}, v.gross ? (v.stale ? "Your numbers may be out of date." : "Add a new pay stub if you change what you put in.") : "A photo or PDF of your pay stub fills this in.", " It is read on this device and isn't kept."         )
+          , scan && scan.error && React.createElement('p', { className: "fine", role: "alert",}, scan.error)
+          , scan && scan.busy ? (
+            React.createElement('p', { className: "fine", role: "status",}, "Reading your pay stub"   , scan.pct ? " " + scan.pct + "%" : "", "…")
+          ) : (
+            React.createElement('div', { className: "btn-row",}
+              , scanBtn(v.gross && !v.stale ? "act soft" : "act", "Add a pay stub")
+              , React.createElement('button', { className: "act soft" , onClick: () => setScan({ form: { gross: L.gross || 0, mine: L.mine || 0, job: L.job || 0, found: true } }),}, "Type it in"
+
+              )
+            )
+          )
+        )
+      )
+    )
+  );
+  return (
+    React.createElement('div', null
+      , (v.bal || v.gross) && (
+        React.createElement('section', { className: "card setpage" ,}
+          , v.bal && (
+            React.createElement('div', { className: "laterbal",}
+              , React.createElement('span', { className: "dim",}, "For later" )
+              , React.createElement('strong', null, (v.bal.est ? "About " : "") + fmt0(v.bal.cents))
+              , React.createElement('p', { className: "dim",}, v.bal.live ? "Your bank keeps this current." : v.bal.est ? "Each check adds to the balance you typed." : "You typed this balance.", " It stays out of every other number."       )
+            )
+          )
+          , v.gross > 0 && (
+            React.createElement(React.Fragment, null
+              , React.createElement('h2', { className: "later-h",}, "Each check" )
+              , v.mine + v.job > 0 ? React.createElement(Split, { parts: [["You", v.mine, "need"], ["Your job", v.job, "stash"]].filter((x) => x[1] > 0),} ) : React.createElement('p', { className: "dim",}, "Nothing goes in yet."   )
+              , v.mine > 0 && React.createElement('p', { className: "dim",}, "You put in "   , pctText(v.pct), " of your pay before tax."     )
+              , v.moved && React.createElement('p', { className: "dim",}, "We updated this when your pay changed."      )
+            )
+          )
+        )
+      )
+      , (form || v.stale || !v.gross) && scanCard
+      , v.gross > 0 && !form && (
+        React.createElement('section', { className: "card setpage" , 'aria-label': "Your job's match"  ,}
+          , m.state === "ask-rate" && (
+            React.createElement(React.Fragment, null
+              , React.createElement('h2', { className: "later-h",}, "Does your job add money too?"     )
+              , React.createElement('p', { className: "dim",}, "This is called a match."    )
+              , React.createElement(Pick, { options: [["Same as I put in", 1], ["Half as much", 0.5], ["No", 0], ["Not sure", null]], onPick: (x) => act.put(x == null ? { upTo: -1 } : { rate: x }),} )
+            )
+          )
+          , m.state === "ask-top" && (
+            React.createElement(React.Fragment, null
+              , React.createElement('h2', { className: "later-h",}, "What is the most your job matches?"      )
+              , React.createElement('p', { className: "dim",}, "It's a percent of your pay and your plan's website shows it."           )
+              , React.createElement(Pick, { options: [2, 3, 4, 5, 6, 8, 10].map((x) => [x + "%", x]).concat([["Not sure", -1]]), onPick: (x) => act.put({ upTo: x }),} )
+            )
+          )
+          , m.state === "unsure" && (
+            React.createElement(React.Fragment, null
+              , React.createElement('h2', { className: "later-h",}, "Ask your job one question"    )
+              , React.createElement('p', { className: "dim",}, "“How much of my pay do you match?”"       )
+              , React.createElement(Pick, { options: [["I know it now", null]], onPick: () => act.put({ upTo: null, rate: null }),} )
+            )
+          )
+          , m.state === "gap" && (
+            React.createElement(React.Fragment, null
+              , React.createElement('h2', { className: "later-h",}, "Your job could add up to "      , fmt0(m.adds), " more a check"   )
+              , matchLines(v).map((t) => (
+                React.createElement('p', { className: "dim", key: t,}, t)
+              ))
+              , m.year > 0 && React.createElement('p', { className: "dim",}, "That is up to "    , fmt0(m.year), " a year you aren't getting now."      )
+              , React.createElement('p', { className: "dim",}, "You can change it on your plan's website."       )
+            )
+          )
+          , m.state === "full" && (
+            React.createElement(React.Fragment, null
+              , React.createElement('h2', { className: "later-h",}, "You get the full match"    )
+              , React.createElement('p', { className: "dim",}, v.job > 0 ? "Your job adds " + fmt0(v.job) + " each check." : "You put in enough to get all of it.")
+            )
+          )
+          , m.state === "none" && (
+            React.createElement(React.Fragment, null
+              , React.createElement('h2', { className: "later-h",}, "Your job doesn't match"   )
+              , React.createElement('p', { className: "dim",}, "What you put in is still yours for later."        )
+            )
+          )
+          , /^(gap|full|none)$/.test(m.state) && React.createElement(Pick, { options: [["Change my answer", null]], onPick: () => act.put({ upTo: null, rate: null }),} )
+        )
+      )
+      , v.gross > 0 && !form && v.checks > 0 && (
+        React.createElement('section', { className: "card setpage" , 'aria-label': "Saver's Match" ,}
+          , !L.status ? (
+            React.createElement(React.Fragment, null
+              , React.createElement('h2', { className: "later-h",}, "The government may add money too"     )
+              , React.createElement('p', { className: "dim",}, "The Saver's Match starts in 2027. How do you file taxes?"          )
+              , React.createElement(Pick, { options: [["On my own", "single"], ["Married together", "couple"], ["Head of household", "head"]], onPick: (x) => act.put({ status: x }),} )
+            )
+          ) : (
+            React.createElement(React.Fragment, null
+              , React.createElement('h2', { className: "later-h",}, v.savers ? (v.savers.now >= 500 ? "The government may add about " + fmt0(v.savers.now) + " a year" : "The government may add money too") : "Your pay is above the limit for the Saver's Match")
+              , v.savers ? (
+                React.createElement(React.Fragment, null
+                  , v.savers.now < v.savers.most && React.createElement('p', { className: "dim",}, "Putting in $2,000 a year could get you "        , fmt0(v.savers.most), ".")
+                  , L.status === "couple" && React.createElement('p', { className: "dim",}, "This counts only your pay so a partner's pay can lower it."           )
+                  , React.createElement('p', { className: "dim",}, "You claim it on your 2027 tax return. Students and dependents can't get it."             )
+                )
+              ) : (
+                React.createElement('p', { className: "dim",}, "It ends at "   , fmt0(SL.SAVERS[L.status][1] * 100), " a year in 2027."    )
+              )
+              , React.createElement('div', { className: "btn-row picks" ,}
+                , React.createElement('a', { className: "act soft" , href: "https://www.irs.gov/newsroom/planning-to-save-for-retirement-in-2027-what-to-know-about-the-savers-match", target: "_blank", rel: "noopener noreferrer" ,}, "Read the rules"
+
+                )
+                , React.createElement('button', { className: "act soft" , onClick: () => act.put({ status: null }),}, "Change how I file"
+
+                )
+              )
+            )
+          )
+        )
+      )
+      , !form && !v.stale && v.gross > 0 && scanCard
+      , (!v.bal || !v.bal.live || accounts.length > 0) && (
+        React.createElement('section', { className: "card setpage" ,}
+          , accounts.map((name) => (
+            React.createElement('div', { className: "field", key: name,}
+              , React.createElement('label', null
+                , name
+                , React.createElement('span', { className: "f-sub",}, "Can you use this money today?"     )
+              )
+              , React.createElement('select', { className: "statepick", 'aria-label': name, value: live.includes(name) ? "later" : "now", onChange: (e) => act.put({ accts: { ...(L.accts || {}), [name]: e.target.value === "later" ? 1 : 0 } }),}
+                , React.createElement('option', { value: "later",}, "For later" )
+                , React.createElement('option', { value: "now",}, "Use now" )
+              )
+            )
+          ))
+          , !(v.bal && v.bal.live) && (
+            React.createElement('div', { className: "field",}
+              , React.createElement('label', null, "Balance"
+                , React.createElement('span', { className: "f-sub",}, "Type it once and each check adds to it."        )
+              )
+              , React.createElement(MoneyInput, {
+                key: "lb" + rev,
+                'aria-label': "Balance",
+                defaultValue: centsToField(v.bal ? v.bal.cents : 0),
+                onBlur: (e) => {
+                  const c = C.parseDollars(e.target.value) || 0;
+                  if (c !== (v.bal ? v.bal.cents : 0)) act.put({ bal: c > 0 ? { cents: c, at: TODAY } : null, seen: 1 });
+                },}
+              )
+            )
+          )
+        )
+      )
+      , (v.bal || v.gross) && (
+        React.createElement('details', { className: "card setpage hint-more needit"   ,}
+          , React.createElement('summary', null, "What if I need it?"    )
+          , React.createElement('p', { className: "dim",}, "Taking out $1,000 could leave you about "       , fmt0(SL.early(100000, v.rate == null ? 0.12 : v.rate)), ".")
+          , React.createElement('p', { className: "dim",}, "That is after a 10% early tax"      , v.rate === 0 ? "" : " and about " + Math.round((v.rate == null ? 0.12 : v.rate) * 100) + "% income tax", ". State tax can take more."     )
+          , React.createElement('p', { className: "dim",}, "Most people pay the early tax before age 59½."        )
+          , React.createElement('p', { className: "dim",}, "Some plans allow one $1,000 emergency withdrawal a year without it."          )
+          , React.createElement('p', { className: "dim",}, "Some plans also lend you up to half of what is yours. You usually pay it back within five years."                   )
+          , React.createElement('p', { className: "dim",}, "Ask your plan first because each one is different."        )
+        )
+      )
+      , React.createElement('p', { className: "fine",}, "These are estimates and not financial advice."      )
     )
   );
 }
@@ -12757,7 +13364,7 @@ function PartDetail({ part, m, n, panel, close, openAsk, find, setTab, month }) 
     act = ["Change your floor", () => openSettings(setTab, "safety")];
   } else {
     const d = part.usual == null ? null : part.cents - part.usual;
-    const share = Math.round((part.cents / m.spent) * 100) + "% of what went out";
+    const share = Math.round((part.cents / Math.max(1, m.spent - m.parts.reduce((s, x) => (x.key === "_stash" ? s + x.cents : s), 0))) * 100) + "% of what you spent";
     line =
       key === "_stash"
         ? "You paid yourself first " + (cycle ? "this cycle." : m.past ? "in " + monthLabel(month) + "." : "this month.")
@@ -12851,11 +13458,10 @@ function DayGrid({ src, n, m, month }) {
 }
 // Net per month (money in minus money out) as columns from one zero line. The
 // sign is always printed, so it never rests on color alone.
-function NetChart({ income, txns, dataMonths, month, setMonth }) {
+function NetChart({ src, dataMonths, month, setMonth }) {
   const rows = dataMonths.slice(-6).map((m) => {
-    const inc = C.monthIncome(income, m),
-      net = C.netForMonth(income, txns, m);
-    return { m, net, inc, out: inc - net };
+    const k = I.kept(src, m);
+    return { m, net: k.kept, inc: k.in, out: k.spent, stash: Math.max(0, k.stashed) };
   });
   const maxPos = Math.max(0, ...rows.map((d) => d.net));
   const maxNeg = Math.max(0, ...rows.map((d) => -d.net));
@@ -12864,7 +13470,7 @@ function NetChart({ income, txns, dataMonths, month, setMonth }) {
   const zeroY = Math.round((H * maxPos) / span);
   const signed = (c) => (c > 0 ? "+" : c < 0 ? "\u2212" : "") + fmt0(Math.abs(c));
   return (
-    React.createElement('div', { className: "netchart", role: "group", 'aria-label': "Money in minus money out by month"      ,}
+    React.createElement('div', { className: "netchart", role: "group", 'aria-label': "Money you kept by month"    ,}
       , React.createElement('div', { className: "nc-plot", style: { height: H, marginBottom: maxNeg > 0 ? 22 : 0 },}
         , React.createElement('div', { className: "nc-zero", style: { top: zeroY }, 'aria-hidden': "true",} )
         , rows.map((d) => {
@@ -12877,10 +13483,12 @@ function NetChart({ income, txns, dataMonths, month, setMonth }) {
               type: "button",
               className: "nc-col" + (sel ? " on" : "") + (neg ? " neg" : ""),
               'aria-pressed': sel,
-              'aria-label': monthLabel(d.m) + " " + signed(d.net) + " with " + fmt0(d.inc) + " in and " + fmt0(d.out) + " out",
+              'aria-label': monthLabel(d.m) + " " + signed(d.net) + " with " + fmt0(d.inc) + " in and " + fmt0(d.out) + " spent" + (d.stash > 0 ? " and " + fmt0(d.stash) + " stashed" : ""),
               onClick: () => setMonth(d.m),}
 
-              , React.createElement('span', { className: "nc-bar", style: { top: neg ? zeroY : zeroY - h, height: h },} )
+              , React.createElement('span', { className: "nc-bar", style: { top: neg ? zeroY : zeroY - h, height: h },}
+                , !neg && d.stash > 0 && React.createElement('i', { style: { height: Math.min(100, (d.stash / Math.max(1, d.net)) * 100) + "%" },} )
+              )
               , (sel || rows.length < 5) && (
                 React.createElement('span', { className: "nc-val", style: { top: neg ? zeroY + h + 4 : zeroY - h - 21 },}
                   , signed(d.net)
@@ -12964,7 +13572,7 @@ function MoneyMap(p) {
               ? monthLabel(month) + " went over by " + wholeUp(m.short) + "."
               : "You are " + wholeUp(m.short) + " short of your bills" + (n.floor > 0 && n.horizon !== "month" ? " and floor." : ".")
             : m.past
-              ? "This is all of " + monthLabel(month) + "."
+              ? asideC > 0 ? "You stashed " + fmt0(asideC) + " in " + monthLabel(month) + "." : "This is all of " + monthLabel(month) + "."
               : cycle
                 ? "This starts at your last payday on " + shortDay(m.period.start) + "."
                 : "This is " + monthLabel(month) + " so far."
@@ -13021,10 +13629,10 @@ function MoneyMap(p) {
           , React.createElement('h2', { className: "card-h2", id: "nc-h",}, "Month by month"
 
           )
-          , React.createElement('p', { className: "dim", style: { marginTop: 4 },}, "Bars show money in minus money out."
-
+          , React.createElement('p', { className: "dim", style: { marginTop: 4 },}, "Bars show what you kept each month."
+                  , dataMonths.slice(-6).some((x) => I.kept(src, x).stashed > 0) && " The gold part is what you stashed."
           )
-          , React.createElement(NetChart, { ...{ income, txns, dataMonths, month }, setMonth: openMonth,} )
+          , React.createElement(NetChart, { ...{ src, dataMonths, month }, setMonth: openMonth,} )
           , React.createElement('div', { className: "sumline",}
             , React.createElement('span', null
               , React.createElement('b', null, fmt0(inC)), " in"
@@ -14489,8 +15097,7 @@ function loadTesseract() {
   }
   return loadTesseract._p;
 }
-function preprocessImage(img) {
-  const MAX = 1600;
+function preprocessImage(img, MAX = 1600) {
   const scale = Math.min(1, MAX / Math.max(img.width, img.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(img.width * scale);
@@ -14506,6 +15113,100 @@ function preprocessImage(img) {
   }
   ctx.putImageData(d, 0, 0);
   return canvas;
+}
+// Text from a photo, read on this device. onPct is called while it works.
+async function readPhoto(file, onPct, size) {
+  await loadTesseract();
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = () => rej(new Error("image"));
+      i.src = url;
+    });
+    return await readCanvas(preprocessImage(img, size), onPct, size);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+async function readCanvas(canvas, onPct, size) {
+  const T = await loadTesseract();
+  const worker = await T.createWorker("eng", 1, {
+    logger: (m) => m.status === "recognizing text" && onPct && onPct(Math.round((m.progress || 0) * 100)),
+  });
+  try {
+    // keeps a label and its numbers on one line
+    if (size) await worker.setParameters({ tessedit_pageseg_mode: "6", preserve_interword_spaces: "1" });
+    return (await worker.recognize(canvas)).data.text || "";
+  } finally {
+    await worker.terminate();
+  }
+}
+// pdf.js, pinned and hash-checked like Tesseract. An import can't carry a hash, so
+// the two files are fetched with one and run from memory.
+const PDF_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
+const PDF_SRI = "sha384-z/XbAtvhBXJoK+yvYimnFuTCF6/2wTCDSIFD09/HtIfwFtvDKOMdAe5Z3wOChkmW";
+const PDF_WORKER_SRI = "sha384-vbNBYP03jHFPlgtK4qSXtazEmGfmpTWlSsfq9OiU20MroW/Q9TbaEXiM7PpeWg+6";
+function loadPdf() {
+  if (!loadPdf._p) {
+    const get = async (name, integrity) => {
+      const r = await fetch(PDF_BASE + name, { integrity });
+      if (!r.ok) throw new Error("cdn");
+      return URL.createObjectURL(new Blob([await r.blob()], { type: "text/javascript" }));
+    };
+    loadPdf._p = Promise.all([get("pdf.min.mjs", PDF_SRI), get("pdf.worker.min.mjs", PDF_WORKER_SRI)])
+      .then(async ([lib, worker]) => {
+        const pdf = await import(lib);
+        pdf.GlobalWorkerOptions.workerSrc = worker;
+        return pdf;
+      })
+      .catch(() => {
+        loadPdf._p = null;
+        throw new Error("cdn");
+      });
+  }
+  return loadPdf._p;
+}
+// The text of a PDF's first pages, line by line. A page that is only a picture is
+// read like a photo. `done(text)` stops early once a page has what is needed.
+async function readPdf(file, onPct, size, done) {
+  const pdf = await loadPdf();
+  const task = pdf.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false });
+  try {
+    const doc = await task.promise.catch((e) => {
+      throw new Error(e && e.name === "PasswordException" ? "password" : "image");
+    });
+    for (let n = 1; n <= Math.min(4, doc.numPages); n++) {
+      const page = await doc.getPage(n);
+      const lines = [];
+      (await page.getTextContent()).items.forEach((t) => {
+        if (!t.str || !t.str.trim()) return;
+        const x = t.transform[4], y = t.transform[5], h = Math.abs(t.transform[3]) || 8;
+        const line = lines.find((l) => Math.abs(l.y - y) < h * 0.5);
+        if (line) line.t.push([x, t.str]);
+        else lines.push({ y, t: [[x, t.str]] });
+      });
+      let text = lines
+        .sort((a, b) => b.y - a.y)
+        .map((l) => l.t.sort((a, b) => a[0] - b[0]).map((t) => t[1]).join(" "))
+        .join("\n");
+      if (text.length < 40) {
+        const one = page.getViewport({ scale: 1 }),
+          view = page.getViewport({ scale: size / Math.max(one.width, one.height) });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(view.width);
+        canvas.height = Math.round(view.height);
+        await page.render({ canvasContext: canvas.getContext("2d"), viewport: view }).promise;
+        text = await readCanvas(canvas, onPct, size);
+      }
+      const got = done(text);
+      if (got) return got;
+    }
+    return null;
+  } finally {
+    task.destroy();
+  }
 }
 function AddSheet({
   month,
@@ -14638,35 +15339,14 @@ function AddSheet({
         progress: 0,
         msg: "Getting the reader (one-time download)\u2026",
       });
-      const T = await loadTesseract();
-      const url = URL.createObjectURL(file);
-      const img = await new Promise((res, rej) => {
-        const i = new Image();
-        i.onload = () => res(i);
-        i.onerror = rej;
-        i.src = url;
-      });
-      const canvas = preprocessImage(img);
-      URL.revokeObjectURL(url);
-      setScan({
-        phase: "reading",
-        progress: 0,
-        msg: "Reading the image on your phone\u2026",
-      });
-      const worker = await T.createWorker("eng", 1, {
-        logger: (m) => {
-          if (m.status === "recognizing text") {
-            setScan({
-              phase: "reading",
-              progress: Math.round((m.progress || 0) * 100),
-              msg: "Reading the image on your phone\u2026",
-            });
-          }
-        },
-      });
-      const out = await worker.recognize(canvas);
-      await worker.terminate();
-      handleParsed(out.data.text || "");
+      const text = await readPhoto(file, (progress) =>
+        setScan({
+          phase: "reading",
+          progress,
+          msg: "Reading the image on your phone\u2026",
+        }),
+      );
+      handleParsed(text);
     } catch (e) {
       setScan({
         phase: "error",
@@ -15098,6 +15778,7 @@ function Settings(p) {
       window.runInsightTests && window.runInsightTests(I, C),
       window.runWatchTests && window.runWatchTests(W, PD, C, I),
       window.runPaydayTests && window.runPaydayTests(PD, C, I),
+      window.runLaterTests && window.runLaterTests(SL, PL),
       window.runPlaceTests && window.runPlaceTests(PL, I),
     ].filter(Boolean);
     setCheck({
@@ -15142,7 +15823,7 @@ function Settings(p) {
   // One level: a list of rows; each opens its own page with a back button.
   // stash.open / stash.reconnect deep links (Home checklist, Reconnect) land
   // straight on the right page.
-  const LINK_TO_PAGE = { plan: "income", savings: "savings", safety: "safety", bills: "bills", banks: "banks", privacy: "lock" };
+  const LINK_TO_PAGE = { later: "later", plan: "income", savings: "savings", safety: "safety", bills: "bills", banks: "banks", privacy: "lock" };
   const [page, setPageRaw] = useState(() => (reconnOpen ? "banks" : LINK_TO_PAGE[openGroup] || null));
   const setPage = (pg) => {
     setPageRaw(pg);
@@ -15170,6 +15851,7 @@ function Settings(p) {
       : "Not synced from this device yet";
   const plan = useMemo(() => (now.empty ? null : I.plan(p.src, now)), [p.src, now]);
   const payAuto = PD.on(p.data.settings, p.found);
+  const later = laterView(settings);
   const PAGES = {
     income: {
       title: "Income & payday",
@@ -15201,6 +15883,10 @@ function Settings(p) {
         ((settings.balanceFloor || 0) > 0 ? fmt0(settings.balanceFloor) + " floor · " : "") +
         (plan && plan.steps.length ? plan.met + " of " + plan.steps.length + " steps saved" : settings.targetRunway + "-month goal"),
     },
+    later: {
+      title: "401(k) & later money",
+      cap: later.bal ? (later.bal.est ? "about " : "") + fmt0(later.bal.cents) : later.gross ? pctText(later.pct) + " of your pay" : "check your match",
+    },
     bills: {
       title: "Bills",
       cap: (settings.commitments || []).length
@@ -15225,7 +15911,7 @@ function Settings(p) {
     about: { title: "About & self-check", cap: "build " + BUILD_ID },
   };
   const GROUPS = [
-    ["Your plan", ["income", "savings", "safety", "bills"]],
+    ["Your plan", ["income", "savings", "safety", "bills", "later"]],
     ["Banks & sync", ["banks", "sync"]],
     ["Privacy & security", ["lock", "data"]],
     ["App", ["display", "about"]],
@@ -15290,6 +15976,7 @@ function Settings(p) {
         !now.empty && React.createElement('p', { className: "fine",}, "Nothing extra fits before "    , horizonEnd(now), ".")
       )
       , React.createElement(SavingsLine, { src: p.src,} )
+      , later.has && React.createElement(LaterCard, { v: later, onClick: () => setPage("later"),} )
     )
   );
   if (!page || !PAGES[page])
@@ -15326,6 +16013,7 @@ function Settings(p) {
         , React.createElement('span', { 'aria-hidden': "true",}, "‹"), " Back"
       )
       , React.createElement('h1', { className: "screen-title",}, PAGES[page].title)
+      , page === "later" && React.createElement(LaterPage, { p: p,} )
       , page === "income" && (
         React.createElement('section', { className: "card setpage" ,}
           , React.createElement('div', { className: "field",}

@@ -15,7 +15,12 @@ function Main({
   const { overrides, sinkingFunds } = data;
   // A paycheck found in the deposits is laid over the saved one, never written.
   const found = useMemo(() => PD.find({ today: TODAY, income: data.income }), [data.income]);
-  const settings = useMemo(() => PD.apply(data.settings, found), [data.settings, found]);
+  // The same goes for retirement money: it is split off the savings balance here.
+  const settings = useMemo(() => {
+    const s = PD.apply(data.settings, found),
+      a = s.savingsAnchor;
+    return a && (a.later > 0 || a.only) ? { ...s, savingsAnchor: SL.anchor(a), laterAnchor: { cents: a.later || 0, asOf: a.asOf, names: a.names || [] } } : s;
+  }, [data.settings, found]);
   // Investments is added here and not saved, so an older copy of the app on
   // another device can never sync it away.
   const categories = useMemo(() => PL.withInvest(data.categories), [data.categories]);
@@ -888,10 +893,15 @@ function Main({
           if (ac && ac.name && ac.kind) kindByName[ac.name] = ac.kind;
         }),
       );
+      // some banks list a pension as plain cash and it is not money to spend
+      const later = SL.isLater(a, (settings.later || {}).accts);
+      if (known[a] === "bank" && later) adds[a] = "save";
       if (!known[a])
         adds[a] =
           kindByName[a] === "credit"
             ? "credit"
+            : later
+            ? "save"
             : kindByName[a] === "save"
               ? "save"
               : /\b(loan|mortgage|student|heloc|auto\s*loan)\b/i.test(a)
@@ -1007,8 +1017,13 @@ function Main({
       haveBank = false;
     let save = 0,
       saveInv = 0, // the invested part
+      later = 0, // retirement accounts, still inside save and saveInv
+      laterInv = 0,
+      names = [],
+      saveNow = false, // is there an account that is not for later?
       saveTs = 0,
       haveSave = false;
+    const accts = (settings.later || {}).accts;
     sfBal.forEach((b) => {
       if (!b || !b.account) return;
       if (gate && !live[b.account]) return; // skip disconnected accounts
@@ -1023,7 +1038,13 @@ function Main({
       if (roles[b.account] === "save") {
         haveSave = true;
         save += cents;
-        if (cents > 0 && PL.investAccount(b.account)) saveInv += cents;
+        const inv = cents > 0 && PL.investAccount(b.account);
+        if (inv) saveInv += cents;
+        if (SL.isLater(b.account, accts)) {
+          names.push(b.account);
+          if (cents > 0) later += cents;
+          if (inv) laterInv += cents;
+        } else saveNow = true;
         saveTs = Math.max(saveTs, ts);
       }
     });
@@ -1033,11 +1054,11 @@ function Main({
       return dd.getFullYear() + "-" + p(dd.getMonth() + 1) + "-" + p(dd.getDate());
     };
     const curB = settings.bankAnchor || {},
-      curS = settings.savingsAnchor || {};
+      curS = data.settings.savingsAnchor || {};
     // update on a newer reading OR when the live total changed (e.g. a
     // disconnect lowered it) — so the balance never stays stuck high.
     const upB = haveBank && (bankTs > (curB._ts || 0) || bank !== curB.cents);
-    const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents || saveInv !== (curS.inv || 0));
+    const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents || saveInv !== (curS.inv || 0) || later !== (curS.later || 0) || names.join() !== (curS.names || []).join());
     if (!upB && !upS) return;
     setData((d) => ({
       ...d,
@@ -1057,6 +1078,7 @@ function Main({
               savingsAnchor: {
                 cents: save,
                 inv: saveInv,
+                ...(names.length ? { later, laterInv, names, only: saveNow ? 0 : 1 } : {}),
                 asOf: iso(saveTs || Date.now()),
                 _ts: Math.max(saveTs, curS._ts || 0),
               },
@@ -1064,7 +1086,7 @@ function Main({
           : {}),
       },
     }));
-  }, [sfBal, data.sfMap, settings.bankLinks, settings.bankAnchor, settings.savingsAnchor, setData]);
+  }, [sfBal, data.sfMap, settings.bankLinks, settings.bankAnchor, data.settings.savingsAnchor, settings.later, setData]);
   // Balance history: each nightly pull is a commit — git history of the
   // inbox file is a day-by-day balance series. Ingest unseen commits into
   // data.sfHist { "YYYY-MM-DD": { bank, save } } (synced, capped).
@@ -2647,7 +2669,7 @@ function Main({
     const id = addTxn({ date: TODAY, merchant: "Stashed", amount: (cents / 100).toFixed(2), categoryId: sc ? sc.id : null });
     if (!id) return;
     buzz([8, 30, 8]);
-    say(bankTruth ? "Now move " + moneyTight(cents) + " in your bank app." : moneyTight(cents) + " stashed.", () => deleteTxn(id, true));
+    say(bankTruth ? "Now move " + moneyTight(cents) + " in your bank app." : "Nice! Your stash is now " + fmt0(savedTotal + cents) + ".", () => deleteTxn(id, true));
   };
   // Open Activity on one part of the map: { key, name } over { start, end }.
   const find = (part, period) => {

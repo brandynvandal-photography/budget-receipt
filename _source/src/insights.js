@@ -595,7 +595,8 @@
     if (past) {
       var left = C.monthIncome(p.income || [], month) - C.monthSpend(p.txns || [], month);
       if (left > 0) parts.push({ key: "free", kind: "free", name: "Left over", cents: left });
-      short = Math.max(0, -left);
+      // money that was stashed was kept, so it never makes a month go over
+      short = Math.max(0, -left - cats.reduce(function (s, c) { return c.kind === "stash" ? s + c.cents : s; }, 0));
     } else {
       // Only real money gets a tile: when free is negative the bank itself
       // is split between the bills and the floor, and the gap is reported.
@@ -613,6 +614,14 @@
       period: period, past: !!past, parts: parts, spent: spent, short: short,
       total: parts.reduce(function (s, c) { return s + c.cents; }, 0),
     };
+  }
+  // What a month kept: everything that came in and was not spent. Stashed money
+  // counts as kept. stashed is the part of it that was put away.
+  function kept(p, month) {
+    var byId = indexCats(p.categories), inn = C.monthIncome(p.income || [], month), stashed = 0;
+    (p.txns || []).forEach(function (t) { if (counts(t) && t.date.slice(0, 7) === month && kindOf(byId[t.categoryId]) === "stash") stashed += t.amount; });
+    var spent = C.monthSpend(p.txns || [], month) - stashed;
+    return { in: inn, spent: spent, stashed: stashed, kept: inn - spent };
   }
   // Squarified treemap in a w × h box: bigger amount, bigger tile.
   function blocks(parts, w, h) {
@@ -974,7 +983,7 @@
   root.BudgetInsights = {
     upcoming: upcoming, landing: landing, isEveryday: isEveryday, counts: counts, placeKey: placeKey,
     addDays: addDays, dayDiff: dayDiff, addMonths: addMonths, kindOf: kindOf, lastPayday: lastPayday,
-    periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, plan: plan, planDue: planDue, reach: reach, byCategory: byCategory, map: map,
+    periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, plan: plan, planDue: planDue, reach: reach, byCategory: byCategory, map: map, kept: kept,
     blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim, cleanName: cleanName,
     covers: covers, stashLine: stashLine, cap: cap, spentToday: spentToday,
   };

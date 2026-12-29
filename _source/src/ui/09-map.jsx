@@ -184,7 +184,7 @@ function PartDetail({ part, m, n, panel, close, openAsk, find, setTab, month }) 
     act = ["Change your floor", () => openSettings(setTab, "safety")];
   } else {
     const d = part.usual == null ? null : part.cents - part.usual;
-    const share = Math.round((part.cents / m.spent) * 100) + "% of what went out";
+    const share = Math.round((part.cents / Math.max(1, m.spent - m.parts.reduce((s, x) => (x.key === "_stash" ? s + x.cents : s), 0))) * 100) + "% of what you spent";
     line =
       key === "_stash"
         ? "You paid yourself first " + (cycle ? "this cycle." : m.past ? "in " + monthLabel(month) + "." : "this month.")
@@ -278,11 +278,10 @@ function DayGrid({ src, n, m, month }) {
 }
 // Net per month (money in minus money out) as columns from one zero line. The
 // sign is always printed, so it never rests on color alone.
-function NetChart({ income, txns, dataMonths, month, setMonth }) {
+function NetChart({ src, dataMonths, month, setMonth }) {
   const rows = dataMonths.slice(-6).map((m) => {
-    const inc = C.monthIncome(income, m),
-      net = C.netForMonth(income, txns, m);
-    return { m, net, inc, out: inc - net };
+    const k = I.kept(src, m);
+    return { m, net: k.kept, inc: k.in, out: k.spent, stash: Math.max(0, k.stashed) };
   });
   const maxPos = Math.max(0, ...rows.map((d) => d.net));
   const maxNeg = Math.max(0, ...rows.map((d) => -d.net));
@@ -291,7 +290,7 @@ function NetChart({ income, txns, dataMonths, month, setMonth }) {
   const zeroY = Math.round((H * maxPos) / span);
   const signed = (c) => (c > 0 ? "+" : c < 0 ? "\u2212" : "") + fmt0(Math.abs(c));
   return (
-    <div className="netchart" role="group" aria-label="Money in minus money out by month">
+    <div className="netchart" role="group" aria-label="Money you kept by month">
       <div className="nc-plot" style={{ height: H, marginBottom: maxNeg > 0 ? 22 : 0 }}>
         <div className="nc-zero" style={{ top: zeroY }} aria-hidden="true" />
         {rows.map((d) => {
@@ -304,10 +303,12 @@ function NetChart({ income, txns, dataMonths, month, setMonth }) {
               type="button"
               className={"nc-col" + (sel ? " on" : "") + (neg ? " neg" : "")}
               aria-pressed={sel}
-              aria-label={monthLabel(d.m) + " " + signed(d.net) + " with " + fmt0(d.inc) + " in and " + fmt0(d.out) + " out"}
+              aria-label={monthLabel(d.m) + " " + signed(d.net) + " with " + fmt0(d.inc) + " in and " + fmt0(d.out) + " spent" + (d.stash > 0 ? " and " + fmt0(d.stash) + " stashed" : "")}
               onClick={() => setMonth(d.m)}
             >
-              <span className="nc-bar" style={{ top: neg ? zeroY : zeroY - h, height: h }} />
+              <span className="nc-bar" style={{ top: neg ? zeroY : zeroY - h, height: h }}>
+                {!neg && d.stash > 0 && <i style={{ height: Math.min(100, (d.stash / Math.max(1, d.net)) * 100) + "%" }} />}
+              </span>
               {(sel || rows.length < 5) && (
                 <span className="nc-val" style={{ top: neg ? zeroY + h + 4 : zeroY - h - 21 }}>
                   {signed(d.net)}
@@ -391,7 +392,7 @@ function MoneyMap(p) {
               ? monthLabel(month) + " went over by " + wholeUp(m.short) + "."
               : "You are " + wholeUp(m.short) + " short of your bills" + (n.floor > 0 && n.horizon !== "month" ? " and floor." : ".")
             : m.past
-              ? "This is all of " + monthLabel(month) + "."
+              ? asideC > 0 ? "You stashed " + fmt0(asideC) + " in " + monthLabel(month) + "." : "This is all of " + monthLabel(month) + "."
               : cycle
                 ? "This starts at your last payday on " + shortDay(m.period.start) + "."
                 : "This is " + monthLabel(month) + " so far."}
@@ -449,9 +450,9 @@ function MoneyMap(p) {
             Month by month
           </h2>
           <p className="dim" style={{ marginTop: 4 }}>
-            Bars show money in minus money out.
+            Bars show what you kept each month.{dataMonths.slice(-6).some((x) => I.kept(src, x).stashed > 0) && " The gold part is what you stashed."}
           </p>
-          <NetChart {...{ income, txns, dataMonths, month }} setMonth={openMonth} />
+          <NetChart {...{ src, dataMonths, month }} setMonth={openMonth} />
           <div className="sumline">
             <span>
               <b>{fmt0(inC)}</b> in

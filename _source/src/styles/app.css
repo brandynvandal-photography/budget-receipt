@@ -192,6 +192,15 @@ button.hero:active{transform:scale(.98)}
 .week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end;margin-top:14px;font-size:12px;text-align:center;color:var(--ink2)}
 .week i{display:block;border-radius:6px;background:rgb(var(--spend)/.75);margin-bottom:4px}
 .tip .split{margin-top:12px}
+.latercard{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;text-align:left;border:0;padding:16px 18px;margin-top:14px;color:inherit;font:inherit;cursor:pointer}
+.latercard span span{display:block}.latercard strong{display:block;font:500 24px/1.2 var(--display,inherit)}
+.laterbal strong{display:block;font:500 40px/1.15 var(--display,inherit);letter-spacing:-.03em}
+.later-h{font-size:20px;margin:6px 0 4px}.setpage .dim+.dim{margin-top:6px}
+.setpage .btn-row .act{margin-top:0}.picks a.act{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.filebtn{position:relative;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.filebtn input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.filebtn:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.needit summary{list-style-position:inside;display:flex;align-items:center}
 .netsteps-h{font-size:17px;margin:18px 0 4px}
 .netsteps{list-style:none;margin:0;padding:0}
 .netsteps li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;align-items:start;padding:10px 0;font-weight:500}
@@ -238,6 +247,7 @@ button.hero:active{transform:scale(.98)}
 .nc-col{position:relative;height:100%;padding:0;border:0;border-radius:14px;background:none}
 .nc-col.on{background:var(--glass)}
 .nc-bar{position:absolute;left:50%;width:min(28px,60%);transform:translateX(-50%);background:rgb(var(--stash)/.75);border-radius:9px 9px 3px 3px}
+.nc-bar{overflow:hidden}.nc-bar i{position:absolute;left:0;right:0;bottom:0;background:rgb(var(--coin))}
 .nc-col.neg .nc-bar{background:rgb(var(--spend)/.8);border-radius:3px 3px 9px 9px}
 .nc-val{position:absolute;left:50%;transform:translateX(-50%);font-size:var(--t-caption);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none}
 .nc-axis{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;margin-top:8px;text-align:center;font-size:var(--t-caption);color:var(--ink2)}

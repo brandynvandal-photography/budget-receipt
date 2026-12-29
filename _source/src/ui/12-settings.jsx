@@ -116,6 +116,7 @@ function Settings(p) {
       window.runInsightTests && window.runInsightTests(I, C),
       window.runWatchTests && window.runWatchTests(W, PD, C, I),
       window.runPaydayTests && window.runPaydayTests(PD, C, I),
+      window.runLaterTests && window.runLaterTests(SL, PL),
       window.runPlaceTests && window.runPlaceTests(PL, I),
     ].filter(Boolean);
     setCheck({
@@ -160,7 +161,7 @@ function Settings(p) {
   // One level: a list of rows; each opens its own page with a back button.
   // stash.open / stash.reconnect deep links (Home checklist, Reconnect) land
   // straight on the right page.
-  const LINK_TO_PAGE = { plan: "income", savings: "savings", safety: "safety", bills: "bills", banks: "banks", privacy: "lock" };
+  const LINK_TO_PAGE = { later: "later", plan: "income", savings: "savings", safety: "safety", bills: "bills", banks: "banks", privacy: "lock" };
   const [page, setPageRaw] = useState(() => (reconnOpen ? "banks" : LINK_TO_PAGE[openGroup] || null));
   const setPage = (pg) => {
     setPageRaw(pg);
@@ -188,6 +189,7 @@ function Settings(p) {
       : "Not synced from this device yet";
   const plan = useMemo(() => (now.empty ? null : I.plan(p.src, now)), [p.src, now]);
   const payAuto = PD.on(p.data.settings, p.found);
+  const later = laterView(settings);
   const PAGES = {
     income: {
       title: "Income & payday",
@@ -219,6 +221,10 @@ function Settings(p) {
         ((settings.balanceFloor || 0) > 0 ? fmt0(settings.balanceFloor) + " floor · " : "") +
         (plan && plan.steps.length ? plan.met + " of " + plan.steps.length + " steps saved" : settings.targetRunway + "-month goal"),
     },
+    later: {
+      title: "401(k) & later money",
+      cap: later.bal ? (later.bal.est ? "about " : "") + fmt0(later.bal.cents) : later.gross ? pctText(later.pct) + " of your pay" : "check your match",
+    },
     bills: {
       title: "Bills",
       cap: (settings.commitments || []).length
@@ -243,7 +249,7 @@ function Settings(p) {
     about: { title: "About & self-check", cap: "build " + BUILD_ID },
   };
   const GROUPS = [
-    ["Your plan", ["income", "savings", "safety", "bills"]],
+    ["Your plan", ["income", "savings", "safety", "bills", "later"]],
     ["Banks & sync", ["banks", "sync"]],
     ["Privacy & security", ["lock", "data"]],
     ["App", ["display", "about"]],
@@ -308,6 +314,7 @@ function Settings(p) {
         !now.empty && <p className="fine">Nothing extra fits before {horizonEnd(now)}.</p>
       )}
       <SavingsLine src={p.src} />
+      {later.has && <LaterCard v={later} onClick={() => setPage("later")} />}
     </div>
   );
   if (!page || !PAGES[page])
@@ -344,6 +351,7 @@ function Settings(p) {
         <span aria-hidden="true">‹</span> Back
       </button>
       <h1 className="screen-title">{PAGES[page].title}</h1>
+      {page === "later" && <LaterPage p={p} />}
       {page === "income" && (
         <section className="card setpage">
           <div className="field">

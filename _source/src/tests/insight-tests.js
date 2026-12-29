@@ -331,6 +331,12 @@
     eq("a charge after cancelling is flagged first", run(monthly("Tunebox", [11.99, 11.99, 11.99], 22), cx).tips[0].type, "again");
     eq("silence after cancelling is money kept", run(monthly("Tunebox", [11.99, 11.99, 11.99], 22, "fun", "2026-09").concat(tx("2026-11-02", 9, "gro", "Market")), cx).tips.map(function (t) { return [t.type, t.cents]; }), [["stopped", 1199]]);
     eq("silence with no other purchases proves nothing", run(monthly("Tunebox", [11.99, 11.99, 11.99], 22, "fun", "2026-09"), cx).tips, []);
+    var kp = { today: "2026-11-14", settings: {}, categories: [{ id: "g", class: "NEED" }, { id: "s", class: "SAVING" }], income: [{ id: "a", date: "2026-10-02", amount: 300000 }],
+      txns: [{ id: "b", date: "2026-10-03", amount: 270000, categoryId: "g" }, { id: "c", date: "2026-10-04", amount: 50000, categoryId: "s" }, { id: "d", date: "2026-10-05", amount: 90000, categoryId: "s", isTransfer: true }] };
+    eq("stashed money is kept", I.kept(kp, "2026-10"), { in: 300000, spent: 270000, stashed: 50000, kept: 30000 });
+    eq("stashing never makes a month go over", I.map(kp, { month: "2026-11" }, "2026-10").short, 0);
+    kp.txns[0].amount = 320000;
+    eq("spending still does", I.map(kp, { month: "2026-11" }, "2026-10").short, 20000);
     return { pass: pass, fail: fail, log: log };
   }
   root.runInsightTests = runInsightTests;

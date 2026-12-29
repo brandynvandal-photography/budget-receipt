@@ -41,6 +41,7 @@ Node 18+.
     vendor/                   React 18 + ReactDOM UMD and two OFL fonts (inlined so the app works offline)
     src/core.js               BudgetCore — integer-cents money math, verdicts, projections
     src/places.js             BudgetPlaces — transfers to savings and investment places
+    src/later.js              StashLater — 401(k), IRA and pension money, pay stub reading, job match
     src/insights.js           BudgetInsights — pure functions behind Home, the ask sheet and the Map:
                               pay cycles, now(), map, days, above-usual, series, repeating, tips, covers, caps
     src/storage-web.js        BudgetStorage — localStorage "budget:v2:data" (+ .bak, PIN encryption)
@@ -240,6 +241,26 @@ any more: one large one-off bill used to hold money for three months.
 - `settings.notDue = { "<id>@<date>": 1 }` hides one charge on one date (Home > Coming up > Not due). The next one returns.
 - "Not recurring" in Repeats hides a bill for good.
 - A charge paid early or late, or under a new name, settles the expected one. A typed bill is never held twice.
+
+### Money for later (`src/later.js`, `ui/09-later.jsx`)
+
+- Retirement accounts are found by name (`isLater`) and can be moved by hand on the page
+  (`settings.later.accts`). They never count in Set aside, Stash covers, goals or Free to spend.
+- The stored `savingsAnchor.cents/inv` still include them, plus `later/laterInv/names/only`, so
+  older copies of the app don't fight over the number. Main splits them off on every render
+  into `settings.savingsAnchor` and `settings.laterAnchor` (neither is written back).
+- 401(k) money leaves before pay reaches the bank, so no feed can show it. One pay stub
+  fills in `settings.later`. A photo is read with Tesseract and a PDF with pdf.js, both on the
+  device and both pinned and hash-checked from jsDelivr. The file is then dropped. A raise found by `payday.js` scales the amounts, so a new stub is rarely needed.
+- The match tip only shows on Home when the extra fits in what is safe to spend.
+- Tax figures in `later.js` are federal 2026 brackets and the 2027 Saver's Match. Check yearly.
+- **iPhone:** the photo picker offers the camera, so Info.plist needs
+  `NSCameraUsageDescription` and `NSPhotoLibraryUsageDescription` or iOS closes the app.
+
+### Stashed money is kept, not spent
+
+`I.kept(src, month)` is what came in minus what was spent, with stashed money counted as kept.
+Use it for anything that judges a month. Stash entries show with a green plus everywhere.
 
 ### Savings places (`src/places.js`, `ui/09-places.jsx`)
 Money sent to Fidelity, Vanguard and similar counts as stashed once the person says so.
