@@ -174,6 +174,24 @@ button.hero:active{transform:scale(.98)}
 .over h2{padding-right:44px}
 .over p{margin-top:3px}
 .over .act{margin-top:12px}
+/* repeats and ways to save */
+.tip{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;margin-top:16px}
+.tip h2{font:500 20px/1.22 var(--display);letter-spacing:-.01em;text-wrap:balance}
+.tip p{margin-top:4px}
+.tip .btn-row{grid-column:1/-1;margin-top:0}
+.tip .act,.repmore .act,.det .btn-row .act{margin-top:0}
+.viewpick{margin:4px 0 20px}
+.rephero .big{display:block;margin:2px 0 4px}
+.reprow+.reprow{border-top:1px solid var(--line)}
+.reprow .row>span:nth-child(2)>span{display:block}
+.reprow .row>span:nth-child(2)>.tag{display:table;margin-top:6px}
+.rephero{margin-top:14px}.rephero .split div{padding:8px 10px}
+.reprow small{display:block;font-size:var(--t-footnote);font-weight:500;color:var(--ink2);text-align:right}
+.repmore{padding:2px 0 18px}
+.cbars{display:flex;align-items:flex-end;gap:8px;margin:4px 0 12px}
+.cbars span{flex:1 1 0;min-width:0;max-width:72px;display:grid;justify-items:center;gap:5px;font-size:12px;color:var(--ink2);white-space:nowrap}
+.cbars b{font-weight:600;color:var(--ink)}
+.cbars i{width:100%;border-radius:8px;background:rgb(var(--need)/.55)}
 .x{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:50%;background:var(--line);flex:none}
 .over .x{position:absolute;right:10px;top:10px}
 .flow{width:100%;height:auto;overflow:visible}

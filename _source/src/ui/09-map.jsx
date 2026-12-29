@@ -171,7 +171,7 @@ function PartDetail({ part, m, n, panel, close, openAsk, find, setTab, month }) 
     line = !names.length
       ? "This covers your usual bills still to come."
       : n.autoBills > 0
-        ? "This covers " + (names.length === 1 ? names[0] : names.length + " bills you added") + " and your usual bills."
+        ? "This covers " + (names.length === 1 ? names[0] : names.length + " dated charges") + " and your usual bills."
       : (names.length === 1 ? names[0] + " comes" : names.length === 2 ? names[0] + " and " + names[1] + " come" : names[0] + " and " + (names.length - 1) + " more come") +
         " out before " + (late ? "the month ends." : "payday.");
     act = ["Edit bills", () => openSettings(setTab, "bills")];
@@ -320,6 +320,25 @@ function NetChart({ income, txns, dataMonths, month, setMonth }) {
           </span>
         ))}
       </div>
+    </div>
+  );
+}
+// The Map tab: the money map, or what repeats.
+function MapTab(p) {
+  const { mapView, setMapView } = p;
+  return (
+    <div>
+      <div className="seg wide viewpick" role="group" aria-label="View">
+        {[
+          ["map", "Money map"],
+          ["repeats", "Repeats"],
+        ].map(([k, l]) => (
+          <button key={k} type="button" aria-pressed={mapView === k} onClick={() => setMapView(k)}>
+            {l}
+          </button>
+        ))}
+      </div>
+      {mapView === "repeats" ? <Repeats {...p} /> : <MoneyMap {...p} />}
     </div>
   );
 }

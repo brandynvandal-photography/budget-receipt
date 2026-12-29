@@ -135,6 +135,70 @@
     eq("a cycle has 14 days", [ds.length, ds[0].date, ds[13].date], [14, "2026-11-07", "2026-11-20"]);
     eq("bills show on the day they are due", ds[11].due.map(function (x) { return x.name; }), ["Phone"]);
     eq("stashing is not a spending day", ds[3].spent, C.c(30));
+
+    /* what keeps charging */
+    cats.push({ id: "fun", name: "Fun", class: "WANT" });
+    var monthly = function (name, amounts, day, cat, lastMonth) { // newest last, one a month
+      return amounts.map(function (a, i) { return tx(I.addMonths(lastMonth || "2026-10", i - amounts.length + 1) + "-" + day, a, cat || "fun", name); });
+    };
+    var old = tx("2026-05-01", 30, "gro", "Market"); // history long enough to call something new
+    var run = function (list, settings) {
+      var b = base(), p = base({ txns: [old].concat(list), settings: Object.assign(b.settings, settings || {}) }), n = I.now(p);
+      return { p: p, n: n, r: I.repeating(p, n), tips: I.tips(p, n) };
+    };
+    var names = function (l) { return l.map(function (c) { return c.name; }); };
+    var q = run(monthly("Tunebox", [11.99, 11.99, 11.99], 22));
+    eq("three steady monthly charges are a subscription", [names(q.r.subs), q.r.subs[0].cents, q.r.subs[0].next], [["Tunebox"], 1199, "2026-11-22"]);
+    eq("two exact charges a month apart are enough", names(run(monthly("Tunebox", [11.99, 11.99], 22)).r.subs), ["Tunebox"]);
+    eq("two different amounts are not", names(run(monthly("Diner", [31.2, 28.75], 22)).r.subs), []);
+    eq("once is not", names(run(monthly("Tunebox", [11.99], 22)).r.subs), []);
+    eq("changing restaurant bills are not", names(run(monthly("Diner", [31.2, 38.75, 27.1, 35], 22)).r.subs), []);
+    var weekly = [];
+    for (var w = 0; w < 14; w++) weekly.push(tx(I.addDays("2026-08-04", w * 7), 5.75, "dine", "Coffee Bar"));
+    eq("the same coffee every Tuesday is a habit and not a subscription", [names(run(weekly).r.subs), names(run(weekly).r.habits)], [[], ["Coffee Bar"]]);
+    var shop = [];
+    for (w = 0; w < 14; w++) shop.push(tx(I.addDays("2026-08-04", w * 7), 40 + ((w * 37) % 23) + w / 10, "gro", "Market"));
+    eq("weekly groceries are not a subscription", names(run(shop).r.subs), []);
+    eq("a subscription is found among other purchases there", names(run(monthly("Bigstore", [14.99, 14.99, 14.99], 12).concat([tx("2026-10-02", 42.1, "fun", "Bigstore"), tx("2026-10-29", 8.4, "fun", "Bigstore")])).r.subs), ["Bigstore"]);
+    eq("two plans from one store stay apart", run(monthly("Appstore", [2.99, 2.99, 2.99], 10).concat(monthly("Appstore", [10.99, 10.99, 10.99], 25))).r.subs.map(function (c) { return c.cents; }), [1099, 299]);
+    eq("a stopped subscription drops off", names(run(monthly("Tunebox", [11.99, 11.99, 11.99], 22, "fun", "2026-09")).r.subs), []);
+    eq("a yearly plan counts by the month", run([tx("2025-11-30", 120, "fun", "Yearbox"), tx("2024-11-30", 120, "fun", "Yearbox")]).r.subs.map(function (c) { return [c.every, c.monthly, c.next]; }), [["year", 1000, "2026-11-30"]]);
+    eq("a day 31 plan lands on the last day", run([tx("2026-08-31", 9, "fun", "Tunebox"), tx("2026-09-30", 9, "fun", "Tunebox"), tx("2026-10-31", 9, "fun", "Tunebox")]).r.subs[0].next, "2026-11-30");
+    var pw = run(monthly("City Power", [60, 71, 52, 80], "09", "bills"));
+    eq("a changing power bill is a bill with a rough amount", [names(pw.r.bills).indexOf("City Power") >= 0, pw.r.bills.filter(function (c) { return c.name === "City Power"; })[0].about], [true, true]);
+    eq("a bill typed in by hand is listed once", names(run(monthly("Phone", [65, 65, 65], 18, "bills")).r.bills), ["Rent", "Phone"]);
+    eq("the total is the three groups", q.r.monthly, q.r.sums.bills + q.r.sums.subs + q.r.sums.habits);
+
+    /* and the money basis */
+    var plain = run([]), soon = run(monthly("Tunebox", [10, 10, 10], 18));
+    eq("a subscription due before payday is held", plain.n.free - soon.n.free, C.c(10));
+    eq("one due next month is not", plain.n.free - run(monthly("Tunebox", [10, 10, 10], "04", "fun", "2026-11")).n.free, 0);
+    eq("a subscription is not part of the daily pace", run(monthly("Tunebox", [10, 10, 10], 12, "fun", "2026-11").concat(tx("2026-11-05", 28, "dine", "Diner"))).n.pace, run([tx("2026-11-05", 28, "dine", "Diner")]).n.pace);
+    var hid = run(monthly("Tunebox", [10, 10, 10], 18), { repeatsOff: { "tunebox@1000": 1 } });
+    eq("not recurring stops the hold and the row", [plain.n.free - hid.n.free, names(hid.r.subs)], [0, []]);
+    eq("coming up lists it in order", soon.n.due.map(function (d) { return d.name; }), ["Phone", "Tunebox"]);
+
+    /* ways to save */
+    var up = run(monthly("Tunebox", [9.99, 9.99, 9.99, 11.99], 22));
+    eq("a monthly dinner is not a subscription", names(run(monthly("Pho House", [22, 22, 22], 22, "dine")).r.subs), []);
+    eq("a food membership is", names(run(monthly("DashPass", [9.99, 9.99, 9.99], 22, "dine")).r.subs), ["DashPass"]);
+    eq("a price rise is a tip", up.tips.map(function (t) { return [t.type, t.name, t.cents]; }), [["up", "Tunebox", 200]]);
+    eq("an old price rise is not", run(monthly("Tunebox", [9.99, 11.99, 11.99, 11.99, 11.99, 11.99], 22)).tips, []);
+    eq("not for me hides it", run(monthly("Tunebox", [9.99, 9.99, 9.99, 11.99], 22), { tipsOff: { "up:tunebox@999:1199": "9999" } }).tips, []);
+    var vids = monthly("Netflix", [15.49, 15.49, 15.49], "23").concat(monthly("Hulu", [7.99, 7.99, 7.99], "25"));
+    eq("two streaming apps are normal", run(vids).tips, []);
+    eq("three are worth a look", run(vids.concat(monthly("Peacock", [5.99, 5.99, 5.99], "27"))).tips.map(function (t) { return [t.type, t.count, t.cents]; }), [["same", 3, 2947]]);
+    var often = function (cat, name) { return [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(function (d) { return tx("2026-11-" + (d < 10 ? "0" : "") + d, 6, cat, name); }); };
+    var hb = run(often("dine", "Coffee Bar")).tips[0];
+    eq("a frequent small buy gets a weekly cap", [hb.type, hb.fewer, hb.week, hb.cents], ["habit", 1, 2, C.c(25)]);
+    eq("groceries never get a spend less tip", run(often("gro", "Corner Store")).tips, []);
+    eq("medicine never does either", run(often("fun", "Main St Pharmacy")).tips, []);
+    var goal = { habitCaps: { "coffee bar": { name: "Coffee Bar", each: 600, was: C.c(67), week: 2, start: "2026-10-10", end: "2026-11-07" } } };
+    eq("a finished cap reports what was kept", run([tx("2026-10-12", 6, "dine", "Coffee Bar"), tx("2026-11-09", 6, "dine", "Coffee Bar")], goal).tips.map(function (t) { return [t.type, t.cents]; }), [["result", C.c(61)]]);
+    var cx = { cancels: { "tunebox@1199": { name: "Tunebox", cents: 1199, every: "month", at: "2026-10-01", next: "2026-10-22" } } };
+    eq("a charge after cancelling is flagged first", run(monthly("Tunebox", [11.99, 11.99, 11.99], 22), cx).tips[0].type, "again");
+    eq("silence after cancelling is money kept", run(monthly("Tunebox", [11.99, 11.99, 11.99], 22, "fun", "2026-09").concat(tx("2026-11-02", 9, "gro", "Market")), cx).tips.map(function (t) { return [t.type, t.cents]; }), [["stopped", 1199]]);
+    eq("silence with no other purchases proves nothing", run(monthly("Tunebox", [11.99, 11.99, 11.99], 22, "fun", "2026-09"), cx).tips, []);
     return { pass: pass, fail: fail, log: log };
   }
   root.runInsightTests = runInsightTests;

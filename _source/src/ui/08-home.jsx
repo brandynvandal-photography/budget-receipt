@@ -382,7 +382,9 @@ function Beads({ n }) {
   );
 }
 function SimpleHome(p) {
-  const { now: n, src, settings, savedTotal, burn, setSetting, setTab, catById, stashIt, say, openAsk, find } = p;
+  const { now: n, src, settings, savedTotal, burn, setSetting, setTab, catById, stashIt, openAsk, find, openRepeats } = p;
+  const act = useRepeatActions(p);
+  const tip = useMemo(() => (n.empty ? null : I.tips(src, n)[0]), [src, n]);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
   const end = horizonEnd(n);
@@ -507,7 +509,7 @@ function SimpleHome(p) {
                 Remove the cap
               </button>
             ) : (
-              catById[top.key] && (
+              I.canTrim(catById[top.key]) && (
                 <button className="act" style={{ marginTop: 0 }} onClick={() => setCap(top.key, target)}>
                   Cap it at {fmt0(target)} a day
                 </button>
@@ -531,7 +533,12 @@ function SimpleHome(p) {
             {rep.times} stops at {rep.name} added up to {fmt0(rep.cents)}
           </h2>
           <p className="dim">That is about {moneyTight(rep.each)} each over the last 30 days.</p>
-          {two <= n.safe && stashBtn(two, "Skip two and stash " + fmt0(two))}
+          <div className="btn-row">
+            {rep.easy && two <= n.safe && stashBtn(two, "Skip two and stash " + fmt0(two))}
+            <button className="act soft" onClick={openRepeats}>
+              See what repeats
+            </button>
+          </div>
         </div>
       );
     }
@@ -568,7 +575,7 @@ function SimpleHome(p) {
   if (!(settings.lock && settings.lock.enabled)) steps.push(["privacy", "lock", "Turn on a PIN", "Your balances stay private."]);
 
   /* coming up: what is being held back, in date order */
-  const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents }));
+  const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents, loop: d.sub }));
   if (n.nextPay) coming.push({ key: "pay", date: n.nextPay, name: "Payday", cents: n.payAmount || null, pay: true });
   coming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   if (n.autoBills > 0) coming.push({ key: "auto", name: "Usual bills", sub: "Based on your last few months", cents: n.autoBills });
@@ -628,6 +635,7 @@ function SimpleHome(p) {
           {views[shown]}
         </section>
       )}
+      {tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />}
       <div>
         {!settings.checklistHidden && steps.length > 0 && (
           <section aria-labelledby="ck-h">
@@ -658,14 +666,14 @@ function SimpleHome(p) {
           <section aria-labelledby="cu-h">
             <div className="head">
               <h2 id="cu-h">Coming up</h2>
-              <button className="linklike" onClick={() => goSet("bills")}>
-                Edit bills
+              <button className="linklike" onClick={openRepeats}>
+                See repeats
               </button>
             </div>
             <div className="g list">
               {coming.map((u) => (
                 <div key={u.key} className="row">
-                  <IconChip kind={u.pay ? "stash" : "bill"} icon={u.pay ? "down" : "bill"} />
+                  <IconChip kind={u.pay ? "stash" : u.loop ? "need" : "bill"} icon={u.pay ? "down" : u.loop ? "loop" : "bill"} />
                   <span>
                     <div className="row-t">{u.name}</div>
                     <div className="row-s">{u.sub || relDate(u.date)}</div>

@@ -206,6 +206,24 @@ button.hero:active{transform:scale(.98)}
 .over h2{padding-right:44px}
 .over p{margin-top:3px}
 .over .act{margin-top:12px}
+/* repeats and ways to save */
+.tip{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;margin-top:16px}
+.tip h2{font:500 20px/1.22 var(--display);letter-spacing:-.01em;text-wrap:balance}
+.tip p{margin-top:4px}
+.tip .btn-row{grid-column:1/-1;margin-top:0}
+.tip .act,.repmore .act,.det .btn-row .act{margin-top:0}
+.viewpick{margin:4px 0 20px}
+.rephero .big{display:block;margin:2px 0 4px}
+.reprow+.reprow{border-top:1px solid var(--line)}
+.reprow .row>span:nth-child(2)>span{display:block}
+.reprow .row>span:nth-child(2)>.tag{display:table;margin-top:6px}
+.rephero{margin-top:14px}.rephero .split div{padding:8px 10px}
+.reprow small{display:block;font-size:var(--t-footnote);font-weight:500;color:var(--ink2);text-align:right}
+.repmore{padding:2px 0 18px}
+.cbars{display:flex;align-items:flex-end;gap:8px;margin:4px 0 12px}
+.cbars span{flex:1 1 0;min-width:0;max-width:72px;display:grid;justify-items:center;gap:5px;font-size:12px;color:var(--ink2);white-space:nowrap}
+.cbars b{font-weight:600;color:var(--ink)}
+.cbars i{width:100%;border-radius:8px;background:rgb(var(--need)/.55)}
 .x{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:50%;background:var(--line);flex:none}
 .over .x{position:absolute;right:10px;top:10px}
 .flow{width:100%;height:auto;overflow:visible}
@@ -2920,6 +2938,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
  *           pace, how long it lasts, what is safe to stash)
  * map()     where the money went in a pay cycle or month, as parts that add up
  * days()    the same period one day at a time
+ * series() / repeating()   what keeps charging: subscriptions, bills, habits
+ * tips()    ways to save, each with a dollar amount and one thing to do
  * above() / repeats() / covers()   the short list of numbers worth acting on
  */
 (function (root) {
@@ -3049,7 +3069,17 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     // Bills: dated ones still to come this month or before payday, plus the
     // rent, utilities and other fixed costs recent months say are still coming.
     var until = horizon === "pay" && payEnd > nextMonth ? payEnd : nextMonth;
-    var due = dues(settings.commitments, today, until);
+    // Subscriptions with a known next charge are held like a bill, and leave the
+    // daily pace so the same charge is never counted twice.
+    var all = series(p), subIds = {}, due = dues(settings.commitments, today, until);
+    all.forEach(function (c) {
+      if (c.kind === "bill" || c.off || c.bill) return;
+      if (!c.ended) c.charges.forEach(function (t) { subIds[t.id] = 1; });
+      if (c.ended) return;
+      for (var i = 1, d = c.next; d < until; d = step(c.last, c.every, ++i))
+        due.push({ id: c.id, name: c.name, cents: c.cents, date: d < today ? today : d, sub: true });
+    });
+    due.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     var cents = function (list) { return list.reduce(function (s, d) { return s + d.cents; }, 0); };
     var isFixed = function (t) { return !t.isTransfer && kindOf(byId[t.categoryId]) === "bill"; };
     var monthsAll = C.monthsWithData(income, txns).filter(function (m) { return m < month; });
@@ -3084,7 +3114,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     var held = cents(due) + autoBills;
 
     // Pace: everyday spending per day, steadied by past months early on.
-    var everyday = function (t) { return isEveryday(t, byId); };
+    var everyday = function (t) { return isEveryday(t, byId) && !subIds[t.id]; };
     var varMTD = between(month, everyday);
     var past = recent.map(function (m) { return between(m, everyday); }).filter(function (x) { return x > 0; });
     var typical = past.length ? Math.round(past.reduce(function (a, b) { return a + b; }, 0) / past.length) : 0;
@@ -3118,6 +3148,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       today: today, month: month, horizon: horizon, freelance: freelance,
       bank: bank, floor: floor, monthIn: monthIn, monthOut: monthOut, net: net,
       nextPay: nextPay, payEnd: payEnd, payAmount: pay.amount || 0,
+      series: all, subIds: subIds,
       days: days, due: due, autoBills: autoBills, held: held,
       free: free, perDay: days > 0 ? Math.floor(Math.max(0, free) / days) : 0,
       pace: pace, end: end, lasts: lasts, makesIt: free >= 0 && end >= 0,
@@ -3223,7 +3254,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   function days(p, n, month) {
     var past = month && month !== n.month, period = past ? monthPeriod(month) : n.period;
     var byId = indexCats(p.categories), out = [];
-    var due = past ? [] : dues((p.settings || {}).commitments, addDays(n.today, 1), period.end > n.today ? period.end : n.today);
+    var due = past ? [] : n.due.filter(function (x) { return x.date > n.today && x.date < period.end; });
     for (var d = period.start; d < period.end; d = addDays(d, 1)) {
       var list = (p.txns || []).filter(function (t) {
         return t.date === d && counts(t) && kindOf(byId[t.categoryId]) !== "stash";
@@ -3239,6 +3270,206 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return out;
   }
 
+  /* ---------- what keeps charging ---------- */
+  // "COFFEE BAR #12" and "Coffee Bar" are one place.
+  function placeKey(name) {
+    if (/^asked ·/i.test(name || "")) return "";
+    var key = String(name || "").toLowerCase().replace(/[^a-z& ]+/g, " ").replace(/\s+/g, " ").trim();
+    return key.length < 3 ? "" : key;
+  }
+  // The start every name in a list shares: what to search Activity for.
+  function shared(list) {
+    var a = String(list[0].merchant || ""), i = a.length;
+    list.forEach(function (t) {
+      var b = String(t.merchant || "").toLowerCase(), j = 0;
+      while (j < i && a[j].toLowerCase() === b[j]) j++;
+      i = j;
+    });
+    var q = a.slice(0, i).trim();
+    return q.length < 3 ? a : q;
+  }
+  // Services people hold more than one of without meaning to. `many` is how
+  // many before it is worth a mention.
+  var SERVICES = [
+    { id: "video", many: 3, word: "streaming apps", re: /netflix|hulu|disney ?(plus|\+)|\bhbo\b|\bmax\.com|paramount ?(plus|\+)|peacock|apple ?tv|youtube ?(tv|premium)|prime ?video|crunchyroll|starz|showtime|\bsling\b|fubo/i },
+    { id: "music", many: 2, word: "music apps", re: /spotify|apple ?music|\btidal\b|pandora|youtube ?music|amazon ?music|deezer|sirius/i },
+    { id: "cloud", many: 2, word: "storage plans", re: /icloud|google ?one|dropbox|onedrive/i },
+  ];
+  function serviceOf(name) {
+    for (var i = 0; i < SERVICES.length; i++) if (SERVICES[i].re.test(name || "")) return SERVICES[i];
+    return null;
+  }
+  // The app never suggests spending less on needs, food shopping or health.
+  var CARE = /pharm|drug ?store|\bcvs\b|walgreen|rite ?aid|clinic|medical|hospital|dental|dentist|doctor|health|therap|grocer|supermarket|\baldi\b|kroger|safeway|walmart|trader joe/i;
+  // Meals, food shopping and fuel can land on the same day twice by chance, so
+  // there only a known membership counts as a subscription.
+  var MEMBER = /dash ?pass|uber ?one|instacart ?(plus|\+)|\bprime\b|member|subscri/i, FUEL = /\bfuel|\bgas\b|petrol|chevron|exxon|\bshell\b|\bmobil\b|\bbp\b/i;
+  function byChance(cat, name) {
+    return (!!cat && (cat.id === "dine" || cat.id === "gro")) || CARE.test(name || "") || FUEL.test(name || "");
+  }
+  function canTrim(cat, name) { return !!cat && kindOf(cat) === "spend" && !CARE.test(name || ""); }
+
+  var near = function (a, b) { return Math.abs(a - b) <= Math.max(25, Math.max(a, b) * 0.02); };
+  // the i-th charge after `iso`, on the same day of the month when there is one
+  function step(iso, every, i) {
+    var m = addMonths(iso.slice(0, 7), (every === "year" ? 12 : 1) * i), d = Math.min(+iso.slice(8, 10), C.daysInMonth(m));
+    return m + "-" + (d < 10 ? "0" : "") + d;
+  }
+  // Charges from one place, on a monthly or yearly beat, for about the same
+  // amount. A place can hold several (two apps billed by one store), so each
+  // charge joins the run whose last amount is closest.
+  function runs(list, every, slack, byId) {
+    var out = [];
+    list.forEach(function (t) {
+      var best = null;
+      out.forEach(function (r) {
+        var last = r[r.length - 1], late = dayDiff(step(last.date, every, 1), t.date), k = t.amount / last.amount;
+        // a winter power bill can be double the fall one
+        var wide = kindOf(byId[t.categoryId]) === "bill";
+        if (Math.abs(late) > slack || k < (wide ? 0.4 : 0.65) || k > (wide ? 2.5 : 1.5)) return;
+        if (!best || Math.abs(last.amount - t.amount) < Math.abs(best[best.length - 1].amount - t.amount)) best = r;
+      });
+      if (best) best.push(t); else out.push([t]);
+    });
+    return out;
+  }
+  function series(p) {
+    var byId = indexCats(p.categories), settings = p.settings || {}, today = p.today, places = {}, first = null, out = [];
+    (p.txns || []).forEach(function (t) {
+      if (!counts(t) || !(t.amount > 0) || t.date > today || String(t.id || "").indexOf("rec") === 0) return;
+      if (first == null || t.date < first) first = t.date;
+      if (kindOf(byId[t.categoryId]) === "stash") return;
+      var key = placeKey(t.merchant);
+      if (key) (places[key] || (places[key] = [])).push(t);
+    });
+    Object.keys(places).forEach(function (key) {
+      var list = places[key].sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+      if (list.length < 2) return;
+      var every = "month", rs = runs(list, "month", 4, byId).filter(function (r) { return r.length > 1; });
+      if (!rs.length && list.length < 4) {
+        every = "year";
+        rs = runs(list, "year", 10, byId).filter(function (r) { return r.length === list.length; });
+      }
+      var used = {}, live = rs.filter(function (r) { return dayDiff(r[r.length - 1].date, today) < 40; });
+      rs.forEach(function (r) { r.forEach(function (t) { used[t.id] = 1; }); });
+      // Four or more monthly runs in one place is someone who shops there weekly.
+      if (live.length > 3) return;
+      rs.forEach(function (r) {
+        var last = r[r.length - 1], cat = byId[last.categoryId], kind = kindOf(cat), service = serviceOf(last.merchant), len = r.length, moves = 0, at = 0;
+        for (var i = 1; i < len; i++) if (!near(r[i].amount, r[i - 1].amount)) { moves++; at = i; }
+        var amounts = r.map(function (t) { return t.amount; });
+        // everything else bought there while this was running
+        var rest = list.filter(function (t) { return !used[t.id] && t.date >= r[0].date; });
+        var twin = rs.some(function (x) { return x !== r && near(x[x.length - 1].amount, last.amount) && x[x.length - 1].date >= r[0].date && x[0].date <= last.date; });
+        var steady = moves <= Math.max(1, Math.floor(len / 6));
+        if (every === "year") { if (moves) return; }
+        else if (twin) return;
+        else if (rest.length) {
+          if (len < 3 || moves > (len > 3 ? 1 : 0) || rest.some(function (t) { return amounts.some(function (a) { return near(a, t.amount); }); })) return;
+        } else if (len === 2) {
+          var gap = dayDiff(r[0].date, r[1].date);
+          // two $15 cinema trips are not a plan, two $15.49 charges are
+          if (r[0].amount !== r[1].amount || gap < 27 || gap > 33 || (last.amount % 100 === 0 && !service && kind !== "bill")) return;
+        } else if (kind !== "bill" && (!steady || (moves && len < 4 && !service))) return;
+        // the same round price a few times at a place you visit is chance too
+        if (kind !== "bill" && !service && moves && len < 5 && last.amount % 100 === 0) return;
+        if (kind !== "bill" && !service && !MEMBER.test(last.merchant) && byChance(cat, last.merchant)) return;
+        var tail = amounts.slice(-3), id = key + "@" + amounts[0], next = step(last.date, every, 1);
+        var bill = (settings.commitments || []).filter(function (c) {
+          var name = placeKey(c.name), off = Math.abs(+last.date.slice(8, 10) - (c.dueDay || 1));
+          return (name && (key.indexOf(name) >= 0 || name.indexOf(key) >= 0)) || (near(c.amount, last.amount) && Math.min(off, 30 - off) <= 3);
+        })[0];
+        // power and water move with the weather, which is not a price rise
+        var up = steady && moves && last.categoryId !== "util" && last.amount > amounts[at - 1] && dayDiff(r[at].date, today) <= 70 ? last.amount - amounts[at - 1] : 0;
+        out.push({
+          id: id, name: last.merchant, q: shared(r), key: last.categoryId, kind: kind, every: every, service: service && service.id,
+          group: kind === "bill" && !service ? "bill" : "sub", easy: !cat || canTrim(cat, last.merchant),
+          cents: steady ? last.amount : Math.round(tail.reduce(function (a, b) { return a + b; }, 0) / tail.length), about: !steady,
+          charges: r, first: r[0].date, last: last.date, next: next,
+          up: up, was: up ? amounts[at - 1] : 0,
+          fresh: every === "month" && dayDiff(r[0].date, today) <= 65 && dayDiff(first, r[0].date) >= 35,
+          ended: dayDiff(next, today) > (every === "year" ? 15 : 6),
+          off: !!(settings.repeatsOff || {})[id], bill: bill ? bill.id : null,
+        });
+      });
+    });
+    // one entry per id: the latest run wins when a service stopped and came back
+    var seen = {};
+    return out.sort(function (a, b) { return a.last < b.last ? 1 : -1; }).filter(function (c) {
+      if (seen[c.id]) return false;
+      return (seen[c.id] = 1);
+    });
+  }
+  // Everything that repeats, in the three groups the Repeats screen shows.
+  // `monthly` turns every group into one comparable number.
+  function repeating(p, n) {
+    var perMonth = function (c) { return c.every === "year" ? Math.round(c.cents / 12) : c.cents; };
+    var live = n.series.filter(function (c) { return !c.ended && !c.off && !c.bill; });
+    var ask = function (c) { var o = Object.assign({}, c); o.monthly = perMonth(c); if (o.next < n.today) o.next = n.today; return o; };
+    var bills = ((p.settings || {}).commitments || []).filter(function (c) { return c.amount > 0; }).map(function (c) {
+      var d = dues([c], n.today, addMonths(n.month, 2) + "-01")[0];
+      return { id: c.id, name: c.name, cents: c.amount, monthly: c.amount, every: "month", next: d && d.date, typed: true, group: "bill" };
+    }).concat(live.filter(function (c) { return c.group === "bill"; }).map(ask));
+    var subs = live.filter(function (c) { return c.group === "sub"; }).map(ask);
+    var hab = habits(p, n).map(function (h) { return Object.assign({ group: "habit", monthly: h.cents }, h); });
+    var big = function (a, b) { return b.monthly - a.monthly; }, sum = function (l) { return l.reduce(function (s, c) { return s + c.monthly; }, 0); };
+    return {
+      bills: bills.sort(big), subs: subs.sort(big), habits: hab,
+      sums: { bills: sum(bills), subs: sum(subs), habits: sum(hab) }, monthly: sum(bills) + sum(subs) + sum(hab),
+    };
+  }
+
+  /* ---------- ways to save ---------- */
+  // How a weekly cap on one habit is going. The result waits three days after
+  // the four weeks end so late bank charges are counted.
+  function goalNow(p, n, place, g) {
+    var hits = (p.txns || []).filter(function (t) {
+      return counts(t) && t.amount > 0 && t.date >= g.start && t.date < g.end && t.date <= n.today && placeKey(t.merchant) === place;
+    });
+    var from = addDays(g.start, Math.floor(dayDiff(g.start, n.today) / 7) * 7);
+    return {
+      week: hits.filter(function (t) { return t.date >= from; }).length, over: n.today >= g.end,
+      done: n.today >= addDays(g.end, 3),
+      kept: Math.max(0, g.was - hits.reduce(function (s, t) { return s + t.amount; }, 0)),
+    };
+  }
+  // Follow-ups on things the person already tried come first, then new ideas
+  // by how much a month they are worth. Every one names a real charge.
+  function tips(p, n) {
+    var set = p.settings || {}, rep = repeating(p, n), out = [], ideas = [];
+    var hidden = function (id) { return ((set.tipsOff || {})[id] || "") > n.today; };
+    var latest = (p.txns || []).reduce(function (m, t) { return t.date <= n.today && String(t.id || "").indexOf("rec") !== 0 && t.date > m ? t.date : m; }, "");
+    Object.keys(set.cancels || {}).forEach(function (id) {
+      var c = set.cancels[id], s = n.series.filter(function (x) { return x.id === id; })[0];
+      if (s && s.last > c.at) out.push({ type: "again", id: id, name: c.name, cents: s.charges[s.charges.length - 1].amount, date: s.last, item: s });
+      // Silence only means "cancelled" if other purchases kept arriving.
+      else if (n.today > addDays(c.next, 6) && latest > c.next) out.push({ type: "stopped", id: id, name: c.name, cents: c.cents, every: c.every });
+    });
+    Object.keys(set.habitCaps || {}).forEach(function (place) {
+      var g = set.habitCaps[place], r = goalNow(p, n, place, g);
+      if (r.done) out.push({ type: "result", id: place, name: g.name, cents: Math.floor(r.kept / 100) * 100 });
+    });
+    rep.subs.concat(rep.bills).forEach(function (c) {
+      var id = "up:" + c.id + ":" + c.cents;
+      if (c.up >= 50 && !hidden(id) && !(set.cancels || {})[c.id])
+        ideas.push({ type: "up", id: id, name: c.name, cents: c.up, every: c.every, was: c.was, now: c.cents, item: c, worth: c.every === "year" ? c.up / 12 : c.up });
+    });
+    SERVICES.forEach(function (v) {
+      var same = rep.subs.filter(function (c) { return c.service === v.id && !(set.cancels || {})[c.id]; });
+      if (same.length < v.many || hidden("same:" + v.id)) return;
+      ideas.push({
+        type: "same", id: "same:" + v.id, word: v.word, count: same.length, names: same.map(function (c) { return c.name; }),
+        cents: same.reduce(function (s, c) { return s + c.monthly; }, 0), worth: same[same.length - 1].monthly,
+      });
+    });
+    rep.habits.forEach(function (h) {
+      var week = Math.round((h.times * 7) / 30), fewer = week >= 4 ? 2 : 1, save = Math.floor((fewer * h.each * 30) / 700) * 100;
+      if (!h.easy || week < 2 || save < 500 || hidden(h.id) || (set.habitCaps || {})[h.place]) return;
+      ideas.push({ type: "habit", id: h.id, name: h.name, fewer: fewer, week: week - fewer, cents: save, item: h, worth: save, was: Math.round((h.cents * 28) / 30) });
+    });
+    return out.concat(ideas.sort(function (a, b) { return b.worth - a.worth; }));
+  }
+
   /* ---------- numbers worth acting on ---------- */
   // The everyday category furthest above its usual, if it is far enough to
   // matter ($10 and 15%).
@@ -3252,24 +3483,26 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     });
     return best;
   }
-  // Same place, small amounts, three times or more in 30 days.
-  function repeats(p, n) {
-    var byId = indexCats(p.categories), from = addDays(n.today, -29), groups = {}, best = null;
+  // Same place, small amounts, three times or more in 30 days, biggest first.
+  function habits(p, n) {
+    var byId = indexCats(p.categories), from = addDays(n.today, -29), groups = {};
+    var off = (p.settings || {}).repeatsOff || {};
     (p.txns || []).forEach(function (t) {
       if (t.date < from || t.date > n.today || !isEveryday(t, byId) || !(t.amount > 0) || t.amount > 2500) return;
-      if (/^asked ·/i.test(t.merchant || "")) return;
-      var key = String(t.merchant || "").toLowerCase().replace(/[^a-z& ]+/g, " ").replace(/\s+/g, " ").trim();
-      if (key.length < 3) return;
-      var g = groups[key] || (groups[key] = { name: t.merchant, key: t.categoryId, times: 0, cents: 0 });
-      g.times++; g.cents += t.amount;
+      var key = placeKey(t.merchant);
+      if (!key || n.subIds[t.id] || off["habit:" + key]) return;
+      var g = groups[key] || (groups[key] = { id: "habit:" + key, place: key, name: t.merchant, key: t.categoryId, times: 0, cents: 0, charges: [] });
+      g.times++; g.cents += t.amount; g.charges.push(t);
     });
-    Object.keys(groups).forEach(function (k) {
-      var g = groups[k];
-      if (g.times >= 3 && (!best || g.cents > best.cents)) best = g;
-    });
-    if (best) best.each = Math.round(best.cents / best.times);
-    return best;
+    return Object.keys(groups).map(function (k) { return groups[k]; }).filter(function (g) { return g.times >= 3; })
+      .map(function (g) {
+        g.each = Math.round(g.cents / g.times); g.q = shared(g.charges);
+        g.easy = canTrim(byId[g.key], g.name);
+        return g;
+      })
+      .sort(function (a, b) { return b.cents - a.cents; });
   }
+  function repeats(p, n) { return habits(p, n)[0] || null; }
   // Days of normal spending the stash alone would pay for.
   function covers(saved, burn) {
     return burn > 0 ? Math.max(0, Math.floor(saved / (burn / 30))) : null;
@@ -3307,7 +3540,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   root.BudgetInsights = {
     addDays: addDays, dayDiff: dayDiff, addMonths: addMonths, kindOf: kindOf, lastPayday: lastPayday,
     periodAt: periodAt, earlier: earlier, dues: dues, now: now, byCategory: byCategory, map: map,
-    blocks: blocks, days: days, above: above, repeats: repeats, covers: covers, stashLine: stashLine, cap: cap, spentToday: spentToday,
+    blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim,
+    covers: covers, stashLine: stashLine, cap: cap, spentToday: spentToday,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
 </script>
@@ -3448,6 +3682,70 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     eq("a cycle has 14 days", [ds.length, ds[0].date, ds[13].date], [14, "2026-11-07", "2026-11-20"]);
     eq("bills show on the day they are due", ds[11].due.map(function (x) { return x.name; }), ["Phone"]);
     eq("stashing is not a spending day", ds[3].spent, C.c(30));
+
+    /* what keeps charging */
+    cats.push({ id: "fun", name: "Fun", class: "WANT" });
+    var monthly = function (name, amounts, day, cat, lastMonth) { // newest last, one a month
+      return amounts.map(function (a, i) { return tx(I.addMonths(lastMonth || "2026-10", i - amounts.length + 1) + "-" + day, a, cat || "fun", name); });
+    };
+    var old = tx("2026-05-01", 30, "gro", "Market"); // history long enough to call something new
+    var run = function (list, settings) {
+      var b = base(), p = base({ txns: [old].concat(list), settings: Object.assign(b.settings, settings || {}) }), n = I.now(p);
+      return { p: p, n: n, r: I.repeating(p, n), tips: I.tips(p, n) };
+    };
+    var names = function (l) { return l.map(function (c) { return c.name; }); };
+    var q = run(monthly("Tunebox", [11.99, 11.99, 11.99], 22));
+    eq("three steady monthly charges are a subscription", [names(q.r.subs), q.r.subs[0].cents, q.r.subs[0].next], [["Tunebox"], 1199, "2026-11-22"]);
+    eq("two exact charges a month apart are enough", names(run(monthly("Tunebox", [11.99, 11.99], 22)).r.subs), ["Tunebox"]);
+    eq("two different amounts are not", names(run(monthly("Diner", [31.2, 28.75], 22)).r.subs), []);
+    eq("once is not", names(run(monthly("Tunebox", [11.99], 22)).r.subs), []);
+    eq("changing restaurant bills are not", names(run(monthly("Diner", [31.2, 38.75, 27.1, 35], 22)).r.subs), []);
+    var weekly = [];
+    for (var w = 0; w < 14; w++) weekly.push(tx(I.addDays("2026-08-04", w * 7), 5.75, "dine", "Coffee Bar"));
+    eq("the same coffee every Tuesday is a habit and not a subscription", [names(run(weekly).r.subs), names(run(weekly).r.habits)], [[], ["Coffee Bar"]]);
+    var shop = [];
+    for (w = 0; w < 14; w++) shop.push(tx(I.addDays("2026-08-04", w * 7), 40 + ((w * 37) % 23) + w / 10, "gro", "Market"));
+    eq("weekly groceries are not a subscription", names(run(shop).r.subs), []);
+    eq("a subscription is found among other purchases there", names(run(monthly("Bigstore", [14.99, 14.99, 14.99], 12).concat([tx("2026-10-02", 42.1, "fun", "Bigstore"), tx("2026-10-29", 8.4, "fun", "Bigstore")])).r.subs), ["Bigstore"]);
+    eq("two plans from one store stay apart", run(monthly("Appstore", [2.99, 2.99, 2.99], 10).concat(monthly("Appstore", [10.99, 10.99, 10.99], 25))).r.subs.map(function (c) { return c.cents; }), [1099, 299]);
+    eq("a stopped subscription drops off", names(run(monthly("Tunebox", [11.99, 11.99, 11.99], 22, "fun", "2026-09")).r.subs), []);
+    eq("a yearly plan counts by the month", run([tx("2025-11-30", 120, "fun", "Yearbox"), tx("2024-11-30", 120, "fun", "Yearbox")]).r.subs.map(function (c) { return [c.every, c.monthly, c.next]; }), [["year", 1000, "2026-11-30"]]);
+    eq("a day 31 plan lands on the last day", run([tx("2026-08-31", 9, "fun", "Tunebox"), tx("2026-09-30", 9, "fun", "Tunebox"), tx("2026-10-31", 9, "fun", "Tunebox")]).r.subs[0].next, "2026-11-30");
+    var pw = run(monthly("City Power", [60, 71, 52, 80], "09", "bills"));
+    eq("a changing power bill is a bill with a rough amount", [names(pw.r.bills).indexOf("City Power") >= 0, pw.r.bills.filter(function (c) { return c.name === "City Power"; })[0].about], [true, true]);
+    eq("a bill typed in by hand is listed once", names(run(monthly("Phone", [65, 65, 65], 18, "bills")).r.bills), ["Rent", "Phone"]);
+    eq("the total is the three groups", q.r.monthly, q.r.sums.bills + q.r.sums.subs + q.r.sums.habits);
+
+    /* and the money basis */
+    var plain = run([]), soon = run(monthly("Tunebox", [10, 10, 10], 18));
+    eq("a subscription due before payday is held", plain.n.free - soon.n.free, C.c(10));
+    eq("one due next month is not", plain.n.free - run(monthly("Tunebox", [10, 10, 10], "04", "fun", "2026-11")).n.free, 0);
+    eq("a subscription is not part of the daily pace", run(monthly("Tunebox", [10, 10, 10], 12, "fun", "2026-11").concat(tx("2026-11-05", 28, "dine", "Diner"))).n.pace, run([tx("2026-11-05", 28, "dine", "Diner")]).n.pace);
+    var hid = run(monthly("Tunebox", [10, 10, 10], 18), { repeatsOff: { "tunebox@1000": 1 } });
+    eq("not recurring stops the hold and the row", [plain.n.free - hid.n.free, names(hid.r.subs)], [0, []]);
+    eq("coming up lists it in order", soon.n.due.map(function (d) { return d.name; }), ["Phone", "Tunebox"]);
+
+    /* ways to save */
+    var up = run(monthly("Tunebox", [9.99, 9.99, 9.99, 11.99], 22));
+    eq("a monthly dinner is not a subscription", names(run(monthly("Pho House", [22, 22, 22], 22, "dine")).r.subs), []);
+    eq("a food membership is", names(run(monthly("DashPass", [9.99, 9.99, 9.99], 22, "dine")).r.subs), ["DashPass"]);
+    eq("a price rise is a tip", up.tips.map(function (t) { return [t.type, t.name, t.cents]; }), [["up", "Tunebox", 200]]);
+    eq("an old price rise is not", run(monthly("Tunebox", [9.99, 11.99, 11.99, 11.99, 11.99, 11.99], 22)).tips, []);
+    eq("not for me hides it", run(monthly("Tunebox", [9.99, 9.99, 9.99, 11.99], 22), { tipsOff: { "up:tunebox@999:1199": "9999" } }).tips, []);
+    var vids = monthly("Netflix", [15.49, 15.49, 15.49], "23").concat(monthly("Hulu", [7.99, 7.99, 7.99], "25"));
+    eq("two streaming apps are normal", run(vids).tips, []);
+    eq("three are worth a look", run(vids.concat(monthly("Peacock", [5.99, 5.99, 5.99], "27"))).tips.map(function (t) { return [t.type, t.count, t.cents]; }), [["same", 3, 2947]]);
+    var often = function (cat, name) { return [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(function (d) { return tx("2026-11-" + (d < 10 ? "0" : "") + d, 6, cat, name); }); };
+    var hb = run(often("dine", "Coffee Bar")).tips[0];
+    eq("a frequent small buy gets a weekly cap", [hb.type, hb.fewer, hb.week, hb.cents], ["habit", 1, 2, C.c(25)]);
+    eq("groceries never get a spend less tip", run(often("gro", "Corner Store")).tips, []);
+    eq("medicine never does either", run(often("fun", "Main St Pharmacy")).tips, []);
+    var goal = { habitCaps: { "coffee bar": { name: "Coffee Bar", each: 600, was: C.c(67), week: 2, start: "2026-10-10", end: "2026-11-07" } } };
+    eq("a finished cap reports what was kept", run([tx("2026-10-12", 6, "dine", "Coffee Bar"), tx("2026-11-09", 6, "dine", "Coffee Bar")], goal).tips.map(function (t) { return [t.type, t.cents]; }), [["result", C.c(61)]]);
+    var cx = { cancels: { "tunebox@1199": { name: "Tunebox", cents: 1199, every: "month", at: "2026-10-01", next: "2026-10-22" } } };
+    eq("a charge after cancelling is flagged first", run(monthly("Tunebox", [11.99, 11.99, 11.99], 22), cx).tips[0].type, "again");
+    eq("silence after cancelling is money kept", run(monthly("Tunebox", [11.99, 11.99, 11.99], 22, "fun", "2026-09").concat(tx("2026-11-02", 9, "gro", "Market")), cx).tips.map(function (t) { return [t.type, t.cents]; }), [["stopped", 1199]]);
+    eq("silence with no other purchases proves nothing", run(monthly("Tunebox", [11.99, 11.99, 11.99], 22, "fun", "2026-09"), cx).tips, []);
     return { pass: pass, fail: fail, log: log };
   }
   root.runInsightTests = runInsightTests;
@@ -4628,6 +4926,7 @@ const ICON_PATHS = {
   car: "M5 16H3v-3l3-1 2.5-4H15l3 4 3 1v3h-2M9 16h6M7 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4",
   bill: "M6 3h12v18l-3-2-3 2-3-2-3 2ZM9 8h6M9 12h6",
   star: "m12 4 2.4 5 5.6.7-4 3.8 1 5.5-5-2.7L7 19l1-5.5-4-3.8L9.6 9Z",
+  loop: "M4 11a8 8 0 0 1 14-5l2 2M20 4v4h-4M20 13a8 8 0 0 1-14 5l-2-2M4 20v-4h4",
   bolt: "M13 3 5 14h6l-1 7 8-11h-6Z",
   shield: "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6Z",
   plane: "M10 14 4 12l1-2 6 1 4-6 2 1-2 6 5 3-1 2-6-1-3 4-2-1Z",
@@ -4697,12 +4996,12 @@ function BigMoney({ cents }) {
   const s = whole(v);
   return React.createElement('span', { className: "big" + (whole(cents).length > 7 ? " long" : ""),}, s);
 }
-function Split({ parts }) {
+function Split({ parts, min }) {
   const total = parts.reduce((s, p) => s + p[1], 0);
   return (
     React.createElement('div', { className: "split",}
       , parts.map(([label, cents, kind]) => (
-        React.createElement('div', { key: label, className: "k-" + kind, style: { flexGrow: Math.max(cents, total * 0.24) },}
+        React.createElement('div', { key: label, className: "k-" + kind, style: { flexGrow: Math.max(cents, total * (min || 0.24)) },}
           , React.createElement('span', null, label)
           , React.createElement('span', { className: "n",}, whole(cents))
         )
@@ -6857,6 +7156,7 @@ function Main({
   const [asking, setAsking] = useState(false); // the "Stash or spend?" sheet
   const [note, setNote] = useState(null); // { msg, undo? } a short confirmation
   // what Activity opens on when another screen sends you there
+  const [mapView, setMapView] = useState("map"); // or "repeats"
   const [actFind, setActFind] = useState({ q: "", all: false });
   const [stashKey, setStashKey] = useState(0);
   const say = (msg, undo) => setNote({ msg, undo });
@@ -9323,6 +9623,7 @@ function Main({
     if (actFind.back) setMonth(actFind.back); // the search from the map ends here
     if (id === "activity" || actFind.back) setActFind({ q: "", all: false });
     if (id === tab) window.scrollTo({ top: 0, behavior: prefersReduced() ? "auto" : "smooth" });
+    if (id === "trends" && tab === "trends") setMapView("map");
     if (id === "settings" && tab === "settings") setStashKey((k) => k + 1); // back to its front page
     setTab(id);
   };
@@ -9362,6 +9663,12 @@ function Main({
     find,
     stashIt,
     say,
+    mapView,
+    setMapView,
+    openRepeats: () => {
+      setMapView("repeats");
+      goTab("trends");
+    },
     openAsk: () => setAsking(true),
   };
   // Tab ids are older than their labels: "trends" is Map, "settings" is Stash.
@@ -9445,7 +9752,7 @@ function Main({
             find: actFind,}
           )
         )
-        , effTab === "trends" && React.createElement(MoneyMap, { ...shared,} )
+        , effTab === "trends" && React.createElement(MapTab, { ...shared, setSetting: setSetting,} )
         , effTab === "settings" && (
           React.createElement(Settings, {
             key: stashKey,
@@ -9974,7 +10281,9 @@ function Beads({ n }) {
   );
 }
 function SimpleHome(p) {
-  const { now: n, src, settings, savedTotal, burn, setSetting, setTab, catById, stashIt, say, openAsk, find } = p;
+  const { now: n, src, settings, savedTotal, burn, setSetting, setTab, catById, stashIt, openAsk, find, openRepeats } = p;
+  const act = useRepeatActions(p);
+  const tip = useMemo(() => (n.empty ? null : I.tips(src, n)[0]), [src, n]);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
   const end = horizonEnd(n);
@@ -10099,7 +10408,7 @@ function SimpleHome(p) {
 
               )
             ) : (
-              catById[top.key] && (
+              I.canTrim(catById[top.key]) && (
                 React.createElement('button', { className: "act", style: { marginTop: 0 }, onClick: () => setCap(top.key, target),}, "Cap it at "
                      , fmt0(target), " a day"
                 )
@@ -10123,7 +10432,12 @@ function SimpleHome(p) {
             , rep.times, " stops at "   , rep.name, " added up to "    , fmt0(rep.cents)
           )
           , React.createElement('p', { className: "dim",}, "That is about "   , moneyTight(rep.each), " each over the last 30 days."      )
-          , two <= n.safe && stashBtn(two, "Skip two and stash " + fmt0(two))
+          , React.createElement('div', { className: "btn-row",}
+            , rep.easy && two <= n.safe && stashBtn(two, "Skip two and stash " + fmt0(two))
+            , React.createElement('button', { className: "act soft" , onClick: openRepeats,}, "See what repeats"
+
+            )
+          )
         )
       );
     }
@@ -10160,7 +10474,7 @@ function SimpleHome(p) {
   if (!(settings.lock && settings.lock.enabled)) steps.push(["privacy", "lock", "Turn on a PIN", "Your balances stay private."]);
 
   /* coming up: what is being held back, in date order */
-  const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents }));
+  const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents, loop: d.sub }));
   if (n.nextPay) coming.push({ key: "pay", date: n.nextPay, name: "Payday", cents: n.payAmount || null, pay: true });
   coming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   if (n.autoBills > 0) coming.push({ key: "auto", name: "Usual bills", sub: "Based on your last few months", cents: n.autoBills });
@@ -10220,6 +10534,7 @@ function SimpleHome(p) {
           , views[shown]
         )
       )
+      , tip && React.createElement(TipCard, { key: tip.type + tip.id, ...{ tip, act, stashIt, openRepeats }, safe: n.safe,} )
       , React.createElement('div', null
         , !settings.checklistHidden && steps.length > 0 && (
           React.createElement('section', { 'aria-labelledby': "ck-h",}
@@ -10250,14 +10565,14 @@ function SimpleHome(p) {
           React.createElement('section', { 'aria-labelledby': "cu-h",}
             , React.createElement('div', { className: "head",}
               , React.createElement('h2', { id: "cu-h",}, "Coming up" )
-              , React.createElement('button', { className: "linklike", onClick: () => goSet("bills"),}, "Edit bills"
+              , React.createElement('button', { className: "linklike", onClick: openRepeats,}, "See repeats"
 
               )
             )
             , React.createElement('div', { className: "g list" ,}
               , coming.map((u) => (
                 React.createElement('div', { key: u.key, className: "row",}
-                  , React.createElement(IconChip, { kind: u.pay ? "stash" : "bill", icon: u.pay ? "down" : "bill",} )
+                  , React.createElement(IconChip, { kind: u.pay ? "stash" : u.loop ? "need" : "bill", icon: u.pay ? "down" : u.loop ? "loop" : "bill",} )
                   , React.createElement('span', null
                     , React.createElement('div', { className: "row-t",}, u.name)
                     , React.createElement('div', { className: "row-s",}, u.sub || relDate(u.date))
@@ -10472,7 +10787,7 @@ function PartDetail({ part, m, n, panel, close, openAsk, find, setTab, month }) 
     line = !names.length
       ? "This covers your usual bills still to come."
       : n.autoBills > 0
-        ? "This covers " + (names.length === 1 ? names[0] : names.length + " bills you added") + " and your usual bills."
+        ? "This covers " + (names.length === 1 ? names[0] : names.length + " dated charges") + " and your usual bills."
       : (names.length === 1 ? names[0] + " comes" : names.length === 2 ? names[0] + " and " + names[1] + " come" : names[0] + " and " + (names.length - 1) + " more come") +
         " out before " + (late ? "the month ends." : "payday.");
     act = ["Edit bills", () => openSettings(setTab, "bills")];
@@ -10624,6 +10939,25 @@ function NetChart({ income, txns, dataMonths, month, setMonth }) {
     )
   );
 }
+// The Map tab: the money map, or what repeats.
+function MapTab(p) {
+  const { mapView, setMapView } = p;
+  return (
+    React.createElement('div', null
+      , React.createElement('div', { className: "seg wide viewpick"  , role: "group", 'aria-label': "View",}
+        , [
+          ["map", "Money map"],
+          ["repeats", "Repeats"],
+        ].map(([k, l]) => (
+          React.createElement('button', { key: k, type: "button", 'aria-pressed': mapView === k, onClick: () => setMapView(k),}
+            , l
+          )
+        ))
+      )
+      , mapView === "repeats" ? React.createElement(Repeats, { ...p,} ) : React.createElement(MoneyMap, { ...p,} )
+    )
+  );
+}
 function MoneyMap(p) {
   const { now: n, src, month, setMonth, dataMonths, catById, income, txns, find, openAsk, setTab } = p;
   const [style, setStyle] = useState("blocks");
@@ -10742,6 +11076,212 @@ function MoneyMap(p) {
                 , React.createElement('b', null, fmt0(asideC)), " stashed"
               )
             )
+          )
+        )
+      )
+    )
+  );
+}
+/* ---- Repeats: everything that keeps charging, in three groups, and the ways
+   to save that come out of it. All of it is worked out by BudgetInsights
+   (repeating / tips); what the person chose lives in settings:
+     repeatsOff  { id: 1 }                    "not recurring"
+     cancels     { id: {name, cents, every, at, next} }   "I'm cancelling it"
+     habitCaps   { place: {name, was, week, start, end} } a weekly cap, 4 weeks
+     tipsOff     { tipId: ISO date }          hidden until then ("9999" = for good) ---- */
+const without = (map, key) => {
+  const m = { ...(map || {}) };
+  delete m[key];
+  return m;
+};
+// Every way a repeat or a tip can be acted on, shared by Home and Repeats.
+function useRepeatActions({ settings, setSetting, say, find }) {
+  const put = (name, key, val) => setSetting(name, val == null ? without(settings[name], key) : { ...(settings[name] || {}), [key]: val });
+  return {
+    hideTip: (t) => {
+      put("tipsOff", t.id, "9999");
+      say("You won't see that tip again.", () => setSetting("tipsOff", settings.tipsOff || {}));
+    },
+    drop: (c) => {
+      put("repeatsOff", c.id, 1);
+      say(c.name + " is off your list.", () => setSetting("repeatsOff", settings.repeatsOff || {}));
+    },
+    cancel: (c) => {
+      put("cancels", c.id, { name: c.name, cents: c.cents, every: c.every, at: TODAY, next: c.next });
+      say("Cancel it with " + c.name + " and we'll watch for new charges.", () => setSetting("cancels", settings.cancels || {}));
+    },
+    keep: (id) => put("cancels", id, null),
+    capHabit: (t) => {
+      put("habitCaps", t.item.place, { name: t.name, was: t.was, week: t.week, start: TODAY, end: I.addDays(TODAY, 28) });
+      say("Your cap is " + t.week + " a week for four weeks.", () => setSetting("habitCaps", settings.habitCaps || {}));
+    },
+    uncap: (place) => put("habitCaps", place, null),
+    see: (c) => find({ key: c.key, name: c.q || c.name }, { start: c.charges[0].date, end: I.addDays(TODAY, 1) }),
+  };
+}
+const per = (c) => (c.every === "year" ? " a year" : " a month");
+// One way to save: what we noticed, what it is worth, one thing to do.
+function TipCard({ tip: t, act, stashIt, safe, openRepeats }) {
+  const stash = t.cents >= 100 && t.cents <= safe && (
+    React.createElement('button', { className: "act", onClick: () => { stashIt(t.cents); t.type === "stopped" ? act.keep(t.id) : act.uncap(t.id); },}, "Stash "
+       , fmt0(t.cents)
+    )
+  );
+  const done = (label, fn) => (
+    React.createElement('button', { className: "act soft" , onClick: fn,}
+      , label
+    )
+  );
+  const no = done("Not for me", () => act.hideTip(t));
+  const V = {
+    again: () => ["spend", "loop", t.name + " charged you again", "It took " + money(t.cents) + " on " + shortDay(t.date) + " after you planned to cancel.",
+      React.createElement('button', { className: "act", onClick: () => act.see(t.item),}, "See the charges"  ), done("I'm keeping it", () => act.keep(t.id))],
+    stopped: () => ["stash", "star", "You keep " + moneyTight(t.cents) + per(t), t.name + " has stopped charging you.", stash, done("Done", () => act.keep(t.id))],
+    result: () =>
+      t.cents > 0
+        ? ["stash", "star", "You kept " + fmt0(t.cents), "You spent that much less at " + t.name + " in four weeks.", stash, done("Done", () => act.uncap(t.id))]
+        : ["floor", "star", "Your " + t.name + " cap is finished", "Spending there stayed about the same and that is okay.", done("Done", () => act.uncap(t.id))],
+    up: () => ["spend", "loop", t.name + " went up " + moneyTight(t.cents) + per(t), "It was " + money(t.was) + " and now it is " + money(t.now) + ".",
+      React.createElement('button', { className: "act", onClick: () => act.see(t.item),}, "See the charges"  ), no],
+    same: () => ["bill", "loop", "You pay for " + (["", "", "two", "three", "four", "five"][t.count] || t.count) + " " + t.word, "Together they cost " + moneyTight(t.cents) + " a month.",
+      React.createElement('button', { className: "act", onClick: openRepeats,}, "Compare them" ), no],
+    habit: () => ["spend", catIcon(t.item.key), (t.fewer === 1 ? "One fewer stop" : "Two fewer stops") + " a week keeps " + fmt0(t.cents) + " a month", "You went to " + t.name + " " + t.item.times + " times in the last 30 days.",
+      React.createElement('button', { className: "act", onClick: () => act.capHabit(t),}, "Cap it at "   , t.week, " a week"  ), no],
+  };
+  const [kind, icon, title, line, ...buttons] = V[t.type]();
+  return (
+    React.createElement('section', { className: "g tip swap"  , 'aria-label': "Way to save"  ,}
+      , React.createElement(IconChip, { kind: kind, icon: icon,} )
+      , React.createElement('div', null
+        , React.createElement('h2', null, title)
+        , React.createElement('p', { className: "dim",}, line)
+      )
+      , React.createElement('div', { className: "btn-row",}, buttons.map((b, i) => (b ? React.createElement(React.Fragment, { key: i,}, b) : null)))
+    )
+  );
+}
+// The last charges as small columns so a price rise is visible at a glance.
+function ChargeBars({ charges }) {
+  const list = charges.slice(-6),
+    max = Math.max(...list.map((t) => t.amount));
+  return (
+    React.createElement('div', { className: "cbars", role: "img", 'aria-label': "Last charges were " + list.map((t) => money(t.amount)).join(" then "),}
+      , list.map((t) => (
+        React.createElement('span', { key: t.id,}
+          , React.createElement('b', null, moneyTight(t.amount))
+          , React.createElement('i', { style: { height: 6 + 40 * (t.amount / max) },} )
+          , shortDay(t.date)
+        )
+      ))
+    )
+  );
+}
+function RepeatRow({ c, open, toggle, act, src, n, settings, goBills }) {
+  const habit = c.group === "habit";
+  const cap = habit && (settings.habitCaps || {})[c.place];
+  const goal = cap && I.goalNow(src, n, c.place, cap);
+  const going = !habit && (settings.cancels || {})[c.id];
+  const year = c.every === "year" ? c.cents : c.monthly * 12;
+  const tag = going ? ["Cancelling", ""] : goal && !goal.over ? [goal.week + " of " + cap.week + " this week", goal.week > cap.week ? " over" : ""] : c.up ? ["Up " + moneyTight(c.up), " over"] : c.fresh ? ["New", ""] : null;
+  return (
+    React.createElement('div', { className: "reprow",}
+      , React.createElement('button', { type: "button", className: "row", 'aria-expanded': open, onClick: toggle,}
+        , React.createElement(IconChip, { kind: habit ? "spend" : c.group === "bill" ? "bill" : "need", icon: habit ? catIcon(c.key) : c.group === "bill" ? "bill" : "loop",} )
+        , React.createElement('span', null
+          , React.createElement('span', { className: "row-t",}, c.name)
+          , React.createElement('span', { className: "row-s",}, habit ? plural(c.times, "visit") + " in 30 days" : (c.next ? (c.next === TODAY ? "Today" : shortDay(c.next)) + " · " : "") + fmt0(year) + " a year")
+          , tag && React.createElement('span', { className: "tag" + tag[1],}, tag[0])
+        )
+        , React.createElement('span', { className: "row-a",}
+          , (c.about ? "~" : "") + money(c.cents)
+          , c.every === "year" && React.createElement('small', null, " yearly" )
+        )
+      )
+      , open && (
+        React.createElement('div', { className: "repmore swap" ,}
+          , c.charges && !habit && React.createElement(ChargeBars, { charges: c.charges,} )
+          , React.createElement('p', { className: "dim",}
+            , c.typed
+              ? "You added this bill."
+              : habit
+                ? "That is about " + moneyTight(c.each) + " each time."
+                : c.up
+                  ? "It went from " + money(c.was) + " to " + money(c.cents) + "."
+                : c.about
+                  ? "The amount changes so this is your recent average."
+                  : c.group === "sub" && c.easy && !going
+                    ? "Do you still use it?"
+                    : going
+                      ? "We'll tell you if it charges again."
+                      : "It charges about the same each time."
+          )
+          , React.createElement('div', { className: "btn-row",}
+            , c.typed ? (
+              React.createElement('button', { className: "act soft" , onClick: goBills,}, "Edit bills" )
+            ) : (
+              React.createElement('button', { className: "act soft" , onClick: () => act.see(c),}, "See the charges"  )
+            )
+            , c.group === "sub" &&
+              (going ? (
+                React.createElement('button', { className: "act soft" , onClick: () => act.keep(c.id),}, "I'm keeping it"  )
+              ) : (
+                React.createElement('button', { className: "act soft" , onClick: () => act.cancel(c),}, "I'm cancelling it"  )
+              ))
+            , cap && React.createElement('button', { className: "act soft" , onClick: () => act.uncap(c.place),}, "Remove the cap"  )
+            , !c.typed && React.createElement('button', { className: "act soft" , onClick: () => act.drop(c),}, habit ? "Hide this" : "Not recurring")
+          )
+        )
+      )
+    )
+  );
+}
+function Repeats(p) {
+  const { now: n, src, settings, setSetting, setTab } = p;
+  const act = useRepeatActions(p);
+  const [open, setOpen] = useState(null);
+  const r = useMemo(() => I.repeating(src, n), [src, n]);
+  const hidden = Object.keys(settings.repeatsOff || {}).length;
+  const goBills = () => openSettings(setTab, "bills");
+  const groups = [
+    ["subs", "Subscriptions", "need", "Subs"],
+    ["bills", "Bills", "bill"],
+    ["habits", "Habits", "spend"],
+  ].filter(([k]) => r[k].length);
+  return (
+    React.createElement('div', null
+      , React.createElement('h1', { className: "screen-title",}, "What repeats" )
+      , groups.length ? (
+        React.createElement('section', { className: "g rephero" ,}
+          , React.createElement('span', { className: "dim",}, "Repeats every month"  )
+          , React.createElement('span', { className: "big",}, whole(r.monthly))
+          , React.createElement(Split, { min: 0.36, parts: groups.map(([k, l, kind, short]) => [short || l, r.sums[k], kind]),} )
+          , React.createElement('p', { className: "dim",}, "That is "  , whole(r.monthly * 12), " a year."  )
+        )
+      ) : (
+        React.createElement('div', { className: "g empty" ,}
+          , React.createElement('span', { className: "e-ic",}
+            , React.createElement(Icon, { d: "loop",} )
+          ), "Repeats show up after about two months of purchases."
+
+        )
+      )
+      , groups.map(([k, label]) => (
+        React.createElement('section', { key: k, 'aria-labelledby': "rp-" + k,}
+          , React.createElement('div', { className: "head",}
+            , React.createElement('h2', { id: "rp-" + k,}, label)
+            , React.createElement('span', { className: "dim",}, whole(r.sums[k]), " a month"  )
+          )
+          , React.createElement('div', { className: "g list" ,}
+            , r[k].map((c) => (
+              React.createElement(RepeatRow, { key: c.id, ...{ c, act, src, n, settings, goBills }, open: open === c.id, toggle: () => setOpen(open === c.id ? null : c.id),} )
+            ))
+          )
+        )
+      ))
+      , hidden > 0 && (
+        React.createElement('p', { className: "hint", style: { textAlign: "center" },}
+          , React.createElement('button', { className: "linklike", onClick: () => setSetting("repeatsOff", {}),}, "Show "
+             , plural(hidden, "hidden repeat")
           )
         )
       )
