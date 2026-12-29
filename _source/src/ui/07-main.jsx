@@ -424,6 +424,10 @@ function Main({
   // (bubble Swiper, row swipe-to-delete, pickers) are ignored. Fires only on
   // a quick, clearly-horizontal flick — scrolling wins every tie.
   const goTabRef = useRef(null);
+  // Every screen opens at its top, however it was reached (tab, swipe, shortcut).
+  React.useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [tab, mapView]);
   const swipeTabRef = useRef(tab);
   useEffect(() => {
     swipeTabRef.current = tab;
