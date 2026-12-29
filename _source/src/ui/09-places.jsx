@@ -7,7 +7,7 @@ function usePlaceActions({ settings, setSetting, say }) {
     say(msg, () => setSetting("savePlaces", old));
   };
   const set = (k, as, more) =>
-    save({ ...old, [k.key]: { as, name: k.name, at: TODAY, ...more } }, k.one ? "That one counts as savings now." : k.name + " counts as savings now.");
+    save({ ...old, [k.key]: { as, name: k.name, at: TODAY, ...more } }, as === "later" ? k.name + " counts as money for later now." : k.one ? "That one counts as savings now." : k.name + " counts as savings now.");
   return {
     set,
     // From an entry: a known place or a named label covers all of its entries.
@@ -44,6 +44,9 @@ function PlaceCard({ ask: g, act, start }) {
         <div className="btn-row">
           <button className="act" onClick={() => (start > 0 ? setStep(1) : yes())}>
             Yes it's savings
+          </button>
+          <button className="act soft" onClick={() => act.set(g, "later")}>
+            It's for retirement
           </button>
           <button className="act soft" onClick={() => act.no(g.key, g.name)}>
             No

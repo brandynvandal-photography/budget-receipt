@@ -11,7 +11,12 @@ function paydaysSince(settings) {
     return n;
   };
 }
-const laterView = (settings) => SL.view({ today: TODAY, settings, paydays: paydaysSince(settings), days: I.dayDiff });
+// Money sent to a place they called retirement, less what came back.
+const laterSent = (src) => (after) => {
+  const sum = (list) => (list || []).reduce((s, t) => (t.later && t.date > after ? s + t.amount : s), 0);
+  return sum(src && src.txns) - sum(src && src.income);
+};
+const laterView = (settings, src) => SL.view({ today: TODAY, settings, paydays: paydaysSince(settings), days: I.dayDiff, sent: laterSent(src) });
 const pctText = (n) => String(Math.round(n * 10) / 10) + "%";
 function useLaterActions({ settings, setSetting, say, setTab }) {
   const was = settings.later || {};
@@ -111,7 +116,7 @@ const Pick = ({ options, onPick }) => (
 function LaterPage({ p }) {
   const { settings, rev } = p;
   const act = useLaterActions(p),
-    v = laterView(settings),
+    v = laterView(settings, p.src),
     L = settings.later || {},
     m = v.match || {};
   const [scan, setScan] = useState(null); // { busy, pct } | { error } | { form }
@@ -300,22 +305,22 @@ function LaterPage({ p }) {
             <div className="field" key={name}>
               <label>
                 {name}
-                <span className="f-sub">Can you use this money today?</span>
+                <span className="f-sub">What kind of account is this?</span>
               </label>
-              <select className="statepick" aria-label={name} value={live.includes(name) ? "later" : "now"} onChange={(e) => act.put({ accts: { ...(L.accts || {}), [name]: e.target.value === "later" ? 1 : 0 } })}>
-                <option value="later">For later</option>
-                <option value="now">Use now</option>
+              <select className="statepick" aria-label={name} value={live.includes(name) ? "later" : "now"} onChange={(e) => act.put({ accts: { ...(L.accts || {}), [name]: e.target.value === "later" ? 2 : 0 } })}>
+                <option value="later">Retirement</option>
+                <option value="now">Savings</option>
               </select>
             </div>
           ))}
           {!(v.bal && v.bal.live) && (
             <div className="field">
               <label>
-                Balance<span className="f-sub">Type it once and each check adds to it.</span>
+                Retirement balance<span className="f-sub">Add up your 401(k) and IRA. Each check adds to it.</span>
               </label>
               <MoneyInput
                 key={"lb" + rev}
-                aria-label="Balance"
+                aria-label="Retirement balance"
                 defaultValue={centsToField(v.bal ? v.bal.cents : 0)}
                 onBlur={(e) => {
                   const c = C.parseDollars(e.target.value) || 0;

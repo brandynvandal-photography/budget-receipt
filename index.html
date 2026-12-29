@@ -229,6 +229,7 @@ button.hero:active{transform:scale(.98)}
 .latercard{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;text-align:left;border:0;padding:16px 18px;margin-top:14px;color:inherit;font:inherit;cursor:pointer}
 .latercard span span{display:block}.latercard strong{display:block;font:500 24px/1.2 var(--display,inherit)}
 .laterbal strong{display:block;font:500 40px/1.15 var(--display,inherit);letter-spacing:-.03em}
+.fine.counted{margin:16px 0}
 .later-h{font-size:20px;margin:6px 0 4px}.setpage .dim+.dim{margin-top:6px}
 .setpage .btn-row .act{margin-top:0}.picks a.act{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .filebtn{position:relative;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
@@ -4134,18 +4135,19 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   // The stash over the last six months, walked back from today's total through
   // the entries that built it, so the line always ends at the number on screen.
   function stashLine(p) {
-    var byId = indexCats(p.categories), from = addDays(p.today, -180), sums = {}, pts = [], v = p.savedTotal || 0;
+    var said = (p.settings || {}).savedNow, byId = indexCats(p.categories), from = addDays(p.today, -180), sums = {}, pts = [], v = p.savedTotal || 0;
     (p.txns || []).forEach(function (t) {
       if (t.isTransfer || t.old || t.date <= from || kindOf(byId[t.categoryId]) !== "stash") return;
       var d = t.date > p.today ? p.today : t.date; // later ones are already in the total
       sums[d] = (sums[d] || 0) + t.amount;
     });
-    var days = Object.keys(sums).sort();
+    // Before the day they gave us the amount, the entries can't explain it.
+    var days = Object.keys(sums).filter(function (d) { return !said || d > said.asOf; }).sort();
     // A synced savings balance moves for reasons the entries can't show.
     if (days.length < 2 || (p.settings || {}).savingsAnchor) return [];
     if (days[days.length - 1] !== p.today) pts.push({ d: p.today, v: v });
-    for (var i = days.length - 1; i >= 0; i--) { pts.push({ d: days[i], v: v }); v -= sums[days[i]]; }
-    pts.push({ d: addDays(days[0], -1), v: v });
+    for (var i = days.length - 1; i >= 0; i--) { pts.push({ d: days[i], v: Math.max(0, v) }); v -= sums[days[i]]; }
+    pts.push({ d: addDays(days[0], -1), v: Math.max(0, v) });
     return pts.reverse();
   }
   // A daily cap the person set: { cents, until } per category, or "_all".
@@ -4971,8 +4973,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 
      settings.savePlaces = { key: { as, name, at, from? } }
        key   "fidelity" (known place), "l:<label>" or "r:<entry id>"
-       as    a savings category id, or "no" for "not savings"
+       as    a savings category id, "later" for retirement money, or "no"
        from  entries before this date are already in the starting amount
+   "Transfer from Savings" lowers the stash without being asked about. Its
+   key is "savings" and an answer of "no" turns that off.
    Pure functions, no DOM. Money is integer cents.
    ===================================================================== */
 (function (root) {
@@ -5006,6 +5010,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   var PLAIN = /^((online|internet|mobile|ach|web|bank|external|internal|electronic|transfer|xfer|to|from|deposit|debit|credit|payment|pmt|wire|withdraw) ?)+$/;
   var SAVE_ACCOUNT = /fidelity|vanguard|schwab|robinhood|e\W?trade|merrill|betterment|wealthfront|acorns|webull|coinbase|invest|brokerage|\b40[13]\s?\(?[kb]?\)?\b|\bira\b|roth|\bhsa\b|retire/i;
 
+  // Money moved out of a savings account and back into checking.
+  var BACK = /\b(?:transfer|xfer|trnsfr|trsf|withdraw\w*|moved?)\b.*\bfrom\b.*\bsav(?:ings?)?\b|\bfrom (?:\w+ ){0,3}sav(?:ings?)?\b|\bsav(?:ings?)? (?:to|2) (?:checking|chk)\b|\bsavings withdrawal\b/i;
+
   function norm(s) { return String(s || "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim(); }
   var seen = {};
   function known(label) {
@@ -5036,7 +5043,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   // Entries as the app should count them. Returns the same arrays when no
   // entry is affected so nothing downstream recalculates.
   function view(p) {
-    var V = p.places || {}, keep = p.xferMap || {}, save = savingIds(p.categories), touched = false, back = [];
+    var V = p.places || {}, keep = p.xferMap || {}, save = savingIds(p.categories), first = Object.keys(save).filter(function (k) { return k !== INVEST.id; })[0], touched = false, back = [];
     var answer = function (label, id) {
       var k = known(label), key = V["r:" + id] ? "r:" + id : k ? k.key : "l:" + norm(label), v = V[key];
       return { key: key, known: !!k, v: v && v.as !== "no" ? v : null };
@@ -5046,6 +5053,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     var txns = (p.txns || []).map(function (t) {
       if (!t || !t.account || t.billCovered) return t;
       var a = answer(t.merchant, t.id);
+      if (a.v && a.v.as === "later") {
+        touched = true;
+        return Object.assign({}, t, { isTransfer: 1, categoryId: null, later: 1 });
+      }
       if (a.v) {
         touched = true;
         return Object.assign({}, t, { isTransfer: 0, categoryId: as(a.v), place: a.key, old: old(a.v, t.date) });
@@ -5060,13 +5071,21 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     var income = (p.income || []).filter(function (e) {
       if (!e || !e.account) return true;
       var a = answer(e.source, e.id);
-      if (!a.v) return true;
+      if (a.v && a.v.as === "later") return true;
+      if (!a.v) {
+        if (a.known || !first || (V.savings || {}).as === "no" || e.xferExempt || keep[norm(e.source)] === "keep" || !BACK.test(e.source || "")) return true;
+        touched = true;
+        back.push(Object.assign({}, e, { merchant: e.source, amount: -e.amount, isTransfer: 0, categoryId: first, place: "savings", back: 1 }));
+        return false;
+      }
       touched = true;
       back.push(Object.assign({}, e, {
         merchant: e.source, amount: -e.amount, isTransfer: 0, categoryId: as(a.v), place: a.key, old: old(a.v, e.date), back: 1,
       }));
       return false;
     }).map(function (e) {
+      var a = e && e.account && answer(e.source, e.id);
+      if (a && a.v && a.v.as === "later") { touched = true; return Object.assign({}, e, { isTransfer: 1, later: 1 }); }
       if (!e || !e.account || e.isTransfer || keep[norm(e.source)] === "keep" || !known(e.source)) return e;
       touched = true;
       return Object.assign({}, e, { isTransfer: 1 });
@@ -5106,17 +5125,29 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     });
     return m;
   }
-  // What is set aside, and how much of it is invested. `after(t)` says a hand
-  // written entry is newer than the synced savings balance.
+  // What is set aside right now, and how much of it is invested. Best source first:
+  //   settings.savingsAnchor  the balance of the connected savings accounts
+  //   settings.savedNow       what the person said is there, moved by newer entries
+  //   neither                 counted: the starting amount plus every entry
+  // `after(t)` says a hand written entry is newer than either of the first two.
   function saved(p) {
     var s = p.settings || {}, save = savingIds(p.categories), anchor = s.savingsAnchor, live = !!(anchor && anchor.cents != null);
+    var typed = !live && s.savedNow && s.savedNow.cents != null ? s.savedNow : null, flow = [];
     var cash = 0, inv = 0, places = {};
-    if (live) { inv = Math.min(anchor.inv || 0, Math.max(0, anchor.cents)); cash = anchor.cents - inv; }
+    if (typed) { inv = Math.min(typed.inv || 0, Math.max(0, typed.cents)); cash = typed.cents - inv; }
+    else if (live) { inv = Math.min(anchor.inv || 0, Math.max(0, anchor.cents)); cash = anchor.cents - inv; }
     else cash = s.savedStart || 0;
     var add = function (cat, cents) { if (cat === INVEST.id) inv += cents; else cash += cents; };
     (p.txns || []).forEach(function (t) {
       if (t.isTransfer || !save[t.categoryId]) return;
-      if (!t.place) { if (!live || p.after(t)) add(t.categoryId, t.amount); return; }
+      if (live && t.place === "savings") return; // the balance already fell
+      if (typed && !(t.date > typed.asOf || p.after(t))) return; // already in the amount they gave
+      if (typed || !t.place || t.place === "savings") {
+        if (live && !p.after(t)) return;
+        if (t.categoryId === INVEST.id) inv += t.amount;
+        else flow.push(t);
+        return;
+      }
       // Behind a synced balance only a named place that is not connected is new money.
       if (live && (/^[lr]:/.test(t.place) || (p.connected || {})[t.place])) return;
       if (t.old) {
@@ -5132,6 +5163,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       var g = places[k], v = (p.places || {})[k];
       add(g.cat, v && v.from ? g.sum : Math.max(0, g.sum));
     });
+    // In date order, so money that came out before we saw it go in is not a debt.
+    flow.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount; })
+      .forEach(function (t) { cash += t.amount; if (t.amount < 0 && cash < 0) cash = 0; });
     if (inv < 0) { cash += inv; inv = 0; }
     if (cash < 0 && inv > 0) { inv += cash; cash = 0; if (inv < 0) { cash = inv; inv = 0; } }
     return { total: cash + inv, ready: cash, invested: inv };
@@ -5196,6 +5230,27 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     eq("a covered bill is left alone", run({ txns: [out("Fidelity", 20, { billCovered: 1 })], places: yes }).txns[0].categoryId, "gen");
     eq("a hand written entry is left alone", run({ txns: [out("Fidelity", 20, { account: undefined })], places: yes }).txns[0].categoryId, "gen");
 
+    // money back out of an ordinary savings account
+    var toSav = function (d, date) { return out("Transfer to Savings", d, { categoryId: "emg", date: date }); }, fromSav = function (d, date, more) { return inn("Transfer from Savings", d, Object.assign({ date: date, isTransfer: 1 }, more)); };
+    var rt = run({ txns: [toSav(500, "2026-10-01"), toSav(300, "2026-10-20")], income: [fromSav(600, "2026-10-25")] });
+    eq("money back out of savings lowers the stash", [short(rt.saved), rt.income.length], [[200, 200, 0], 0]);
+    eq("money that was there before is not a debt", short(run({ txns: [toSav(300, "2026-10-20")], income: [fromSav(600, "2026-10-01")] }).saved), [300, 300, 0]);
+    eq("a starting amount can be drawn down", short(run({ settings: { savedStart: 100000 }, income: [fromSav(600, "2026-10-01")] }).saved), [400, 400, 0]);
+    eq("no turns it off", short(run({ txns: [toSav(500, "2026-10-01")], income: [fromSav(100, "2026-10-25")], places: { savings: { as: "no" } } }).saved), [500, 500, 0]);
+    eq("a deposit counted as income stays income", run({ income: [fromSav(100, "2026-10-25", { isTransfer: 0, xferExempt: 1 })] }).income.length, 1);
+    [["Transfer from Chime Savings Account", 1], ["Online Transfer From SAV ...1234", 1], ["Savings to Checking", 1], ["Transfer from Checking", 0], ["Payroll", 0], ["Savings Interest", 0], ["Refund from Save Mart", 0], ["Transfer to Savings", 0]].forEach(function (x) { eq("back out " + x[0], run({ income: [inn(x[0], 10)] }).txns.length, x[1]); });
+    var bal = { savingsAnchor: { cents: 90000, inv: 0, asOf: "2026-11-01", _ts: 1 } };
+    eq("a synced balance already fell", short(run({ settings: bal, after: function () { return false; }, txns: [toSav(500, "2026-10-01")], income: [fromSav(600, "2026-10-25")] }).saved), [900, 900, 0]);
+    // the amount they gave is what is there now
+    var now = { savedStart: 500000, savedNow: { cents: 90000, inv: 0, asOf: "2026-10-20", _ts: 1 } }, not = function () { return false; };
+    eq("older entries are inside the amount they gave", short(run({ settings: now, after: not, txns: [toSav(500, "2026-10-01"), toSav(40, "2026-10-20")] }).saved), [900, 900, 0]);
+    eq("newer entries move it both ways", short(run({ settings: now, after: not, txns: [toSav(50, "2026-10-25")], income: [fromSav(200, "2026-10-28")] }).saved), [750, 750, 0]);
+    eq("places count from that day too", short(run({ settings: now, after: not, places: yes, txns: [out("Fidelity", 30, { date: "2026-10-01" }), out("Fidelity", 20, { date: "2026-10-28" })] }).saved), [920, 900, 20]);
+    eq("a synced balance beats it", short(run({ settings: Object.assign({}, now, { savingsAnchor: { cents: 1000, asOf: "2026-11-01" } }), after: not }).saved), [10, 10, 0]);
+    // a place that is for retirement
+    var ret = run({ txns: [out("Fidelity", 200)], income: [inn("Fidelity", 50)], places: { fidelity: { as: "later", name: "Fidelity" } } });
+    eq("retirement money is not spending or income or stash", [ret.txns[0].isTransfer, ret.txns[0].later, ret.income[0].isTransfer, ret.income[0].later, ret.saved.total], [1, 1, 1, 1, 0]);
+
     var start = { savedStart: 100000 };
     eq("added on top of the starting amount", short(run({ txns: [out("Fidelity", 200)], places: yes, settings: start }).saved), [1200, 1000, 200]);
     var inside = { fidelity: { as: "inv", from: "2026-11-11" } };
@@ -5235,6 +5290,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
                                 put in and take-home, read from pay stub text
      view(p)                    everything the For later card shows
    settings.later = { gross, mine, job, pay, on, upTo, safe, rate, status, bal, accts, seen }
+   accts is what the person said about an account: 0 savings, 2 retirement. A 1
+   comes from an older, unclear question, so `doubt` asks about it again.
    pay is the usual deposit when the stub was read. A raise moves gross, mine
    and job with it, so a new stub is only needed once in a while.
    Money is per check in cents. Nothing here is advice: the rules of a plan
@@ -5249,12 +5306,16 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     if (over && over[name] != null) return !!over[name];
     return NAMES.test(name || "");
   }
+  // Accounts filed as later that do not look like retirement money.
+  function doubt(names, over) {
+    return (names || []).filter(function (n) { return over && over[n] === 1 && !NAMES.test(n || ""); });
+  }
   // a.cents and a.inv keep their old meaning (every savings account), so an
   // older copy of the app on another device does not fight over them.
   function anchor(a) {
     if (!a || a.cents == null || !(a.later > 0 || a.only)) return a;
     if (a.only) return undefined; // no ordinary savings account is connected
-    return Object.assign({}, a, { cents: a.cents - a.later, inv: Math.max(0, (a.inv || 0) - (a.laterInv || 0)) });
+    return Object.assign({}, a, { cents: a.cents - a.later, inv: Math.max(0, (a.inv || 0) - (a.laterInv || 0)) }, a.list ? { list: a.list.filter(function (x) { return (a.names || []).indexOf(x[0]) < 0; }) } : {});
   }
 
   /* ---------- pay stubs ---------- */
@@ -5324,7 +5385,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   function safeHarbor(pct) { return Math.min(pct, 3) + Math.max(0, Math.min(pct, 5) - 3) / 2; }
   var pct1 = function (part, whole) { return whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0; };
 
-  // p = { today, settings, monthsPay }
+  // p = { today, settings, paydays(from, to), days(a, b), sent(after) }
   function view(p) {
     var s = p.settings || {}, L = s.later || {}, pay = s.paycheck || {}, a = s.laterAnchor;
     var checks = CHECKS[pay.schedule] || 0, out = { has: false, checks: checks };
@@ -5335,8 +5396,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     else if (L.bal && L.bal.cents > 0) {
       var n = 0, per = mine + job;
       if (per > 0 && checks && p.paydays) n = p.paydays(L.bal.at, p.today);
-      out.bal = { cents: L.bal.cents + n * per, live: false, est: n > 0, asOf: L.bal.at };
+      var since = p.sent ? p.sent(L.bal.at) : 0; // transfers to a retirement place
+      out.bal = { cents: Math.max(0, L.bal.cents + n * per + since), live: false, est: n > 0 || since !== 0, asOf: L.bal.at };
     }
+    else if (p.sent && p.sent("") > 0) out.bal = { cents: p.sent(""), live: false, est: true };
     if (out.bal) out.has = true;
     if (L.gross > 0) {
       out.has = true;
@@ -5366,7 +5429,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     }
     return out;
   }
-  root.StashLater = { isLater: isLater, anchor: anchor, readStub: readStub, view: view, rate: rate, savers: savers, early: early, SAVERS: SAVERS };
+  root.StashLater = { isLater: isLater, doubt: doubt, anchor: anchor, readStub: readStub, view: view, rate: rate, savers: savers, early: early, SAVERS: SAVERS };
 })(typeof globalThis !== "undefined" ? globalThis : this);
 </script>
 <script>/* 401(k) money: accounts, pay stubs, the match and what taking it out costs. */
@@ -5384,6 +5447,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     eq("the person can say so", [L.isLater("Roth IRA", { "Roth IRA": 0 }), L.isLater("Plan 7", { "Plan 7": 1 })], [false, true]);
     eq("later money leaves the savings balance", L.anchor({ cents: 1900000, inv: 1850000, later: 1840000, laterInv: 1840000, _ts: 1 }), { cents: 60000, inv: 10000, later: 1840000, laterInv: 1840000, _ts: 1 });
     eq("a 401(k) alone is not a savings account", L.anchor({ cents: 1840000, inv: 0, later: 1840000, only: 1 }), undefined);
+    eq("the account list loses them too", L.anchor({ cents: 300, inv: 0, later: 200, laterInv: 0, names: ["Roth IRA"], list: [["Roth IRA", 200], ["Savings", 100]] }).list, [["Savings", 100]]);
+    eq("an odd choice is asked about again", [L.doubt(["My Bank account"], { "My Bank account": 1 }), L.doubt(["My Bank account"], { "My Bank account": 2 }), L.doubt(["Roth IRA"], { "Roth IRA": 1 }), L.doubt(["Roth IRA"], {})], [["My Bank account"], [], [], []]);
+    eq("transfers to a retirement place add to the typed balance", L.view({ today: "2026-11-14", settings: { later: { bal: { cents: 100000, at: "2026-11-01" } } }, sent: function (d) { return d ? 5000 : 9000; } }).bal, { cents: 105000, live: false, est: true, asOf: "2026-11-01" });
+    eq("they show without a typed balance", L.view({ today: "2026-11-14", settings: {}, sent: function () { return 9000; } }).bal.cents, 9000);
     eq("others are untouched", L.anchor({ cents: 5, inv: 1 }), { cents: 5, inv: 1 });
     if (PL) {
       var sv = PL.saved({ txns: [], categories: [], settings: { savingsAnchor: L.anchor({ cents: 1845000, inv: 1840000, later: 1840000, laterInv: 1840000 }) } });
@@ -5653,7 +5720,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.61";
+const BUILD_ID = "2026-12-29.62";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -8703,7 +8770,7 @@ function Main({
   const settings = useMemo(() => {
     const s = PD.apply(data.settings, found),
       a = s.savingsAnchor;
-    return a && (a.later > 0 || a.only) ? { ...s, savingsAnchor: SL.anchor(a), laterAnchor: { cents: a.later || 0, asOf: a.asOf, names: a.names || [] } } : s;
+    return a && (a.later > 0 || a.only) ? { ...s, savingsAnchor: SL.anchor(a), laterAnchor: { cents: a.later || 0, asOf: a.asOf, names: a.names || [], list: (a.list || []).filter((x) => (a.names || []).includes(x[0])) } } : s;
   }, [data.settings, found]);
   // Investments is added here and not saved, so an older copy of the app on
   // another device can never sync it away.
@@ -9704,6 +9771,7 @@ function Main({
       later = 0, // retirement accounts, still inside save and saveInv
       laterInv = 0,
       names = [],
+      list = [], // [account, cents] so the app can show what is in the total
       saveNow = false, // is there an account that is not for later?
       saveTs = 0,
       haveSave = false;
@@ -9722,6 +9790,7 @@ function Main({
       if (roles[b.account] === "save") {
         haveSave = true;
         save += cents;
+        list.push([b.account, cents]);
         const inv = cents > 0 && PL.investAccount(b.account);
         if (inv) saveInv += cents;
         if (SL.isLater(b.account, accts)) {
@@ -9737,12 +9806,13 @@ function Main({
         p = (n) => String(n).padStart(2, "0");
       return dd.getFullYear() + "-" + p(dd.getMonth() + 1) + "-" + p(dd.getDate());
     };
+    list.sort((x, y) => (x[0] < y[0] ? -1 : 1));
     const curB = settings.bankAnchor || {},
       curS = data.settings.savingsAnchor || {};
     // update on a newer reading OR when the live total changed (e.g. a
     // disconnect lowered it) — so the balance never stays stuck high.
     const upB = haveBank && (bankTs > (curB._ts || 0) || bank !== curB.cents);
-    const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents || saveInv !== (curS.inv || 0) || later !== (curS.later || 0) || names.join() !== (curS.names || []).join());
+    const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents || saveInv !== (curS.inv || 0) || later !== (curS.later || 0) || names.join() !== (curS.names || []).join() || JSON.stringify(list) !== JSON.stringify(curS.list || []));
     if (!upB && !upS) return;
     setData((d) => ({
       ...d,
@@ -9762,6 +9832,7 @@ function Main({
               savingsAnchor: {
                 cents: save,
                 inv: saveInv,
+                list,
                 ...(names.length ? { later, laterInv, names, only: saveNow ? 0 : 1 } : {}),
                 asOf: iso(saveTs || Date.now()),
                 _ts: Math.max(saveTs, curS._ts || 0),
@@ -10823,9 +10894,9 @@ function Main({
         after: (t) =>
           !String(t.id || "").startsWith("rec") &&
           !String(t.id || "").startsWith("sf-") &&
-          (createdAt(t) > (settings.savingsAnchor._ts || 0) || t.date > settings.savingsAnchor.asOf),
+          (createdAt(t) > ((settings.savingsAnchor || settings.savedNow)._ts || 0) || t.date > (settings.savingsAnchor || settings.savedNow).asOf),
       }),
-    [txns, categories, settings.savedStart, settings.savingsAnchor, settings.savePlaces, settings.bankLinks, data.sfMap],
+    [txns, categories, settings.savedStart, settings.savedNow, settings.savingsAnchor, settings.savePlaces, settings.bankLinks, data.sfMap],
   );
   const placeAsk = useMemo(
     () => PL.ask({ txns: txnsRaw, income: incomeRaw, places: settings.savePlaces, xferMap: data.xferMap, categories, since: I.addDays(TODAY, -120) }),
@@ -12331,6 +12402,7 @@ function SimpleHome(p) {
           )
         )
       );
+    if (SL.doubt((settings.laterAnchor || {}).names, (settings.later || {}).accts).length) return React.createElement(LaterDoubt, { p: p,} );
     if (settings.laterAnchor && settings.laterAnchor.cents > 0 && !(settings.later || {}).seen) return React.createElement(LaterMoved, { cents: settings.laterAnchor.cents, act: laterAct,} );
     const check = n.horizon === "pay" && n.free >= 0 && PD.landed({ today: TODAY, income: p.data.income, settings, found: p.found });
     if (check && watch.isNew("paid:" + check.date)) {
@@ -12346,12 +12418,12 @@ function SimpleHome(p) {
     const high = n.empty ? null : W.high(src, n);
     if (high && watch.isNew(high.id)) return React.createElement(HighBill, { key: high.id, b: high, act: watch, find: find,} );
     if (netDone) return React.createElement(NetReached, { plan: plan, setSetting: setSetting,} );
-    if (placeAsk) return React.createElement(PlaceCard, { key: placeAsk.key, ask: placeAsk, act: placeAct, start: settings.savingsAnchor ? 0 : settings.savedStart || 0,} );
+    if (placeAsk) return React.createElement(PlaceCard, { key: placeAsk.key, ask: placeAsk, act: placeAct, start: settings.savingsAnchor || settings.savedNow ? 0 : settings.savedStart || 0,} );
     if (planDue) return React.createElement(PlanDue, { due: planDue, plan: plan, act: planAct,} );
     const recap = W.recap(src, n);
     if (recap && watch.isNew(recap.id)) return React.createElement(RecapCard, { key: recap.id, r: recap, act: watch, safe: n.safe, stashIt: stashIt, openMap: () => setTab("trends"),} );
     if (planKind) return React.createElement(PlanTip, { key: planKind, kind: planKind, ...{ plan, n }, act: planAct,} );
-    const later = laterView(settings),
+    const later = laterView(settings, src),
       match = later.match || {};
     // Only when the extra fits: a match is no help to someone short on rent.
     if (match.state === "gap" && match.adds >= 100 && !low && n.safe >= match.cost && !(settings.tipsOff || {})["match:" + match.upTo])
@@ -12507,7 +12579,12 @@ function paydaysSince(settings) {
     return n;
   };
 }
-const laterView = (settings) => SL.view({ today: TODAY, settings, paydays: paydaysSince(settings), days: I.dayDiff });
+// Money sent to a place they called retirement, less what came back.
+const laterSent = (src) => (after) => {
+  const sum = (list) => (list || []).reduce((s, t) => (t.later && t.date > after ? s + t.amount : s), 0);
+  return sum(src && src.txns) - sum(src && src.income);
+};
+const laterView = (settings, src) => SL.view({ today: TODAY, settings, paydays: paydaysSince(settings), days: I.dayDiff, sent: laterSent(src) });
 const pctText = (n) => String(Math.round(n * 10) / 10) + "%";
 function useLaterActions({ settings, setSetting, say, setTab }) {
   const was = settings.later || {};
@@ -12607,7 +12684,7 @@ const Pick = ({ options, onPick }) => (
 function LaterPage({ p }) {
   const { settings, rev } = p;
   const act = useLaterActions(p),
-    v = laterView(settings),
+    v = laterView(settings, p.src),
     L = settings.later || {},
     m = v.match || {};
   const [scan, setScan] = useState(null); // { busy, pct } | { error } | { form }
@@ -12796,22 +12873,22 @@ function LaterPage({ p }) {
             React.createElement('div', { className: "field", key: name,}
               , React.createElement('label', null
                 , name
-                , React.createElement('span', { className: "f-sub",}, "Can you use this money today?"     )
+                , React.createElement('span', { className: "f-sub",}, "What kind of account is this?"     )
               )
-              , React.createElement('select', { className: "statepick", 'aria-label': name, value: live.includes(name) ? "later" : "now", onChange: (e) => act.put({ accts: { ...(L.accts || {}), [name]: e.target.value === "later" ? 1 : 0 } }),}
-                , React.createElement('option', { value: "later",}, "For later" )
-                , React.createElement('option', { value: "now",}, "Use now" )
+              , React.createElement('select', { className: "statepick", 'aria-label': name, value: live.includes(name) ? "later" : "now", onChange: (e) => act.put({ accts: { ...(L.accts || {}), [name]: e.target.value === "later" ? 2 : 0 } }),}
+                , React.createElement('option', { value: "later",}, "Retirement")
+                , React.createElement('option', { value: "now",}, "Savings")
               )
             )
           ))
           , !(v.bal && v.bal.live) && (
             React.createElement('div', { className: "field",}
-              , React.createElement('label', null, "Balance"
-                , React.createElement('span', { className: "f-sub",}, "Type it once and each check adds to it."        )
+              , React.createElement('label', null, "Retirement balance"
+                 , React.createElement('span', { className: "f-sub",}, "Add up your 401(k) and IRA. Each check adds to it."          )
               )
               , React.createElement(MoneyInput, {
                 key: "lb" + rev,
-                'aria-label': "Balance",
+                'aria-label': "Retirement balance" ,
                 defaultValue: centsToField(v.bal ? v.bal.cents : 0),
                 onBlur: (e) => {
                   const c = C.parseDollars(e.target.value) || 0;
@@ -13826,7 +13903,7 @@ function usePlaceActions({ settings, setSetting, say }) {
     say(msg, () => setSetting("savePlaces", old));
   };
   const set = (k, as, more) =>
-    save({ ...old, [k.key]: { as, name: k.name, at: TODAY, ...more } }, k.one ? "That one counts as savings now." : k.name + " counts as savings now.");
+    save({ ...old, [k.key]: { as, name: k.name, at: TODAY, ...more } }, as === "later" ? k.name + " counts as money for later now." : k.one ? "That one counts as savings now." : k.name + " counts as savings now.");
   return {
     set,
     // From an entry: a known place or a named label covers all of its entries.
@@ -13862,6 +13939,9 @@ function PlaceCard({ ask: g, act, start }) {
       , step === 0 ? (
         React.createElement('div', { className: "btn-row",}
           , React.createElement('button', { className: "act", onClick: () => (start > 0 ? setStep(1) : yes()),}, "Yes it's savings"
+
+          )
+          , React.createElement('button', { className: "act soft" , onClick: () => act.set(g, "later"),}, "It's for retirement"
 
           )
           , React.createElement('button', { className: "act soft" , onClick: () => act.no(g.key, g.name),}, "No"
@@ -14209,6 +14289,112 @@ function Repeats(p) {
           )
         )
       )
+    )
+  );
+}
+/* ---- What Set aside is made of. The total is what is there now: the bank's
+   balance, else the amount the person gave, else a count of the entries. The
+   rules live in PL.saved ---- */
+function StashParts({ p }) {
+  const { settings, savedTotal, invested, setSetting, say, rev } = p;
+  const a = settings.savingsAnchor,
+    said = !a && settings.savedNow,
+    act = useLaterActions(p),
+    later = settings.laterAnchor || {},
+    over = (settings.later || {}).accts;
+  const rows = [];
+  if (a) {
+    (a.list && a.list.length ? a.list : [["Your savings account", a.cents]]).forEach((x) => rows.push([x[0], "In the bank on " + shortDay(a.asOf), x[1]]));
+    if (savedTotal !== a.cents) rows.push(["Not in that balance", "Other places and new entries", savedTotal - a.cents]);
+  } else if (said) {
+    rows.push(["You said", "On " + shortDay(said.asOf), said.cents]);
+    if (savedTotal !== said.cents) rows.push(["Since then", "From your transfers", savedTotal - said.cents]);
+  } else if (savedTotal > 0) {
+    const ids = new Set((p.categories || []).filter((c) => c.class === "SAVING").map((c) => c.id));
+    const start = settings.savedStart || 0,
+      went = p.src.txns.reduce((s, t) => (!t.isTransfer && !t.old && ids.has(t.categoryId) && t.amount > 0 ? s + t.amount : s), 0);
+    if (start) rows.push(["You started with", "", start]);
+    rows.push(["Went in", "Counted from your transfers", went]);
+    if (savedTotal !== start + went) rows.push(["Came back out", "", savedTotal - start - went]);
+  }
+  const line = ([name, sub, cents], i) => (
+    React.createElement('div', { className: "field", key: name + i,}
+      , React.createElement('label', null
+        , name
+        , sub && React.createElement('span', { className: "f-sub",}, sub)
+      )
+      , React.createElement('b', { className: "num",}, cents < 0 ? "\u2212" + money(-cents) : money(cents))
+    )
+  );
+  return (
+    React.createElement('section', { className: "card setpage" , 'aria-label': "What is in Set aside"    ,}
+      , React.createElement('h2', { className: "later-h",}, "Set aside is "   , fmt0(savedTotal), " now" )
+      , rows.map(line)
+      , (later.names || []).map((n) => (
+        React.createElement('div', { className: "field", key: "l" + n,}
+          , React.createElement('label', null
+            , n
+            , React.createElement('span', { className: "f-sub",}, "Left out because it's for later."     )
+          )
+          , SL.isLater(n) ? (
+            React.createElement('span', { className: "dim num" ,}, fmt0(((later.list || []).find((x) => x[0] === n) || [0, 0])[1]))
+          ) : (
+          React.createElement('button', { className: "btn quiet" , onClick: () => act.put({ accts: { ...(over || {}), [n]: 0 } }, n + " counts in Set aside now."), 'aria-label': "Count " + n + " in Set aside",}, "Count it"
+
+          )
+          )
+        )
+      ))
+      , !a && (
+        React.createElement('div', { className: "field",}
+          , React.createElement('label', null, "In savings now"
+              , React.createElement('span', { className: "f-sub",}, "Type what is there today and we count from here."         )
+          )
+          , React.createElement(MoneyInput, {
+            key: "sn" + rev + savedTotal,
+            'aria-label': "In savings now"  ,
+            defaultValue: centsToField(savedTotal),
+            onBlur: (e) => {
+              const c = C.parseDollars(e.target.value);
+              if (c == null || c < 0 || c === savedTotal) return;
+              const was = settings.savedNow;
+              setSetting("savedNow", { cents: c, inv: Math.min(invested || 0, c), asOf: TODAY, _ts: Date.now() });
+              say("Set aside is " + fmt0(c) + " now.", () => setSetting("savedNow", was));
+            },}
+          )
+        )
+      )
+    )
+  );
+}
+// An account filed under later that doesn't look like retirement money.
+function LaterDoubt({ p }) {
+  const { settings } = p,
+    act = useLaterActions(p),
+    later = settings.laterAnchor || {},
+    over = (settings.later || {}).accts;
+  const name = SL.doubt(later.names, over)[0];
+  if (!name) return null;
+  const cents = ((later.list || []).find((x) => x[0] === name) || [0, 0])[1];
+  const put = (v, msg) => act.put({ accts: { ...over, [name]: v } }, msg);
+  return (
+    React.createElement(WatchCard, {
+      label: "Check this account"  ,
+      kind: "need",
+      icon: "shield",
+      title: "Is " + name + " savings or retirement?",
+      buttons: 
+        React.createElement(React.Fragment, null
+          , React.createElement('button', { className: "act", onClick: () => put(0, name + " counts in Set aside now."),}, "It's savings"
+
+          )
+          , React.createElement('button', { className: "act soft" , onClick: () => put(2, name + " stays under For later."),}, "It's retirement"
+
+          )
+        )
+      ,}
+
+      , React.createElement('p', { className: "dim",}, cents > 0 ? "Its " + fmt0(cents) + " is left out of Set aside right now." : "It is left out of Set aside right now.")
     )
   );
 }
@@ -15866,7 +16052,7 @@ function Settings(p) {
       : "Not synced from this device yet";
   const plan = useMemo(() => (now.empty ? null : I.plan(p.src, now)), [p.src, now]);
   const payAuto = PD.on(p.data.settings, p.found);
-  const later = laterView(settings);
+  const later = laterView(settings, p.src);
   const PAGES = {
     income: {
       title: "Income & payday",
@@ -15960,7 +16146,7 @@ function Settings(p) {
         , React.createElement(Wave, { level: goal > 0 ? toward / goal : savedTotal > 0 ? 0.35 : 0.06,} )
         , React.createElement('span', { className: "t",}, "Set aside"
 
-          , React.createElement(BigMoney, { cents: savedTotal,} )
+          , React.createElement(BigMoney, { cents: Math.round(savedTotal / 100) * 100,} )
           , React.createElement('span', { className: "hero-note",}, goal > 0 ? (left > 0 ? (toward < savedTotal ? fmt0(left) + " to go to your " : "of your ") + fmt0(goal) + " goal" : "and past your " + fmt0(goal) + " goal") : "Tap to set a goal")
         )
       )
@@ -15980,6 +16166,15 @@ function Settings(p) {
           onClick: () => setPage("safety"),}
         )
         , invested > 0 && React.createElement(Kpi, { kind: "stash", icon: "grow", label: "Invested", value: fmt0(invested), onClick: () => setPage("savings"),} )
+      )
+      , React.createElement(LaterDoubt, { p: p,} )
+      , !settings.savingsAnchor && !settings.savedNow && savedTotal > 0 && (
+        React.createElement('p', { className: "fine counted" ,}, "Counted from your transfers."
+             , " "
+          , React.createElement('button', { className: "linklike", onClick: () => setPage("savings"),}, "Set the real total"
+
+          )
+        )
       )
       , more >= 500 ? (
         React.createElement('button', { type: "button", className: "ask", onClick: () => stashIt(more),}
@@ -16139,6 +16334,7 @@ function Settings(p) {
           )
         )
       )
+      , page === "savings" && React.createElement(StashParts, { p: p,} )
       , page === "savings" && (
         React.createElement('section', { className: "card setpage" ,}
           , savePlan ? (
@@ -16189,7 +16385,7 @@ function Settings(p) {
             React.createElement('div', { className: "field", key: k,}
               , React.createElement('label', null
                 , v.name
-                , React.createElement('span', { className: "f-sub",}, "Transfers here go to "    , ((p.categories || []).find((c) => c.id === v.as) || PL.INVEST).name, ".")
+                , React.createElement('span', { className: "f-sub",}, "Transfers here go to "    , v.as === "later" ? "For later" : ((p.categories || []).find((c) => c.id === v.as) || PL.INVEST).name, ".")
               )
               , React.createElement('button', { className: "btn quiet" , onClick: () => placeAct.no(k, v.name), 'aria-label': "Stop counting " + v.name + " as savings",}, "Remove"
 
@@ -16201,24 +16397,12 @@ function Settings(p) {
       , page === "safety" && (
         React.createElement('section', { className: "card setpage" ,}
           , hint("floor")
-          , (settings.savingsAnchor || {}).cents != null ? (
+          , (settings.savingsAnchor || {}).cents != null && (
             React.createElement('div', { className: "field",}
               , React.createElement('label', null, "Savings account"
                  , React.createElement('span', { className: "f-sub",}, "Your bank keeps this current."    )
               )
               , React.createElement('b', { className: "num",}, fmt0(settings.savingsAnchor.cents))
-            )
-          ) : (
-            React.createElement('div', { className: "field",}
-              , React.createElement('label', null, "Savings starting point"
-
-                , React.createElement('span', { className: "f-sub",}, "What you had saved before using the app."       )
-              )
-              , React.createElement(MoneyInput, {
-                key: "ss" + rev,
-                defaultValue: centsToField(settings.savedStart),
-                onBlur: setMoney("savedStart"),}
-              )
             )
           )
           , React.createElement('div', { className: "field",}

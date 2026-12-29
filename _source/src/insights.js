@@ -953,18 +953,19 @@
   // The stash over the last six months, walked back from today's total through
   // the entries that built it, so the line always ends at the number on screen.
   function stashLine(p) {
-    var byId = indexCats(p.categories), from = addDays(p.today, -180), sums = {}, pts = [], v = p.savedTotal || 0;
+    var said = (p.settings || {}).savedNow, byId = indexCats(p.categories), from = addDays(p.today, -180), sums = {}, pts = [], v = p.savedTotal || 0;
     (p.txns || []).forEach(function (t) {
       if (t.isTransfer || t.old || t.date <= from || kindOf(byId[t.categoryId]) !== "stash") return;
       var d = t.date > p.today ? p.today : t.date; // later ones are already in the total
       sums[d] = (sums[d] || 0) + t.amount;
     });
-    var days = Object.keys(sums).sort();
+    // Before the day they gave us the amount, the entries can't explain it.
+    var days = Object.keys(sums).filter(function (d) { return !said || d > said.asOf; }).sort();
     // A synced savings balance moves for reasons the entries can't show.
     if (days.length < 2 || (p.settings || {}).savingsAnchor) return [];
     if (days[days.length - 1] !== p.today) pts.push({ d: p.today, v: v });
-    for (var i = days.length - 1; i >= 0; i--) { pts.push({ d: days[i], v: v }); v -= sums[days[i]]; }
-    pts.push({ d: addDays(days[0], -1), v: v });
+    for (var i = days.length - 1; i >= 0; i--) { pts.push({ d: days[i], v: Math.max(0, v) }); v -= sums[days[i]]; }
+    pts.push({ d: addDays(days[0], -1), v: Math.max(0, v) });
     return pts.reverse();
   }
   // A daily cap the person set: { cents, until } per category, or "_all".

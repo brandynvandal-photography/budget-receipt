@@ -10,8 +10,10 @@
 
      settings.savePlaces = { key: { as, name, at, from? } }
        key   "fidelity" (known place), "l:<label>" or "r:<entry id>"
-       as    a savings category id, or "no" for "not savings"
+       as    a savings category id, "later" for retirement money, or "no"
        from  entries before this date are already in the starting amount
+   "Transfer from Savings" lowers the stash without being asked about. Its
+   key is "savings" and an answer of "no" turns that off.
    Pure functions, no DOM. Money is integer cents.
    ===================================================================== */
 (function (root) {
@@ -45,6 +47,9 @@
   var PLAIN = /^((online|internet|mobile|ach|web|bank|external|internal|electronic|transfer|xfer|to|from|deposit|debit|credit|payment|pmt|wire|withdraw) ?)+$/;
   var SAVE_ACCOUNT = /fidelity|vanguard|schwab|robinhood|e\W?trade|merrill|betterment|wealthfront|acorns|webull|coinbase|invest|brokerage|\b40[13]\s?\(?[kb]?\)?\b|\bira\b|roth|\bhsa\b|retire/i;
 
+  // Money moved out of a savings account and back into checking.
+  var BACK = /\b(?:transfer|xfer|trnsfr|trsf|withdraw\w*|moved?)\b.*\bfrom\b.*\bsav(?:ings?)?\b|\bfrom (?:\w+ ){0,3}sav(?:ings?)?\b|\bsav(?:ings?)? (?:to|2) (?:checking|chk)\b|\bsavings withdrawal\b/i;
+
   function norm(s) { return String(s || "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim(); }
   var seen = {};
   function known(label) {
@@ -75,7 +80,7 @@
   // Entries as the app should count them. Returns the same arrays when no
   // entry is affected so nothing downstream recalculates.
   function view(p) {
-    var V = p.places || {}, keep = p.xferMap || {}, save = savingIds(p.categories), touched = false, back = [];
+    var V = p.places || {}, keep = p.xferMap || {}, save = savingIds(p.categories), first = Object.keys(save).filter(function (k) { return k !== INVEST.id; })[0], touched = false, back = [];
     var answer = function (label, id) {
       var k = known(label), key = V["r:" + id] ? "r:" + id : k ? k.key : "l:" + norm(label), v = V[key];
       return { key: key, known: !!k, v: v && v.as !== "no" ? v : null };
@@ -85,6 +90,10 @@
     var txns = (p.txns || []).map(function (t) {
       if (!t || !t.account || t.billCovered) return t;
       var a = answer(t.merchant, t.id);
+      if (a.v && a.v.as === "later") {
+        touched = true;
+        return Object.assign({}, t, { isTransfer: 1, categoryId: null, later: 1 });
+      }
       if (a.v) {
         touched = true;
         return Object.assign({}, t, { isTransfer: 0, categoryId: as(a.v), place: a.key, old: old(a.v, t.date) });
@@ -99,13 +108,21 @@
     var income = (p.income || []).filter(function (e) {
       if (!e || !e.account) return true;
       var a = answer(e.source, e.id);
-      if (!a.v) return true;
+      if (a.v && a.v.as === "later") return true;
+      if (!a.v) {
+        if (a.known || !first || (V.savings || {}).as === "no" || e.xferExempt || keep[norm(e.source)] === "keep" || !BACK.test(e.source || "")) return true;
+        touched = true;
+        back.push(Object.assign({}, e, { merchant: e.source, amount: -e.amount, isTransfer: 0, categoryId: first, place: "savings", back: 1 }));
+        return false;
+      }
       touched = true;
       back.push(Object.assign({}, e, {
         merchant: e.source, amount: -e.amount, isTransfer: 0, categoryId: as(a.v), place: a.key, old: old(a.v, e.date), back: 1,
       }));
       return false;
     }).map(function (e) {
+      var a = e && e.account && answer(e.source, e.id);
+      if (a && a.v && a.v.as === "later") { touched = true; return Object.assign({}, e, { isTransfer: 1, later: 1 }); }
       if (!e || !e.account || e.isTransfer || keep[norm(e.source)] === "keep" || !known(e.source)) return e;
       touched = true;
       return Object.assign({}, e, { isTransfer: 1 });
@@ -145,17 +162,29 @@
     });
     return m;
   }
-  // What is set aside, and how much of it is invested. `after(t)` says a hand
-  // written entry is newer than the synced savings balance.
+  // What is set aside right now, and how much of it is invested. Best source first:
+  //   settings.savingsAnchor  the balance of the connected savings accounts
+  //   settings.savedNow       what the person said is there, moved by newer entries
+  //   neither                 counted: the starting amount plus every entry
+  // `after(t)` says a hand written entry is newer than either of the first two.
   function saved(p) {
     var s = p.settings || {}, save = savingIds(p.categories), anchor = s.savingsAnchor, live = !!(anchor && anchor.cents != null);
+    var typed = !live && s.savedNow && s.savedNow.cents != null ? s.savedNow : null, flow = [];
     var cash = 0, inv = 0, places = {};
-    if (live) { inv = Math.min(anchor.inv || 0, Math.max(0, anchor.cents)); cash = anchor.cents - inv; }
+    if (typed) { inv = Math.min(typed.inv || 0, Math.max(0, typed.cents)); cash = typed.cents - inv; }
+    else if (live) { inv = Math.min(anchor.inv || 0, Math.max(0, anchor.cents)); cash = anchor.cents - inv; }
     else cash = s.savedStart || 0;
     var add = function (cat, cents) { if (cat === INVEST.id) inv += cents; else cash += cents; };
     (p.txns || []).forEach(function (t) {
       if (t.isTransfer || !save[t.categoryId]) return;
-      if (!t.place) { if (!live || p.after(t)) add(t.categoryId, t.amount); return; }
+      if (live && t.place === "savings") return; // the balance already fell
+      if (typed && !(t.date > typed.asOf || p.after(t))) return; // already in the amount they gave
+      if (typed || !t.place || t.place === "savings") {
+        if (live && !p.after(t)) return;
+        if (t.categoryId === INVEST.id) inv += t.amount;
+        else flow.push(t);
+        return;
+      }
       // Behind a synced balance only a named place that is not connected is new money.
       if (live && (/^[lr]:/.test(t.place) || (p.connected || {})[t.place])) return;
       if (t.old) {
@@ -171,6 +200,9 @@
       var g = places[k], v = (p.places || {})[k];
       add(g.cat, v && v.from ? g.sum : Math.max(0, g.sum));
     });
+    // In date order, so money that came out before we saw it go in is not a debt.
+    flow.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount; })
+      .forEach(function (t) { cash += t.amount; if (t.amount < 0 && cash < 0) cash = 0; });
     if (inv < 0) { cash += inv; inv = 0; }
     if (cash < 0 && inv > 0) { inv += cash; cash = 0; if (inv < 0) { cash = inv; inv = 0; } }
     return { total: cash + inv, ready: cash, invested: inv };

@@ -189,7 +189,7 @@ function Settings(p) {
       : "Not synced from this device yet";
   const plan = useMemo(() => (now.empty ? null : I.plan(p.src, now)), [p.src, now]);
   const payAuto = PD.on(p.data.settings, p.found);
-  const later = laterView(settings);
+  const later = laterView(settings, p.src);
   const PAGES = {
     income: {
       title: "Income & payday",
@@ -283,7 +283,7 @@ function Settings(p) {
         <Wave level={goal > 0 ? toward / goal : savedTotal > 0 ? 0.35 : 0.06} />
         <span className="t">
           Set aside
-          <BigMoney cents={savedTotal} />
+          <BigMoney cents={Math.round(savedTotal / 100) * 100} />
           <span className="hero-note">{goal > 0 ? (left > 0 ? (toward < savedTotal ? fmt0(left) + " to go to your " : "of your ") + fmt0(goal) + " goal" : "and past your " + fmt0(goal) + " goal") : "Tap to set a goal"}</span>
         </span>
       </button>
@@ -304,6 +304,15 @@ function Settings(p) {
         />
         {invested > 0 && <Kpi kind="stash" icon="grow" label="Invested" value={fmt0(invested)} onClick={() => setPage("savings")} />}
       </div>
+      <LaterDoubt p={p} />
+      {!settings.savingsAnchor && !settings.savedNow && savedTotal > 0 && (
+        <p className="fine counted">
+          Counted from your transfers.{" "}
+          <button className="linklike" onClick={() => setPage("savings")}>
+            Set the real total
+          </button>
+        </p>
+      )}
       {more >= 500 ? (
         <button type="button" className="ask" onClick={() => stashIt(more)}>
           <PocketMark size={36} fill="var(--on-accent)" />
@@ -462,6 +471,7 @@ function Settings(p) {
           )}
         </section>
       )}
+      {page === "savings" && <StashParts p={p} />}
       {page === "savings" && (
         <section className="card setpage">
           {savePlan ? (
@@ -512,7 +522,7 @@ function Settings(p) {
             <div className="field" key={k}>
               <label>
                 {v.name}
-                <span className="f-sub">Transfers here go to {((p.categories || []).find((c) => c.id === v.as) || PL.INVEST).name}.</span>
+                <span className="f-sub">Transfers here go to {v.as === "later" ? "For later" : ((p.categories || []).find((c) => c.id === v.as) || PL.INVEST).name}.</span>
               </label>
               <button className="btn quiet" onClick={() => placeAct.no(k, v.name)} aria-label={"Stop counting " + v.name + " as savings"}>
                 Remove
@@ -524,24 +534,12 @@ function Settings(p) {
       {page === "safety" && (
         <section className="card setpage">
           {hint("floor")}
-          {(settings.savingsAnchor || {}).cents != null ? (
+          {(settings.savingsAnchor || {}).cents != null && (
             <div className="field">
               <label>
                 Savings account<span className="f-sub">Your bank keeps this current.</span>
               </label>
               <b className="num">{fmt0(settings.savingsAnchor.cents)}</b>
-            </div>
-          ) : (
-            <div className="field">
-              <label>
-                Savings starting point
-                <span className="f-sub">What you had saved before using the app.</span>
-              </label>
-              <MoneyInput
-                key={"ss" + rev}
-                defaultValue={centsToField(settings.savedStart)}
-                onBlur={setMoney("savedStart")}
-              />
             </div>
           )}
           <div className="field">
