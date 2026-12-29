@@ -568,7 +568,7 @@ function Settings(p) {
             <span className="sync-dot" aria-hidden="true" />
             <span className="sync-msg">{deviceSyncLine}</span>
           </div>
-          <p className="hint">Our server only ever sees encrypted data.</p>
+          <p className="hint">Our server can't read your synced copy.</p>
         </section>
       )}
       {page === "lock" && (
