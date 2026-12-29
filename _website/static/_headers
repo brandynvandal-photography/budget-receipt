@@ -1,0 +1,9 @@
+/*
+  Content-Security-Policy: default-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'none'
+  Permissions-Policy: geolocation=(), camera=(), microphone=(), payment=()
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable

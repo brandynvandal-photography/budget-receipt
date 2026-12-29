@@ -1,0 +1,154 @@
+title: Security Policies | In My Stash
+description: The security rules In My Stash holds itself to.
+---
+<div class="wrap doc">
+  <h1>Security Policies</h1>
+  <p class="lead">The information-security policies governing In My Stash. These describe controls that are in place or committed to on a defined cadence; they are reviewed at least annually.</p>
+  <div class="note">These policies are effective as of their stated date. Where a control operates on a recurring cadence (e.g., access reviews), the first occurrence follows the stated schedule from the effective date.</div>
+
+  <p><a href="#isp">1. Information Security Policy</a> · <a href="#acp">2. Access Control Policy</a> · <a href="#vmp">3. Vulnerability Management &amp; Patch Policy</a> · <a href="#drp">4. Data Retention &amp; Deletion Policy</a></p>
+
+  <hr />
+
+  <!-- ============ 1. INFORMATION SECURITY POLICY ============ -->
+  <h2 id="isp">1. Information Security Policy</h2>
+  <div class="docctl"><table>
+    <tr><th>Document ID</th><td>STASH-ISP-001</td><th>Version</th><td>1.0</td></tr>
+    <tr><th>Classification</th><td>Public</td><th>Effective</th><td>2026-07-15</td></tr>
+    <tr><th>Owner / Approver</th><td>Founder / Security Lead</td><th>Next review</th><td>2027-07-15 (min. annually)</td></tr>
+  </table></div>
+
+  <h3>1.1 Scope</h3>
+  <p>Applies to the In My Stash application, the stateless bank-data relay (Cloudflare Worker and KV store), the source repositories, and all accounts and systems used to build and operate them.</p>
+
+  <h3>1.2 Roles &amp; responsibility</h3>
+  <p>In My Stash is operated by a single owner who is the responsible party for information security, incident response, and privacy. The security contact (<a href="mailto:security@inmystash.com">security@inmystash.com</a>) is monitored.</p>
+
+  <h3>1.3 Risk management</h3>
+  <p>Primary risks are identified as: exposure of the relay master key; exposure of a user's on-device vault key; account takeover of an administrative console; and vulnerable application dependencies. These are reviewed at each policy review and on any material architecture change, and are mitigated by the controls in §1.4–1.8 and the companion policies below.</p>
+
+  <h3>1.4 Data protection</h3>
+  <ul>
+    <li><strong>In transit:</strong> TLS 1.2+ for all traffic (Cloudflare, GitHub, Plaid, SimpleFIN).</li>
+    <li><strong>At rest:</strong> every relay KV record is AES-256-GCM encrypted under a master key held as a platform secret; there is no plaintext at rest. Each user's read-only bank token carries an additional device-key envelope, so the relay cannot read finances without the user present. On-device data is AES-GCM encrypted when the app lock is enabled.</li>
+    <li><strong>Data minimization:</strong> the relay never stores transactions or balances; it retains only an encrypted read-only token. No consumer PII is collected server-side.</li>
+  </ul>
+
+  <h3>1.5 Access control</h3>
+  <p>Least privilege, MFA-enforced administrative access, scoped machine credentials, and periodic review — see §2.</p>
+
+  <h3>1.6 Vulnerability &amp; patch management</h3>
+  <p>Managed serverless infrastructure, dependency review, and a defined patch SLA — see §3.</p>
+
+  <h3>1.7 Secrets management</h3>
+  <p>Secrets (relay master key, aggregator credentials, deployment tokens) are stored only as platform secrets, never in source. Deployment tokens are least-privilege and time-limited. Any secret suspected of exposure is rotated immediately.</p>
+
+  <h3>1.8 Incident response</h3>
+  <p>On suspected compromise: (1) rotate affected secrets; (2) revoke affected tokens/connections; (3) assess scope from logs; (4) notify affected users where their data may be affected; and (5) meet applicable state breach-notification duties. By design, a relay compromise exposes no financial data and no usable token.</p>
+
+  <h3>1.9 Change management &amp; review</h3>
+  <p>Changes are deployed from source, and the deployed build is verified byte-identical to the reviewed source. This policy and its companions are reviewed at least annually and after any material change.</p>
+
+  <hr />
+
+  <!-- ============ 2. ACCESS CONTROL POLICY ============ -->
+  <h2 id="acp">2. Access Control Policy</h2>
+  <div class="docctl"><table>
+    <tr><th>Document ID</th><td>STASH-ACP-001</td><th>Version</th><td>1.0</td></tr>
+    <tr><th>Classification</th><td>Public</td><th>Effective</th><td>2026-07-15</td></tr>
+    <tr><th>Owner / Approver</th><td>Founder / Security Lead</td><th>Next review</th><td>2027-07-15 (min. annually)</td></tr>
+  </table></div>
+
+  <h3>2.1 Principle</h3>
+  <p>Least privilege. Access to production assets and sensitive data is limited to the minimum required and to the fewest people.</p>
+
+  <h3>2.2 Administrative access</h3>
+  <p>Production is administered through the <strong>Cloudflare</strong> (relay, KV, secrets), <strong>GitHub</strong> (source, hosting), <strong>Plaid</strong>, and <strong>SimpleFIN</strong> consoles.</p>
+  <ul>
+    <li><strong>Multi-factor authentication is required and enforced</strong> on every administrative account.</li>
+    <li>Strong, unique credentials via a password manager; no shared logins.</li>
+  </ul>
+
+  <h3>2.3 Non-human authentication</h3>
+  <ul>
+    <li>The relay authenticates to Plaid and SimpleFIN using scoped, read-only API credentials stored as platform secrets.</li>
+    <li>Deployment uses scoped, expiring API tokens — never global keys.</li>
+    <li>Clients authenticate to the relay with a per-user bearer capability secret over TLS.</li>
+  </ul>
+
+  <h3>2.4 Production data access</h3>
+  <p>The relay master key exists only as a platform secret; no human reads it. There is no standing human access to consumer financial data, because that data is never stored server-side.</p>
+
+  <h3>2.5 Provisioning &amp; de-provisioning</h3>
+  <p>Access is granted per least privilege. If personnel are added, access is granted to the minimum required and removed immediately on offboarding, and this policy is updated accordingly.</p>
+
+  <h3>2.6 Review cadence</h3>
+  <p>Administrative access, active API tokens, and secrets are reviewed at least annually and whenever a credential is rotated; unused tokens are revoked and expirations re-confirmed.</p>
+
+  <hr />
+
+  <!-- ============ 3. VULNERABILITY MANAGEMENT ============ -->
+  <h2 id="vmp">3. Vulnerability Management &amp; Patch Policy</h2>
+  <div class="docctl"><table>
+    <tr><th>Document ID</th><td>STASH-VMP-001</td><th>Version</th><td>1.0</td></tr>
+    <tr><th>Classification</th><td>Public</td><th>Effective</th><td>2026-07-15</td></tr>
+    <tr><th>Owner / Approver</th><td>Founder / Security Lead</td><th>Next review</th><td>2027-07-15 (min. annually)</td></tr>
+  </table></div>
+
+  <h3>3.1 Infrastructure model</h3>
+  <p>Production runs on managed serverless infrastructure (Cloudflare Workers and KV). There are no self-managed servers or long-lived virtual machines; the provider patches the underlying operating systems, runtimes, and network stack continuously.</p>
+
+  <h3>3.2 Dependency management</h3>
+  <p>Dependencies are minimal and pinned. Third-party components are reviewed and updated on each release, and advisories affecting components in use are monitored.</p>
+
+  <h3>3.3 Patch SLA</h3>
+  <table>
+    <tr><th>Severity</th><th>Remediate or mitigate within</th></tr>
+    <tr><td>Critical / actively exploited</td><td>7 days</td></tr>
+    <tr><td>High</td><td>30 days</td></tr>
+    <tr><td>Medium / Low</td><td>90 days, or the next scheduled release</td></tr>
+  </table>
+  <p class="muted">Provider-managed platform vulnerabilities are remediated by the provider on their own timeline.</p>
+
+  <h3>3.4 End-of-life software</h3>
+  <p>End-of-life components are actively avoided and monitored. The serverless runtime is vendor-maintained; pinned client libraries are reviewed each release and upgraded before reaching end of support.</p>
+
+  <h3>3.5 Endpoint hygiene</h3>
+  <p>Developer machines run a supported operating system with automatic security updates, full-disk encryption, and screen lock enabled. Secrets are never stored in plaintext on disk or in shell history.</p>
+
+  <hr />
+
+  <!-- ============ 4. DATA RETENTION ============ -->
+  <h2 id="drp">4. Data Retention &amp; Deletion Policy</h2>
+  <div class="docctl"><table>
+    <tr><th>Document ID</th><td>STASH-DRP-001</td><th>Version</th><td>1.0</td></tr>
+    <tr><th>Classification</th><td>Public</td><th>Effective</th><td>2026-07-15</td></tr>
+    <tr><th>Owner / Approver</th><td>Founder / Security Lead</td><th>Next review</th><td>2027-07-15 (min. annually)</td></tr>
+  </table></div>
+
+  <h3>4.1 Principle</h3>
+  <p>Hold as little as possible for as short a time as possible.</p>
+
+  <h3>4.2 Retention schedule</h3>
+  <table>
+    <tr><th>Data</th><th>Location</th><th>Retention</th></tr>
+    <tr><td>Transactions &amp; balances</td><td>User's device only (encrypted)</td><td>Until the user deletes it. Never stored on our servers.</td></tr>
+    <tr><td>Read-only bank access token</td><td>Relay KV (encrypted)</td><td>While the connection is active; deleted on disconnect.</td></tr>
+    <tr><td>Connection metadata (bank name, masked account)</td><td>Relay KV (encrypted)</td><td>Same as the token; deleted on disconnect.</td></tr>
+    <tr><td>Consumer PII / identity</td><td>Not collected</td><td>&mdash;</td></tr>
+    <tr><td>Server logs</td><td>Cloudflare (request metadata only)</td><td>Provider default; no financial data is logged.</td></tr>
+  </table>
+
+  <h3>4.3 Deletion</h3>
+  <ul>
+    <li><strong>In-app:</strong> the user can erase all on-device data at any time; immediate and irreversible.</li>
+    <li><strong>Disconnect:</strong> removing a bank connection revokes the read-only token and deletes its encrypted record from the relay.</li>
+    <li><strong>On request:</strong> deletion requests to the security contact are honored promptly, consistent with applicable law.</li>
+  </ul>
+
+  <h3>4.4 Compliance</h3>
+  <p>Designed to meet CCPA/CPRA and other U.S. state privacy-law retention and deletion requirements, applied to all users regardless of residence. Reviewed at least annually.</p>
+
+  <hr />
+  <p class="muted">Questions or auditor due-diligence: <a href="mailto:security@inmystash.com">security@inmystash.com</a>.</p>
+</div>

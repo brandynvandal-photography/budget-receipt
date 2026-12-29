@@ -1,0 +1,4 @@
+# Used if this repo is linked in Netlify with base directory "_website".
+[build]
+  command = "node build.mjs"
+  publish = "site"

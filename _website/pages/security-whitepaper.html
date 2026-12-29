@@ -1,0 +1,95 @@
+title: Security Whitepaper | In My Stash
+description: How In My Stash moves and encrypts your data.
+---
+<div class="wrap doc">
+  <h1>In My Stash Security Architecture</h1>
+  <p class="lead">How In My Stash connects to banks read-only, encrypts everything, and is designed so that no party — including us — holds more of your financial data than strictly necessary.</p>
+
+  <div class="docctl"><table>
+    <tr><th>Document</th><td>Security Whitepaper</td><th>Version</th><td>1.0</td></tr>
+    <tr><th>Published</th><td>2026-07-15</td><th>Next review</th><td>2027-07-15 (at least annually)</td></tr>
+    <tr><th>Owner</th><td>Founder / Security Lead</td><th>Contact</th><td>security@inmystash.com</td></tr>
+  </table></div>
+
+  <h2>1. Design philosophy</h2>
+  <p>In My Stash answers one question — "stash it, or spend it?" — from your real bank balance. To do that it needs to <em>read</em> your balances and transactions. Everything in the design flows from three principles:</p>
+  <ul>
+    <li><strong>Read-only.</strong> In My Stash never has the ability to move money.</li>
+    <li><strong>Data minimization.</strong> We store the least possible, for the shortest time. Financial data is never persisted on our servers.</li>
+    <li><strong>Encryption by default.</strong> In transit and at rest, with the most sensitive secret (the bank access token) protected so that we cannot use it unattended.</li>
+  </ul>
+
+  <h2>2. Components</h2>
+  <table>
+    <tr><th>Component</th><th>What it is</th><th>What it holds</th></tr>
+    <tr><td>In My Stash app</td><td>A single-file web/mobile app running on the user's device</td><td>All budget data — <strong>encrypted on-device</strong> when the app lock is enabled</td></tr>
+    <tr><td>Relay</td><td>A stateless Cloudflare Worker + KV store</td><td><strong>Only</strong> an encrypted, read-only bank access token + minimal metadata — never transactions or balances</td></tr>
+    <tr><td>Aggregators</td><td>Plaid and SimpleFIN</td><td>Read-only access to the user's bank, established via the bank's own login</td></tr>
+  </table>
+
+  <h2>3. Connection flows</h2>
+  <p>In My Stash supports two read-only aggregators. In both, <strong>the user authenticates directly with their bank</strong> — In My Stash never receives bank credentials — and the result is a read-only access credential held encrypted by the relay.</p>
+
+  <h3>3.1 Plaid</h3>
+  <ol>
+    <li>The relay requests a Plaid <code>link_token</code> using server-side Plaid credentials.</li>
+    <li>The user completes <strong>Plaid Link</strong> — logging into their bank (with the bank's own MFA) inside Plaid's interface.</li>
+    <li>Plaid returns a short-lived <code>public_token</code>; the relay exchanges it for a long-lived read-only <code>access_token</code>.</li>
+    <li>The access token is encrypted and stored; balances/transactions are fetched on demand and returned to the device.</li>
+  </ol>
+
+  <h3>3.2 SimpleFIN</h3>
+  <ol>
+    <li>The user connects their bank at the SimpleFIN Bridge and obtains a one-time <strong>setup token</strong>.</li>
+    <li>The relay claims the setup token for a read-only <strong>access URL</strong>.</li>
+    <li>The access URL is encrypted and stored; balances/transactions are fetched on demand and returned to the device.</li>
+  </ol>
+  <p class="muted">SimpleFIN is read-only by architecture — it can report data but cannot move money. Plaid access is scoped to read-only products only (Transactions and Balance).</p>
+
+  <h2>4. Encryption &amp; key model</h2>
+  <h3>4.1 In transit</h3>
+  <p>All communication uses <strong>TLS 1.2 or better</strong> — between the app and the relay, the relay and the aggregators, and the app and its encrypted backup destination.</p>
+
+  <h3>4.2 At rest — the relay</h3>
+  <p>Every record stored in the relay's KV is encrypted with <strong>AES-256-GCM</strong> under a master key held only as a platform secret. There is <strong>no plaintext at rest</strong> — not institution names, not masked account numbers.</p>
+  <p>The bank access credential carries an <strong>additional envelope</strong>:</p>
+  <table>
+    <tr><th>Layer</th><th>Key</th><th>Effect</th></tr>
+    <tr><td>Inner</td><td>Device vault key (on the user's device)</td><td>The relay cannot decrypt the token without the user present</td></tr>
+    <tr><td>Outer</td><td>Relay master key (platform secret)</td><td>A store compromise alone yields nothing usable</td></tr>
+  </table>
+  <p>Because the inner layer requires the device's key, the relay is <strong>on-demand</strong>: it can read a user's finances only while that user is actively using the app, and never unattended.</p>
+
+  <h3>4.3 At rest — the device</h3>
+  <p>Financial data lives on the user's device. With the app lock enabled, the on-device store is encrypted with <strong>AES-GCM</strong>. Optional encrypted backup is end-to-end encrypted before it leaves the device; In My Stash cannot read it and does not hold the key.</p>
+
+  <h2>5. Data minimization &amp; retention</h2>
+  <ul>
+    <li><strong>No financial data on our servers.</strong> Transactions and balances are relayed once to the device and never persisted server-side.</li>
+    <li><strong>No consumer PII collected.</strong> Identity is a random on-device capability secret — no name, email, or account required to use the app.</li>
+    <li><strong>Token retention.</strong> The relay keeps only the encrypted read-only token while the connection is active; <strong>disconnecting deletes it</strong>.</li>
+    <li><strong>Logs</strong> contain request metadata only — never financial data.</li>
+  </ul>
+
+  <h2>6. Access control &amp; operations</h2>
+  <ul>
+    <li>Administrative consoles (Cloudflare, GitHub, Plaid, SimpleFIN) require <strong>multi-factor authentication</strong> and least-privilege access.</li>
+    <li>Machine-to-machine authentication uses <strong>scoped, expiring API credentials</strong> and per-user bearer tokens over TLS — never global keys.</li>
+    <li>Secrets are stored only as platform secrets, never in source; any suspected exposure triggers immediate rotation.</li>
+    <li>Production runs on <strong>managed serverless infrastructure</strong>, so operating-system and runtime patching is handled continuously by the provider. Application dependencies are reviewed each release under a defined patch SLA.</li>
+  </ul>
+
+  <h2>7. Compliance posture</h2>
+  <ul>
+    <li><strong>GLBA Safeguards-aligned:</strong> encryption in transit and at rest, least-privilege access, data minimization, and an incident-response process.</li>
+    <li><strong>CCPA/CPRA and U.S. state privacy laws:</strong> notice at collection, no sale or sharing, and a working export/delete path — applied to all users regardless of residence.</li>
+    <li><strong>Not financial advice.</strong> In My Stash is a decision tool, not a licensed advisor.</li>
+  </ul>
+  <p>Detailed internal policies are summarized on the <a href="/policies">Security Policies</a> page and available to partners and auditors on request.</p>
+
+  <h2>8. Incident response</h2>
+  <p>On suspected compromise we (1) rotate affected secrets, (2) revoke affected tokens/connections, (3) assess scope from logs, (4) notify affected users where their data may be affected, and (5) meet applicable breach-notification duties. By design, a relay compromise exposes no financial data and no usable token.</p>
+
+  <hr />
+  <p class="muted">Contact <a href="mailto:security@inmystash.com">security@inmystash.com</a> for security questions, partner due-diligence, or vulnerability reports.</p>
+</div>
