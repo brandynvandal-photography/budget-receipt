@@ -37,6 +37,12 @@
     eq("nothing without a stub or a balance", view(undefined), { has: false, checks: 26 });
     eq("asks for the top of the match", [view(base).pct, view(base).match], [3, { state: "ask-top" }]);
     eq("one percent more", view(Object.assign({ upTo: 4 }, base)).match, { state: "gap", upTo: 4, gap: 1, more: 2100, cost: 1848, adds: 2100, year: 54600 });
+    var sh = view(Object.assign({}, base, { gross: 200000, mine: 4000, job: 4000, upTo: 5, safe: 1 })).match;
+    eq("safe harbor from 2% to 5% adds 2% more", [sh.gap, sh.more, sh.adds, sh.year, sh.safe], [3, 6000, 4000, 104000, true]);
+    eq("safe harbor from 4% adds the last half", view(Object.assign({}, base, { gross: 200000, mine: 8000, job: 7000, upTo: 5, safe: 1 })).match.adds, 1000);
+    eq("safe harbor from nothing", view(Object.assign({}, base, { gross: 200000, mine: 0, job: 0, upTo: 5, safe: 1 })).match.adds, 8000);
+    eq("safe harbor at 5% is all of it", view(Object.assign({}, base, { gross: 200000, mine: 10000, job: 8000, upTo: 5, safe: 1 })).match.state, "full");
+    eq("a stub can call it safe harbor", stub("Gross Pay 2,000.00\n401k 40.00 880.00\nSafe Harbor Match 40.00 880.00\nNet Pay 1,600.00").job, 4000);
     eq("half matches are seen on the stub", view(Object.assign({}, base, { job: 3150, upTo: 6 })).match.adds, 3150);
     eq("the whole match", view(Object.assign({ upTo: 3 }, base)).match, { state: "full", upTo: 3 });
     eq("past the match keeps its rate", view(Object.assign({}, base, { mine: 12600, job: 6300, upTo: 3 })).match.state, "full");

@@ -7,7 +7,7 @@
      readStub(text, today)      pay before tax, what they put in, what the job
                                 put in and take-home, read from pay stub text
      view(p)                    everything the For later card shows
-   settings.later = { gross, mine, job, pay, on, upTo, rate, status, bal, accts, seen }
+   settings.later = { gross, mine, job, pay, on, upTo, safe, rate, status, bal, accts, seen }
    pay is the usual deposit when the stub was read. A raise moves gross, mine
    and job with it, so a new stub is only needed once in a while.
    Money is per check in cents. Nothing here is advice: the rules of a plan
@@ -38,9 +38,9 @@
     return out;
   }
   // 401(k) is easy to misread: 4O1(k), 40l(k), 401{k)
-  var PLAN = /\b4\s?[0o]\s?[1il|!3]\s?[({\[]?\s?[kb]\b|\b4[0o][1il|3][({\[][^\s]{0,2}|\b401\s?k|\b403\s?b|\b457\s?\(?b|\btsp\b|thrift sav|retirement|\bdef(?:erred)? comp|\bret(?:ire)? ?plan|\broth\b/i;
+  var PLAN = /\b4\s?[0o]\s?[1il|!3]\s?[({\[]?\s?[kb]\b|\b4[0o][1il|3][({\[][^\s]{0,2}|\b401\s?k|\b403\s?b|\b457\s?\(?b|\btsp\b|thrift sav|retirement|safe.?harbor|\bdef(?:erred)? comp|\bret(?:ire)? ?plan|\broth\b/i;
   var NOT = /\bloan|\blimit|\bwages|\btaxable|\bmed(?:icare|ical)|\bimputed|\bgtl\b|\bfund\b/i;
-  var JOB = /\bemployer\b|\bemplr\b|\ber\b|\bmatch(?:ing)?\b|\bcompany\b|\bco\.? (?:match|contrib|paid)|\bnon.?elective|\bprofit shar/i;
+  var JOB = /\bemployer\b|\bemplr\b|\ber\b|\bmatch(?:ing)?\b|\bcompany\b|\bco\.? (?:match|contrib|paid)|\bnon.?elective|safe.?harbor|\bprofit shar/i;
   var JOB_HEAD = /\b(?:employer|company)[ -]*(?:paid|contrib\w*|benefits?|match\w*|provided)|\bother benefits/i;
   var OWN_HEAD = /\b(?:employee )?(?:deductions?|before.?tax|pre.?tax|after.?tax|earnings|taxes|statutory)\b/i;
   function date(y, m, d) { y = +y < 100 ? 2000 + +y : +y; return m >= 1 && m <= 12 && d >= 1 && d <= 31 ? y + "-" + ("0" + +m).slice(-2) + "-" + ("0" + +d).slice(-2) : null; }
@@ -92,6 +92,9 @@
   }
   // What is left of an early withdrawal after the 10% tax and income tax.
   function early(cents, r) { return Math.round(cents * (1 - 0.1 - r)); }
+  // The usual safe harbor match: all of the first 3% and half of the next 2%.
+  // Someone who puts in 5% gets 4%. (26 CFR 1.401(k)-3)
+  function safeHarbor(pct) { return Math.min(pct, 3) + Math.max(0, Math.min(pct, 5) - 3) / 2; }
   var pct1 = function (part, whole) { return whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0; };
 
   // p = { today, settings, monthsPay }
@@ -121,14 +124,15 @@
       var per1 = out.job > 0 && base > 0 ? Math.min(1, Math.round((out.jobPct / base) * 20) / 20) : L.rate;
       if (L.upTo === -1) out.match = { state: "unsure" };
       else if (L.upTo === 0 || per1 === 0) out.match = { state: "none" };
-      else if (per1 == null) out.match = { state: "ask-rate" };
+      else if (per1 == null && !L.safe) out.match = { state: "ask-rate" };
       else if (!(L.upTo > 0)) out.match = { state: "ask-top" };
       else {
         var gap = Math.round((L.upTo - out.pct) * 10) / 10;
         if (gap < 0.3) out.match = { state: "full", upTo: L.upTo };
         else {
-          var more = Math.round(gross * gap / 100);
-          out.match = { state: "gap", upTo: L.upTo, gap: gap, more: more, cost: Math.round(more * (1 - r)), adds: Math.round(more * per1), year: Math.round(more * per1) * checks };
+          var more = Math.round(gross * gap / 100), adds = L.safe ? Math.round(gross * (safeHarbor(L.upTo) - safeHarbor(out.pct)) / 100) : Math.round(more * per1);
+          out.match = { state: "gap", upTo: L.upTo, gap: gap, more: more, cost: Math.round(more * (1 - r)), adds: adds, year: adds * checks };
+          if (L.safe) out.match.safe = true;
         }
       }
       if (L.status && checks) out.savers = savers(year, out.mine * checks, L.status);
