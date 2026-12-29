@@ -25,6 +25,8 @@ const load = (rel) => vm.runInThisContext(fs.readFileSync(path.join(__dirname, r
   "src/tests/watch-tests.js",
   "src/places.js",
   "src/tests/place-tests.js",
+  "src/later.js",
+  "src/tests/later-tests.js",
   "src/link.js",
   "src/tests/link-tests.js", // async, node only
   "src/tests/cloud-tests.js", // async, node only (not part of the in-app self-check)
@@ -41,6 +43,7 @@ const suites = [
   ["watch", G.runWatchTests(G.makeStashWatch(G.BudgetInsights, G.BudgetCore), G.StashPayday, G.BudgetCore, G.BudgetInsights)],
   ["payday", G.runPaydayTests(G.StashPayday, G.BudgetCore, G.BudgetInsights)],
   ["savings places", G.runPlaceTests(G.BudgetPlaces, G.BudgetInsights)],
+  ["later money", G.runLaterTests(G.StashLater, G.BudgetPlaces)],
   ["linking devices", await G.runLinkTests(G.BudgetLink, G.BudgetSync)],
   ["device sync", await G.runCloudTests(G.BudgetSync)],
 ];

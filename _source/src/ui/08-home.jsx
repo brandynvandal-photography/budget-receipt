@@ -446,6 +446,7 @@ function SimpleHome(p) {
   const watch = useWatchActions(p);
   const refunds = useMemo(() => W.refunds(src), [src]);
   const low = useMemo(() => (n.empty ? null : W.low(src, n)), [src, n]);
+  const laterAct = useLaterActions(p);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
   // The list below has a "Not due" button on each expected charge.
@@ -683,6 +684,7 @@ function SimpleHome(p) {
           </div>
         </section>
       );
+    if (settings.laterAnchor && settings.laterAnchor.cents > 0 && !(settings.later || {}).seen) return <LaterMoved cents={settings.laterAnchor.cents} act={laterAct} />;
     const check = n.horizon === "pay" && n.free >= 0 && PD.landed({ today: TODAY, income: p.data.income, settings, found: p.found });
     if (check && watch.isNew("paid:" + check.date)) {
       const want = planDue ? planDue.cents : settings.savePlan || settings.monthlySavings > 0 ? 0 : ((plan && plan.save) || {}).each || 0;
@@ -702,6 +704,11 @@ function SimpleHome(p) {
     const recap = W.recap(src, n);
     if (recap && watch.isNew(recap.id)) return <RecapCard key={recap.id} r={recap} act={watch} safe={n.safe} stashIt={stashIt} openMap={() => setTab("trends")} />;
     if (planKind) return <PlanTip key={planKind} kind={planKind} {...{ plan, n }} act={planAct} />;
+    const later = laterView(settings),
+      match = later.match || {};
+    // Only when the extra fits: a match is no help to someone short on rent.
+    if (match.state === "gap" && match.adds >= 100 && !low && n.safe >= match.cost && !(settings.tipsOff || {})["match:" + match.upTo])
+      return <MatchTip v={later} act={laterAct} hide={() => setSetting("tipsOff", { ...(settings.tipsOff || {}), ["match:" + match.upTo]: "9999" })} />;
     return tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />;
   };
 
@@ -817,16 +824,18 @@ function SimpleHome(p) {
             </div>
             <div className="g list">
               {recent.map(({ t, inc }) => {
-                const cat = catById[t.categoryId];
+                const cat = catById[t.categoryId],
+                  tucked = !inc && I.kindOf(cat) === "stash",
+                  up = inc || (tucked ? t.amount > 0 : t.amount < 0);
                 return (
                   <div key={(inc ? "i" : "t") + t.id} className="row">
                     {inc ? <IconChip kind="income" icon="down" /> : <CatChip cat={cat} />}
                     <span>
                       <div className="row-t">{inc ? I.cleanName(t.source) || "Deposit" : I.cleanName(t.merchant) || (cat ? cat.name : "Spending")}</div>
-                      <div className="row-s">{relDate(t.date)}</div>
+                      <div className="row-s">{relDate(t.date) + (tucked ? (up ? " · stashed" : " · taken back out") : "")}</div>
                     </span>
-                    <span className={"row-a" + (inc || t.amount < 0 ? " pos" : "")}>
-                      {inc ? "+" + money(t.amount) : t.amount < 0 ? "+" + money(-t.amount) : money(t.amount)}
+                    <span className={"row-a" + (up ? " pos" : "")}>
+                      {(up ? "+" : tucked ? "−" : "") + money(Math.abs(t.amount))}
                     </span>
                   </div>
                 );

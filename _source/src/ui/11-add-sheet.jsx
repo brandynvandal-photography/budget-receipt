@@ -22,8 +22,7 @@ function loadTesseract() {
   }
   return loadTesseract._p;
 }
-function preprocessImage(img) {
-  const MAX = 1600;
+function preprocessImage(img, MAX = 1600) {
   const scale = Math.min(1, MAX / Math.max(img.width, img.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(img.width * scale);
@@ -39,6 +38,33 @@ function preprocessImage(img) {
   }
   ctx.putImageData(d, 0, 0);
   return canvas;
+}
+// Text from a photo, read on this device. onPct is called while it works.
+async function readPhoto(file, onPct, size) {
+  const T = await loadTesseract();
+  const url = URL.createObjectURL(file);
+  let canvas;
+  try {
+    const img = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = rej;
+      i.src = url;
+    });
+    canvas = preprocessImage(img, size);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  const worker = await T.createWorker("eng", 1, {
+    logger: (m) => m.status === "recognizing text" && onPct && onPct(Math.round((m.progress || 0) * 100)),
+  });
+  try {
+    // keeps a label and its numbers on one line
+    if (size) await worker.setParameters({ tessedit_pageseg_mode: "6", preserve_interword_spaces: "1" });
+    return (await worker.recognize(canvas)).data.text || "";
+  } finally {
+    await worker.terminate();
+  }
 }
 function AddSheet({
   month,
@@ -171,35 +197,14 @@ function AddSheet({
         progress: 0,
         msg: "Getting the reader (one-time download)\u2026",
       });
-      const T = await loadTesseract();
-      const url = URL.createObjectURL(file);
-      const img = await new Promise((res, rej) => {
-        const i = new Image();
-        i.onload = () => res(i);
-        i.onerror = rej;
-        i.src = url;
-      });
-      const canvas = preprocessImage(img);
-      URL.revokeObjectURL(url);
-      setScan({
-        phase: "reading",
-        progress: 0,
-        msg: "Reading the image on your phone\u2026",
-      });
-      const worker = await T.createWorker("eng", 1, {
-        logger: (m) => {
-          if (m.status === "recognizing text") {
-            setScan({
-              phase: "reading",
-              progress: Math.round((m.progress || 0) * 100),
-              msg: "Reading the image on your phone\u2026",
-            });
-          }
-        },
-      });
-      const out = await worker.recognize(canvas);
-      await worker.terminate();
-      handleParsed(out.data.text || "");
+      const text = await readPhoto(file, (progress) =>
+        setScan({
+          phase: "reading",
+          progress,
+          msg: "Reading the image on your phone\u2026",
+        }),
+      );
+      handleParsed(text);
     } catch (e) {
       setScan({
         phase: "error",
