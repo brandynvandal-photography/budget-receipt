@@ -60,19 +60,30 @@
   }
 
   /* ---------- pay cycles ---------- */
-  // The latest payday on or before `iso`: the day nextPayday() lands on itself.
-  function lastPayday(anchor, schedule, iso) {
-    if (!anchor) return null;
-    for (var i = 0, d = iso; i < 35; i++, d = addDays(d, -1))
-      if (C.nextPayday(anchor, schedule, d) === d) return d;
+  // The latest payday on or before `iso`: the day payNext() lands on itself.
+  function lastPay(pay, iso) {
+    if (!pay.payDate) return null;
+    for (var i = 0, d = iso; i < 37; i++, d = addDays(d, -1))
+      if (C.payNext(pay, d) === d) return d;
     return null;
+  }
+  function lastPayday(anchor, schedule, iso) { return lastPay({ payDate: anchor, schedule: schedule }, iso); }
+  // A check that landed up to four days ahead of its date has already arrived,
+  // so the wait is for the one after it. Null when nothing came early.
+  function earlyPay(pay, today) {
+    if (!pay.paid || pay.paid > today) return null;
+    var d = C.payNext(Object.assign({}, pay, { more: null }), today);
+    var gap = d ? dayDiff(pay.paid, d) : 9;
+    return gap >= 0 && gap <= (pay.schedule === "weekly" ? 2 : 4) ? { start: pay.paid, end: C.payNext(pay, addDays(d, 1)) } : null;
   }
   // The period `today` sits in: payday to payday when one is set, else the month.
   function periodAt(settings, today, cycle) {
-    var pay = settings.paycheck || {}, sched = pay.schedule || "biweekly";
+    var pay = settings.paycheck || {};
     if (cycle && pay.payDate) {
-      var start = lastPayday(pay.payDate, sched, today);
-      var end = C.nextPayday(pay.payDate, sched, addDays(today, 1));
+      var early = earlyPay(pay, today);
+      if (early) return { mode: "cycle", start: early.start, end: early.end };
+      var start = lastPay(pay, today);
+      var end = C.payNext(pay, addDays(today, 1));
       if (start && end) return { mode: "cycle", start: start, end: end };
     }
     return monthPeriod(today.slice(0, 7));
@@ -191,7 +202,7 @@
       if (skipped(settings, id, at)) return;
       out.push({
         id: id, name: cleanName(last.merchant) || (byId[last.categoryId] || {}).name || "Bill", cents: cents,
-        date: at < today ? today : at, late: at < today, guess: true, skip: id + "@" + at,
+        date: at < today ? today : at, late: at < today, was: at, guess: true, skip: id + "@" + at,
       });
     };
     var rest = {};
@@ -206,6 +217,133 @@
     return out;
   }
 
+  // Everything known to be on its way before `until`, in date order: typed
+  // bills, subscriptions and bills the past months say to expect.
+  function upcoming(p, all, until) {
+    var today = p.today, settings = p.settings || {}, due = dues(settings.commitments, today, until);
+    all.forEach(function (c) {
+      if (c.kind === "bill" || c.off || c.bill || c.ended) return;
+      for (var i = 1, d = c.next; d < until; d = step(c.last, c.every, ++i))
+        if (!skipped(settings, c.id, d)) due.push({ id: c.id, name: c.name, cents: c.cents, date: d < today ? today : d, sub: true, skip: c.id + "@" + d });
+    });
+    return due.concat(expected(p, all, until)).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  }
+
+  /* ---------- replaying the past ---------- */
+  // How much a stretch of `len` days has really cost, read from every stretch
+  // of that length in the last twelve weeks. Fixed bills and known
+  // subscriptions are left out because now() holds those by name.
+  //   basics: usual food, gas and other everyday needs for the days ahead.
+  //   sums:   what each past stretch cost, smallest first.
+  // Null until there are eight weeks to look at.
+  var BACK = 84, ENOUGH = 56, QUIET = 10;
+  // Medicine and care often land in General, so the name decides for those.
+  var HEALTH = /pharm|drug ?store|\bcvs\b|walgreen|rite ?aid|clinic|medical|hospital|dental|dentist|doctor|therap/i;
+  function replay(p, everyday, byId, len) {
+    var today = p.today, first = null, seen = {}, dark = {}, real = function (t) { return String(t.id || "").indexOf("rec") !== 0 && t.date < today; };
+    (p.txns || []).concat(p.income || []).forEach(function (t) {
+      if (!real(t)) return;
+      seen[t.date] = 1;
+      // History starts with everyday spending. Rent and pay alone say nothing.
+      if (t.categoryId !== undefined && everyday(t) && (first == null || t.date < first)) first = t.date;
+    });
+    if (first == null || len < 1) return null;
+    var from = addDays(today, -BACK); if (first > from) from = first;
+    var total = dayDiff(from, today), i, d, lit = 0;
+    if (total < ENOUGH) return null;
+    // A long silence is a bank that was not syncing and not a cheap week.
+    for (i = 0; i < total;) {
+      for (d = i; d < total && !seen[addDays(from, d)];) d++;
+      if (d - i >= QUIET) for (; i < d; i++) dark[i] = 1;
+      else lit += d - i + (d < total ? 1 : 0);
+      i = d + 1;
+    }
+    if (lit < ENOUGH) return null;
+    var wants = [], needs = {}, at = {};
+    for (i = 0; i < total; i++) { wants.push(0); at[addDays(from, i)] = i; }
+    (p.txns || []).forEach(function (t) {
+      if (!everyday(t)) return;
+      var k = kindOf(byId[t.categoryId]) === "need" ? t.categoryId : HEALTH.test(t.merchant || "") ? "_care" : null, need = k != null;
+      if (at[t.date] == null) return;
+      if (!need) { wants[at[t.date]] += t.amount; return; }
+      if (!needs[k]) needs[k] = wants.map(function () { return 0; });
+      needs[k][at[t.date]] += t.amount;
+    });
+    // Usual per day for each need: the middle one of the four-week blocks, so
+    // one car repair is not mistaken for every month.
+    var parts = [];
+    Object.keys(needs).forEach(function (k) {
+      var blocks = [];
+      for (var e = total; e >= 28; e -= 28) {
+        var sum = 0, days = 0;
+        for (var j = e - 28; j < e; j++) if (!dark[j]) { sum += needs[k][j]; days++; }
+        if (days >= 14) blocks.push(sum / days);
+      }
+      blocks.sort(function (a, b) { return a - b; });
+      var rate = blocks.length ? Math.max(0, blocks[Math.floor((blocks.length - 1) / 2)]) : 0;
+      parts.push({ key: k, name: k === "_care" ? "Health" : byId[k].name, cents: Math.round(rate * len) });
+    });
+    parts.sort(function (a, b) { return b.cents - a.cents; });
+    var rows = [];
+    for (i = 0; i + len <= total; i++) {
+      var row = { want: 0, need: {}, sum: 0 }, ok = true;
+      for (d = i; d < i + len; d++) { if (dark[d]) { ok = false; break; } row.want += wants[d]; }
+      if (!ok) continue;
+      row.sum = row.want;
+      parts.forEach(function (c) {
+        var n = 0;
+        for (var j = i; j < i + len; j++) n += needs[c.key][j];
+        row.need[c.key] = n;
+        row.sum += n;
+      });
+      rows.push(row);
+    }
+    if (rows.length < 14) return null;
+    var sums = rows.map(function (x) { return x.sum; }).sort(function (a, b) { return a - b; });
+    return {
+      parts: parts.filter(function (c) { return c.cents >= 100; }), rows: rows, sums: sums,
+      basics: parts.reduce(function (s, c) { return s + (c.cents >= 100 ? c.cents : 0); }, 0),
+    };
+  }
+  // The amount that was enough in this share of past stretches.
+  function enough(sums, share) { return sums[Math.max(0, Math.ceil(sums.length * share) - 1)]; }
+  // Share of past stretches this money would have covered. Money for a need
+  // counts toward the usual spend on that need first.
+  function odds(re, pot, cents, key) {
+    var hit = 0;
+    re.rows.forEach(function (x) {
+      var usual = key ? Math.max(0, x.need[key] || 0) : 0;
+      if (x.sum - usual + Math.max(usual, cents || 0) <= pot) hit++;
+    });
+    return hit / re.rows.length;
+  }
+  // The leanest of the last six full months. Null with fewer than three.
+  function lowMonth(p, months) {
+    var firstDay = null;
+    (p.income || []).concat(p.txns || []).forEach(function (t) {
+      if (String(t.id || "").indexOf("rec") !== 0 && (firstDay == null || t.date < firstDay)) firstDay = t.date;
+    });
+    var full = months.filter(function (m) { return firstDay && firstDay <= m + "-04"; }).slice(-6);
+    if (full.length < 3) return null;
+    return Math.min.apply(null, full.map(function (m) { return C.monthIncome(p.income || [], m); }));
+  }
+
+  // What bills and subscriptions take in a usual month.
+  function fixedMonth(p, byId, subIds, months) {
+    if (!months.length) return 0;
+    return months.reduce(function (s, m) {
+      return s + sumBetween(p.txns || [], m + "-01", addMonths(m, 1) + "-01", function (t) {
+        return counts(t) && (kindOf(byId[t.categoryId]) === "bill" || subIds[t.id]);
+      });
+    }, 0) / months.length;
+  }
+
+  // What the checks landing on this day add up to.
+  function landing(pay, day) {
+    if (!pay.more) return pay.amount || 0;
+    return [Object.assign({}, pay, { more: null })].concat(pay.more).reduce(function (s, x) { return C.payNext(x, day) === day ? s + (x.amount || 0) : s; }, 0);
+  }
+
   /* ---------- the one basis ---------- */
   function now(p) {
     var today = p.today, month = today.slice(0, 7), txns = p.txns || [], income = p.income || [];
@@ -217,10 +355,11 @@
     // Horizon: a real balance paces to payday, or over the rest of the month
     // when no payday is set (freelance never has one). Only without a bank is it
     // the month's own in − out. On payday itself the horizon is the NEXT payday.
-    var pay = settings.paycheck || {}, sched = pay.schedule || "biweekly";
+    var pay = settings.paycheck || {};
     var freelance = (settings.incomeMode || "paycheck") === "freelance";
-    var nextPay = freelance ? null : C.nextPayday(pay.payDate, sched, today);
-    var payEnd = nextPay === today ? C.nextPayday(pay.payDate, sched, addDays(today, 1)) : nextPay;
+    var early = freelance ? null : earlyPay(pay, today);
+    var nextPay = freelance ? null : early ? early.end : C.payNext(pay, today);
+    var payEnd = nextPay === today ? C.payNext(pay, addDays(today, 1)) : nextPay;
     var horizon = bank == null ? "month" : payEnd ? "pay" : "free";
     var toPay = payEnd ? dayDiff(today, payEnd) : null;
     var days = horizon === "pay" ? toPay : dim - dayNum + 1; // counting today
@@ -231,16 +370,10 @@
     var until = horizon === "pay" && payEnd > nextMonth ? payEnd : nextMonth;
     // Subscriptions with a known next charge are held like a bill, and leave the
     // daily pace so the same charge is never counted twice.
-    var all = series(p), subIds = {}, due = dues(settings.commitments, today, until);
+    var all = series(p), subIds = {}, due = upcoming(p, all, until);
     all.forEach(function (c) {
-      if (c.kind === "bill" || c.off || c.bill) return;
-      if (!c.ended) c.charges.forEach(function (t) { subIds[t.id] = 1; });
-      if (c.ended) return;
-      for (var i = 1, d = c.next; d < until; d = step(c.last, c.every, ++i))
-        if (!skipped(settings, c.id, d)) due.push({ id: c.id, name: c.name, cents: c.cents, date: d < today ? today : d, sub: true, skip: c.id + "@" + d });
+      if (c.kind !== "bill" && !c.off && !c.bill && !c.ended) c.charges.forEach(function (t) { subIds[t.id] = 1; });
     });
-    due = due.concat(expected(p, all, until));
-    due.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     var cents = function (list) { return list.reduce(function (s, d) { return s + d.cents; }, 0); };
     var monthsAll = C.monthsWithData(income, txns).filter(function (m) { return m < month; });
     var recent = monthsAll.slice(-3);
@@ -256,10 +389,34 @@
     if (pace != null && pace < 0) pace = 0;
 
     var base = horizon === "month" ? net : bank - floor;
-    var free = base - held;
-    var end = pace == null ? free : Math.round(free - pace * paceDays);
-    var lasts = pace > 0 ? Math.max(0, free) / pace : free > 0 ? Infinity : 0;
-    var spare = Math.max(0, pace == null ? free * 0.25 : end * 0.75);
+    var period = periodAt(settings, today, horizon === "pay");
+    // `pot` is what is left for every day until the horizon. With enough
+    // history the usual basics come out of it before anything is called free,
+    // and the forecast is a replay of past stretches. Without it the daily
+    // pace is used, as before.
+    var pot = base - held, re = replay(p, everyday, byId, days);
+    var basics = re ? Math.min(re.basics, Math.max(0, pot)) : 0, basicsShort = re ? re.basics - basics : 0;
+    if (pot < 0) basicsShort = 0;
+    var free = pot - basics, end, lasts, spare;
+    if (re) {
+      var typicalRun = enough(re.sums, 0.5), perDayRun = Math.max(typicalRun, re.basics) / days;
+      pace = Math.max(0, typicalRun / days);
+      end = pot - typicalRun;
+      lasts = pot <= 0 ? 0 : perDayRun > 0 ? pot / perDayRun : Infinity;
+      spare = Math.max(0, Math.min(free, pot - enough(re.sums, 0.8)));
+    } else {
+      end = pace == null ? free : Math.round(free - pace * paceDays);
+      lasts = pace > 0 ? Math.max(0, free) / pace : free > 0 ? Infinity : 0;
+      spare = Math.max(0, pace == null ? free * 0.25 : end * 0.75);
+    }
+    var makesIt = free >= 0 && end >= 0 && !basicsShort;
+    // Uneven pay: would the leanest recent month still cover the stretch after
+    // this one? If not, `slow` is the gap a want should leave alone.
+    var uneven = freelance || settings.incomeMode === "hourly", low = re && uneven ? lowMonth(p, monthsAll) : null, slow = 0;
+    if (low != null && horizon !== "month") {
+      var next = Math.min(30, dayDiff(period.start, period.end));
+      slow = Math.max(0, Math.round((fixedMonth(p, byId, subIds, recent) + re.basics / days * 30 - low) * next / 30));
+    }
     var safe = spare >= 2500 ? Math.floor(spare / 2500) * 2500 : Math.floor(spare / 500) * 500;
 
     // What the verdict engine takes (see simpleVerdict). With a bank its
@@ -281,14 +438,17 @@
     return {
       today: today, month: month, horizon: horizon, freelance: freelance,
       bank: bank, floor: floor, monthIn: monthIn, monthOut: monthOut, net: net,
-      nextPay: nextPay, payEnd: payEnd, payAmount: pay.amount || 0,
+      nextPay: nextPay, payEnd: payEnd, payAmount: landing(pay, nextPay),
       series: all, subIds: subIds,
       days: days, due: due, held: held,
       free: free, perDay: days > 0 ? Math.floor(Math.max(0, free) / days) : 0,
-      pace: pace, end: end, lasts: lasts, makesIt: free >= 0 && end >= 0,
-      runsOut: free >= 0 && end >= 0 ? null : addDays(today, Math.floor(lasts)),
+      pot: pot, basics: basics, basicsShort: basicsShort, basicsParts: re ? re.parts : [], replay: re,
+      odds: re ? odds(re, pot, 0) : null, slow: slow, low: low,
+      holdDay: days > 0 ? Math.floor(Math.max(0, pot) / days) : 0,
+      pace: pace, end: end, lasts: lasts, makesIt: makesIt,
+      runsOut: makesIt ? null : addDays(today, Math.min(Math.floor(lasts), Math.max(0, days - 1))),
       safe: safe, empty: bank == null && monthIn === 0 && monthOut === 0,
-      period: periodAt(settings, today, horizon === "pay"),
+      period: period,
       engine: {
         left: clamped, projected: projected, perDay: perDayRaw,
         ctx: {
@@ -299,6 +459,104 @@
         },
       },
     };
+  }
+
+  /* ---------- stash or spend ---------- */
+  // The answer when there is history to replay. A want needs money that lasted
+  // in 8 of 10 past stretches for a yes and 5 of 10 for a maybe. A need is
+  // never refused for the odds. Hard limits come first and never bend.
+  var YES = 0.8, MAYBE = 0.5;
+  function decide(n, cents, kind, key) { // kind: want | need | emergency
+    var re = n.replay, x = n.engine.ctx, out = { after: n.free - cents, odds: null };
+    var plan = 0;
+    if (kind !== "want" && key) re.parts.forEach(function (c) { if (c.key === key) plan = Math.min(c.cents, n.basics, cents); });
+    out.after = n.free - (cents - plan);
+    out.left = n.pot - cents;
+    out.odds = odds(re, n.pot, cents, plan ? key : null);
+    var say = function (v, why) { out.verdict = v; out.reason = why; return out; };
+    var want = kind === "want", low = n.bank != null && n.bank - cents < n.floor;
+    if (kind === "emergency" && x.cushion != null && (low || out.after < 0 || out.odds < MAYBE)) {
+      if (cents > x.cushion) return say("RED", "cushion");
+      out.netAfter = x.cushion - cents;
+      return say("AMBER", "net");
+    }
+    if (low) return say("RED", "bank");
+    if (out.left < 0) return say(want ? "RED" : "AMBER", n.pot < 0 ? "already" : "bills");
+    if (want && out.after < 0) return say("RED", "basics");
+    if (out.odds < MAYBE) return say(want ? "RED" : "AMBER", n.odds < MAYBE ? "already" : "odds");
+    if (want && x.cushion != null && x.burn > 0 && x.targetRunway > 0 &&
+        x.cushion / x.burn >= x.targetRunway && (x.cushion - cents) / x.burn < x.targetRunway) return say("AMBER", "dent");
+    if (out.odds < YES) return say(want ? "AMBER" : "GREEN", want ? "odds" : "heads");
+    if (want && n.slow > 0 && n.free >= n.slow && out.after < n.slow) return say("AMBER", "slow");
+    return say("GREEN", "ok");
+  }
+  // The most that still gets a plain yes. Every check only tightens as cents grow.
+  function mostYes(n, kind, key) {
+    var yes = function (a) { var d = decide(n, a, kind, key); return d.verdict === "GREEN" && d.reason === "ok"; };
+    var lo = 0, hi = Math.max(0, n.pot);
+    if (hi < 1 || !yes(1)) return 0;
+    while (lo < hi) { var mid = Math.ceil((lo + hi) / 2); if (yes(mid)) lo = mid; else hi = mid - 1; }
+    return lo;
+  }
+
+  /* ---------- a plan that fits ---------- */
+  // What this person could set, worked out from the same past stretches. These
+  // are only suggestions and nothing changes until one is accepted.
+  //   floor: the gap between a normal pay cycle and a rough one (9 in 10).
+  //          `step` is how much of it fits now and still lasts 8 times in 10.
+  //   save:  half of what the leanest recent month leaves after bills and a
+  //          rough month, per payday. Taking all of it ran tight budgets dry.
+  //          Null when income is unknown. `each` is 0 when nothing is spare.
+  //   steps: the safety net: a month of basics, a full month, then as many as
+  //          settings.targetRunway asks for. `met` of them are saved and `goal`
+  //          is the next one, so it moves up by itself.
+  var CHECKS = { weekly: 4, biweekly: 2, semimonthly: 2, monthly: 1 }; // in the leanest month
+  function plan(p, n) {
+    if (!n.replay || n.bank == null) return null;
+    var settings = p.settings || {}, byId = indexCats(p.categories), cycle = n.period.mode === "cycle";
+    var pay = settings.paycheck || {};
+    var everyday = function (t) { return isEveryday(t, byId) && !n.subIds[t.id]; };
+    var run = replay(p, everyday, byId, Math.min(28, dayDiff(n.period.start, n.period.end))), month = replay(p, everyday, byId, 28);
+    if (!run || !month) return null;
+    var up = function (c, to) { return Math.ceil(c / to) * to; }, down = function (c, to) { return Math.floor(c / to) * to; };
+
+    var have = settings.balanceFloor || 0;
+    var target = Math.max(2500, up(enough(run.sums, 0.9) - enough(run.sums, 0.5), 2500));
+    var step = Math.min(Math.max(0, target - have), down(n.safe, 2500));
+    var floor = { target: target, have: have, to: have + step, step: step, covered: have >= target, freeAfter: n.free - step };
+
+    var months = C.monthsWithData(p.income || [], p.txns || []).filter(function (m) { return m < n.month; });
+    var low = lowMonth(p, months), checks = cycle ? [pay].concat(pay.more || []).reduce(function (s, x) { return s + (CHECKS[x.schedule] || 2); }, 0) : 1, save = null;
+    var typed = (settings.commitments || []).reduce(function (s, c) { return s + (c.amount || 0); }, 0);
+    var bills = Math.max(typed, fixedMonth(p, byId, n.subIds, months.slice(-3)));
+    if (low > 0) {
+      var spare = low - bills - enough(month.sums, 0.8) * 30 / 28;
+      var each = Math.max(0, down(Math.min(spare / 2, low * 0.2) / checks, 500));
+      save = { each: each, month: each * checks };
+    }
+
+    var basics = month.basics * 30 / 28, all = bills + enough(month.sums, 0.5) * 30 / 28;
+    // The safety net grows in steps. Invested money does not count toward it.
+    var saved = p.savedReady != null ? p.savedReady : p.savedTotal || 0, T = settings.targetRunway > 0 ? settings.targetRunway : 3, steps = [], met = 0;
+    [[basics, 0], [all, 1], [all * T, T]].forEach(function (g) {
+      var cents = up(g[0], g[0] >= 100000 ? 10000 : 5000), prev = steps[steps.length - 1];
+      if (cents >= 5000 && !(prev && cents <= prev.cents)) steps.push({ cents: cents, months: g[1] });
+    });
+    while (met < steps.length && saved >= steps[met].cents) met++;
+    return { floor: floor, save: save, steps: steps, met: met, goal: steps[met] || null, saved: saved, unit: cycle ? "payday" : "month", checks: checks };
+  }
+  // The month a goal is reached at this much a month. Null past five years.
+  function reach(today, goal, saved, perMonth) {
+    if (!(perMonth > 0) || !(goal > 0)) return null;
+    var m = Math.max(0, Math.ceil((goal - (saved || 0)) / perMonth));
+    return m > 60 ? null : addMonths(today.slice(0, 7), m);
+  }
+  // The savings reminder for this pay cycle: what was planned or what fits.
+  function planDue(settings, n) {
+    var s = (settings || {}).savePlan;
+    if (!s || !(s.cents > 0) || n.bank == null || n.period.start < s.from || (s.done && dayDiff(s.done, n.period.start) <= 4)) return null;
+    var cents = Math.min(s.cents, n.safe);
+    return cents >= 500 ? { cents: cents, less: cents < s.cents } : null;
   }
 
   /* ---------- the map: parts that add up ---------- */
@@ -345,7 +603,8 @@
       if (n.free > 0) parts.push({ key: "free", kind: "free", name: "Free to spend", cents: n.free });
       var held = Math.min(n.held, have);
       if (held > 0) parts.push({ key: "held", kind: "bill", name: "Bills coming up", cents: held });
-      var floor = n.horizon === "month" ? 0 : Math.min(n.floor, have - held);
+      if (n.basics > 0) parts.push({ key: "basics", kind: "need", name: "Basics to come", cents: n.basics });
+      var floor = n.horizon === "month" ? 0 : Math.min(n.floor, have - held - n.basics);
       if (floor > 0) parts.push({ key: "floor", kind: "floor", name: "Your floor", cents: floor });
       short = Math.max(0, -n.free);
     }
@@ -713,8 +972,9 @@
   }
 
   root.BudgetInsights = {
+    upcoming: upcoming, landing: landing, isEveryday: isEveryday, counts: counts, placeKey: placeKey,
     addDays: addDays, dayDiff: dayDiff, addMonths: addMonths, kindOf: kindOf, lastPayday: lastPayday,
-    periodAt: periodAt, earlier: earlier, dues: dues, now: now, byCategory: byCategory, map: map,
+    periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, plan: plan, planDue: planDue, reach: reach, byCategory: byCategory, map: map,
     blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim, cleanName: cleanName,
     covers: covers, stashLine: stashLine, cap: cap, spentToday: spentToday,
   };

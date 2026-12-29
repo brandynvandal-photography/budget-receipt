@@ -5,6 +5,18 @@ const weekday = (iso, long) =>
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 // "payday" or "the end of November": where the current horizon stops.
 const horizonEnd = (n) => (n.horizon === "pay" ? "payday" : "the end of " + monthLabel(n.month));
+// "basics like groceries and transportation": the two biggest are enough.
+const basicsLike = (n) => ["basics"].concat(n.basicsParts.slice(0, 2).map((c) => c.name.toLowerCase()).join(" and ") || []).join(" like ");
+// How often this much money lasted, in words. `it` opens the sentence.
+function lastedLine(n, odds, it) {
+  const to = n.horizon === "pay" ? "to payday" : "to the end of the month";
+  const times = Math.floor(odds * 10 + 1e-9);
+  return times === 10
+    ? it + " has always lasted " + to + "."
+    : times === 0
+      ? it + " almost never lasts " + to + " for you."
+      : it + " lasted " + to + (times < 8 ? " only " : " ") + plural(times, "time") + " out of 10.";
+}
 function openSettings(setTab, page) {
   try {
     localStorage.setItem("stash.open", page);
@@ -28,7 +40,38 @@ const BUCKETS = {
   general: { cat: "gen", kind: "spend", icon: "bag", what: "" },
   fun: { cat: "dine", kind: "spend", icon: "star", what: "for fun" },
 };
+// With enough history the answer replays past stretches (BudgetInsights.decide).
+function answerFromPast(n, cents, bucket, settings, totalCushion) {
+  const kind = bucket === "emergency" ? bucket : ASK_KINDS.need.indexOf(bucket) !== -1 ? "need" : "want";
+  const key = bucket === "food" || bucket === "gas" ? BUCKETS[bucket].cat : null;
+  const v = I.decide(n, cents, kind, key),
+    red = v.verdict === "RED";
+  const tail = "until " + (n.horizon === "pay" ? "payday" : "month end");
+  const no = red ? "v_stash" : "v_need";
+  const [head, why] = {
+    bank: [
+      "v_stash",
+      n.floor > 0 && n.bank >= cents
+        ? "This would drop your bank to " + moneyTight(n.bank - cents) + " and below your " + whole(n.floor) + " floor."
+        : n.bank > 0
+          ? "That is more than the " + whole(n.bank) + " in your bank."
+          : "Your bank has nothing left to spend.",
+    ],
+    cushion: ["v_stash", "Even your safety net of " + whole(totalCushion) + " can't cover this."],
+    net: ["v_safetynet", "Emergencies are what it's for and you'd have " + whole(v.netAfter || 0) + " of cover left."],
+    already: [no, n.pot < 0 ? "You are already " + wholeUp(-n.pot) + " short " + (n.held > 0 ? "of your bills." : tail + ".") : "Even without this your money may not last " + tail + "."],
+    bills: [no, "This leaves you " + wholeUp(-v.left) + " short " + (n.held > 0 ? "of the " + whole(n.held) + " held for bills." : tail + ".")],
+    basics: ["v_stash", "This takes " + wholeUp(-v.after) + " out of your money for " + basicsLike(n) + "."],
+    odds: [red ? "v_stash" : kind === "want" ? "v_pinch" : "v_need", kind === "want" ? lastedLine(n, v.odds, "What's left") : "This leaves " + whole(v.left) + " for everything else " + tail + "."],
+    dent: ["v_pinch", "It fits but drops your safety net below your " + settings.targetRunway + "-month goal."],
+    slow: ["v_pinch", "It fits but eats into the " + whole(n.slow) + " to keep for a slow month."],
+    heads: ["v_spend", "You need it but go easy because " + lastedLine(n, v.odds, "what's left").replace("lasted", "has lasted")],
+    ok: ["v_spend", v.after < 0 ? "Emergencies come first and you still have " + whole(v.left) + " " + tail + "." : lastedLine(n, v.odds, "What's left")],
+  }[v.reason];
+  return { verdict: v.verdict, head: tr(head), why, after: v.after, heads: v.reason === "heads", fine: I.mostYes(n, kind, key), stash: cents <= n.safe ? cents : n.safe };
+}
 function answerFor(n, cents, bucket, settings, savedTotal, totalCushion) {
+  if (n.replay) return answerFromPast(n, cents, bucket, settings, totalCushion);
   const e = n.engine,
     leniency = C.bucketLeniency(bucket);
   const v = C.simpleVerdict(cents, e.left, e.projected, e.perDay, leniency, e.ctx);
@@ -234,7 +277,9 @@ function AskSheet({ now, settings, categories, catById, src, savedTotal, totalCu
         <p className="fine">
           {overCap
             ? "This goes over your " + fmt0(cap) + " a day cap" + (capKey === "_all" ? "." : " for " + catById[capKey].name + ".")
-            : green && a.fine > cents
+            : a.heads && a.fine >= 100
+              ? whole(a.fine) + " or less would be safer."
+              : green && a.fine > cents
               ? "You could go up to " + whole(a.fine) + " " + (b.what ? b.what + " " : "") + "and still be fine."
               : a.fine >= 100
                 ? whole(a.fine) + " or less gets a yes" + (b.what ? " " + b.what : "") + "."
@@ -390,6 +435,17 @@ function SimpleHome(p) {
   const act = useRepeatActions(p);
   const placeAct = usePlaceActions(p);
   const tip = useMemo(() => (n.empty ? null : I.tips(src, n)[0]), [src, n]);
+  const plan = useMemo(() => (n.empty ? null : I.plan(src, n)), [src, n]);
+  const planAct = usePlanActions(p);
+  const planDue = I.planDue(settings, n),
+    planKind = nextPlan(plan, settings);
+  const payAct = usePayActions(p),
+    payAsk = PD.ask(p.data.settings, p.found),
+    payChange = PD.changed(p.data.settings, p.found);
+  const netDone = plan && !(settings.savingsGoal > 0) && plan.met > (settings.netStep || 0);
+  const watch = useWatchActions(p);
+  const refunds = useMemo(() => W.refunds(src), [src]);
+  const low = useMemo(() => (n.empty ? null : W.low(src, n)), [src, n]);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
   // The list below has a "Not due" button on each expected charge.
@@ -415,20 +471,28 @@ function SimpleHome(p) {
   const list = [];
   if (!n.empty) {
     // free: the arithmetic behind the big number
+    const basicsPart = n.basics > 0 ? [["Basics", n.basics, "need"]] : [];
     views.free = (
       <div>
         <h2>
           {n.free < 0
             ? "You are " + wholeUp(-n.free) + " short of your bills" + (n.floor > 0 && n.horizon !== "month" ? " and floor" : "")
-            : whole(n.perDay) + " a day gets you to " + end}
+            : n.basicsShort > 0
+              ? "You have " + whole(n.pot) + " for basics until " + end
+              : !n.replay
+                ? whole(n.perDay) + " a day gets you to " + end
+                : n.perDay >= 100
+                  ? whole(n.perDay) + " a day for extras until " + end
+                  : "Nothing extra is free until " + end}
         </h2>
         <Split
           parts={
             n.horizon === "month"
-              ? [["Came in", n.monthIn, "stash"], ["Went out", n.monthOut, "spend"], ...(n.held > 0 ? [["Bills", n.held, "bill"]] : [])]
+              ? [["Came in", n.monthIn, "stash"], ["Went out", n.monthOut, "spend"], ...(n.held > 0 ? [["Bills", n.held, "bill"]] : []), ...basicsPart]
               : [
                   ["Bank", Math.max(0, n.bank), "stash"],
                   ...(n.held > 0 ? [["Bills", n.held, "bill"]] : []),
+                  ...basicsPart,
                   ...(n.floor > 0 ? [["Floor", n.floor, "floor"]] : []),
                 ]
           }
@@ -444,11 +508,8 @@ function SimpleHome(p) {
             </p>
           );
         })}
-        <p className="dim">
-          {n.horizon === "month"
-            ? "Free is what came in minus what went out" + (n.held > 0 ? " and bills due." : ".")
-            : "Free is your bank minus " + (n.held > 0 ? "bills due" + (n.floor > 0 ? " and your floor." : ".") : n.floor > 0 ? "your floor." : "nothing yet.")}
-        </p>
+        {n.basicsShort > 0 && <p>Your usual basics cost about {wholeUp(n.basics + n.basicsShort)}.</p>}
+        {n.slow > 0 && n.free >= 100 && <p>Try to keep {whole(Math.min(n.slow, n.free))} back in case your next stretch is slow.</p>}
         {n.free < 0 ? (
           <button className="act soft" onClick={checkBills}>
             Check your bills
@@ -468,12 +529,15 @@ function SimpleHome(p) {
       const holding = I.cap(settings, "_all", TODAY);
       const out = n.runsOut && (I.dayDiff(TODAY, n.runsOut) < 7 ? weekday(n.runsOut, true) : shortDay(n.runsOut));
       const today = n.runsOut === TODAY;
+      const hold = n.replay ? n.holdDay : n.perDay; // a cap counts basics too
       list.push(["lasts", n.makesIt ? "stash" : "spend", "down", "Lasts to", n.makesIt ? (n.horizon === "pay" ? "Payday" : "Month end") : today ? "Today" : I.dayDiff(TODAY, n.runsOut) < 7 ? weekday(n.runsOut) : shortDay(n.runsOut)]);
       views.lasts = (
         <div>
-          <h2>{n.makesIt ? "You make it to " + end : today ? "Nothing is free right now" : "Money runs out " + (I.dayDiff(TODAY, n.runsOut) < 7 ? out : "on " + out)}</h2>
+          <h2>{n.makesIt ? (n.odds < 0.8 && n.replay ? "You will likely make it to " : "You make it to ") + end : today ? "Nothing is free right now" : "Money " + (n.replay ? "may run" : "runs") + " out " + (I.dayDiff(TODAY, n.runsOut) < 7 ? out : "on " + out)}</h2>
           <p className="dim">
-            {"Your usual " + fmt0(n.pace) + " a day " + (n.end < 0 ? "ends " + wholeUp(-n.end) + " short." : "leaves you " + whole(n.end) + ".")}
+            {n.replay
+              ? n.pot > 0 && lastedLine(n, n.odds, "This much")
+              : "Your usual " + fmt0(n.pace) + " a day " + (n.end < 0 ? "ends " + wholeUp(-n.end) + " short." : "leaves you " + whole(n.end) + ".")}
           </p>
           <Beads n={n} />
           {n.makesIt ? (
@@ -485,9 +549,9 @@ function SimpleHome(p) {
                 Remove the cap
               </button>
             </div>
-          ) : n.perDay >= 100 ? (
-            <button className="act" onClick={() => setCap("_all", Math.floor(n.perDay / 100) * 100)}>
-              Hold {whole(n.perDay)} a day
+          ) : hold >= 100 ? (
+            <button className="act" onClick={() => setCap("_all", Math.floor(hold / 100) * 100)}>
+              Hold {whole(hold)} a day
             </button>
           ) : (
             <button className="act soft" onClick={checkBills}>
@@ -578,7 +642,7 @@ function SimpleHome(p) {
   const steps = [];
   if (!hasBank && n.bank == null && !(n.monthIn > 0))
     steps.push(["banks", "bank", "Connect a bank", "Your spending then tracks itself."]);
-  if (!n.freelance && !(settings.paycheck || {}).payDate) steps.push(["plan", "down", "Set your payday", "Every answer then paces to your next check."]);
+  if (!n.freelance && !payAsk && !(settings.paycheck || {}).payDate) steps.push(["plan", "down", "Set your payday", "Every answer then paces to your next check."]);
   if (!(settings.commitments || []).length) steps.push(["bills", "bill", "Add your bills", "Rent and other must-pays get held back first."]);
   if (!(settings.lock && settings.lock.enabled)) steps.push(["privacy", "lock", "Turn on a PIN", "Your balances stay private."]);
 
@@ -586,6 +650,8 @@ function SimpleHome(p) {
   const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents, loop: d.sub, due: d.skip ? d : null, sub: d.late ? "Any day now" : "" }));
   if (n.nextPay) coming.push({ key: "pay", date: n.nextPay, name: "Payday", cents: n.payAmount || null, pay: true });
   coming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  // No date is promised for a refund so it waits at the end and counts for nothing.
+  refunds.forEach((r) => !r.got && coming.push({ key: "rf" + r.id, name: r.name + " refund", cents: r.cents, pay: true, back: true, sub: r.days > 0 ? "Waiting " + plural(r.days, "day") : "Watching for it" }));
 
   const recent = []
     .concat(
@@ -595,6 +661,49 @@ function SimpleHome(p) {
     .sort((a, b) => (a.t.date < b.t.date ? 1 : a.t.date > b.t.date ? -1 : (b.t._m || 0) - (a.t._m || 0)))
     .slice(0, 3);
   const share = n.horizon === "month" ? (n.monthIn > 0 ? n.free / n.monthIn : 0) : n.bank > 0 ? n.free / n.bank : 0;
+
+  // One card at a time. What could cost money soonest goes first.
+  const card = () => {
+    if (low && n.free >= 0 && watch.isNew(low.id)) return <LowCard key={low.id} low={low} act={watch} see={coming.length ? showComing : null} />;
+    if (payAsk) return <PayAsk key={payAsk.key} m={payAsk} act={payAct} />;
+    if (n.basics > 0 && !settings.basicsSeen)
+      return (
+        <section className="g tip swap" aria-label="How free to spend works">
+          <IconChip kind="need" icon="cart" />
+          <div>
+            <h2>Your basics come out first now</h2>
+            <p className="dim">
+              We set aside {whole(n.basics)} for {basicsLike(n)} until {end}.
+            </p>
+          </div>
+          <div className="btn-row">
+            <button className="act" onClick={() => setSetting("basicsSeen", 1)}>
+              Got it
+            </button>
+          </div>
+        </section>
+      );
+    const check = n.horizon === "pay" && n.free >= 0 && PD.landed({ today: TODAY, income: p.data.income, settings, found: p.found });
+    if (check && watch.isNew("paid:" + check.date)) {
+      const want = planDue ? planDue.cents : settings.savePlan || settings.monthlySavings > 0 ? 0 : ((plan && plan.save) || {}).each || 0;
+      const stash = Math.min(want, n.safe) >= 500 ? Math.min(want, n.safe) : 0;
+      return <PaydayCard key={check.date} act={watch} {...{ check, n, stash, planAct, stashIt, settings }} />;
+    }
+    if (payChange) return <PayChanged change={payChange} act={payAct} />;
+    const refund = refunds.find((r) => r.got) || refunds.find((r) => r.ask);
+    if (refund) return <RefundCard key={refund.id} r={refund} act={watch} />;
+    const late = n.empty ? null : W.late(n);
+    if (late && watch.isNew("late:" + late.skip)) return <LateBill key={late.skip} d={late} act={watch} notDue={act.notDue} />;
+    const high = n.empty ? null : W.high(src, n);
+    if (high && watch.isNew(high.id)) return <HighBill key={high.id} b={high} act={watch} find={find} />;
+    if (netDone) return <NetReached plan={plan} setSetting={setSetting} />;
+    if (placeAsk) return <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor ? 0 : settings.savedStart || 0} />;
+    if (planDue) return <PlanDue due={planDue} plan={plan} act={planAct} />;
+    const recap = W.recap(src, n);
+    if (recap && watch.isNew(recap.id)) return <RecapCard key={recap.id} r={recap} act={watch} safe={n.safe} stashIt={stashIt} openMap={() => setTab("trends")} />;
+    if (planKind) return <PlanTip key={planKind} kind={planKind} {...{ plan, n }} act={planAct} />;
+    return tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />;
+  };
 
   return (
     <div>
@@ -620,7 +729,7 @@ function SimpleHome(p) {
             {n.free < 0 ? "Short by" : "Free to spend"}
             {n.free < 0 ? <span className="big neg">{wholeUp(-n.free)}</span> : <BigMoney cents={n.free} />}
             <span className="hero-note">
-              {n.horizon === "pay" ? "until " + (n.days < 7 ? weekday(n.payEnd, true) : shortDay(n.payEnd)) : "until " + end}
+              {(n.basicsShort > 0 ? whole(n.pot) + " for basics " : "") + (n.horizon === "pay" ? "until " + (n.days < 7 ? weekday(n.payEnd, true) : shortDay(n.payEnd)) : "until " + end)}
             </span>
           </span>
         </button>
@@ -642,7 +751,7 @@ function SimpleHome(p) {
           {views[shown]}
         </section>
       )}
-      {placeAsk ? <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor ? 0 : settings.savedStart || 0} /> : tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />}
+      {card()}
       <div>
         {!settings.checklistHidden && steps.length > 0 && (
           <section aria-labelledby="ck-h">
@@ -680,7 +789,7 @@ function SimpleHome(p) {
             <div className="g list">
               {coming.map((u) => (
                 <div key={u.key} className="row">
-                  <IconChip kind={u.pay ? "stash" : u.loop ? "need" : "bill"} icon={u.pay ? "down" : u.loop ? "loop" : "bill"} />
+                  <IconChip kind={u.pay ? "stash" : u.loop ? "need" : "bill"} icon={u.back ? "bag" : u.pay ? "down" : u.loop ? "loop" : "bill"} />
                   <span>
                     <div className="row-t">{u.name}</div>
                     <div className="row-s">{u.sub || relDate(u.date)}</div>

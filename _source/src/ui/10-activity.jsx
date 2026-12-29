@@ -172,6 +172,8 @@ function Activity(p) {
   // still deletes as a shortcut; this makes every action reachable by tap,
   // mouse and keyboard too.
   const placeAct = usePlaceActions(p);
+  const watchAct = useWatchActions(p),
+    waiting = p.settings.refunds || {};
   const [edit, setEdit] = useState(null); // { r, kind: "spend"|"income"|"save"|"xfer-spend"|"xfer-income" }
   const closeEdit = () => setEdit(null);
   const pickCategory = (t, cid) => {
@@ -273,6 +275,17 @@ function Activity(p) {
                 This is not savings
               </button>
             )}
+            {kind === "spend" && r.amount > 0 && I.placeKey(r.merchant) && !String(r.id || "").startsWith("rec") && (
+              <button
+                className="btn quiet"
+                onClick={() => {
+                  waiting[r.id] ? watchAct.dropRefund(r.id) : watchAct.watchRefund(r);
+                  closeEdit();
+                }}
+              >
+                {waiting[r.id] ? "Stop waiting for a refund" : "I'm waiting for a refund"}
+              </button>
+            )}
             {kind === "spend" && (
               <button
                 className="btn quiet"
@@ -353,6 +366,7 @@ function Activity(p) {
     if (xfer) subBits.push("transfer · not counted");
     else if (kind === "save") subBits.push(r.amount < 0 ? "taken back out" : r.categoryId === PL.INVEST.id ? "invested" : "stashed");
     else if (r.amount < 0) subBits.push("refund");
+    else if (kind === "spend" && waiting[r.id]) subBits.push("refund on the way");
     const amt =
       kind === "save"
         ? (r.amount < 0 ? "−" : "+") + money(Math.abs(r.amount))

@@ -17,7 +17,7 @@ function useWidth(start) {
   }, []);
   return [ref, w];
 }
-const PART_SHORT = { free: "Free", floor: "Floor" };
+const PART_SHORT = { free: "Free", floor: "Floor", basics: "Basics" };
 // "Bills" next to "Bills coming up" has to say which one is already paid.
 const partName = (part) => (part.key === "bills" && part.name === "Bills" ? "Bills paid" : part.name);
 const partKind = (part) => (part.kind === "free" ? "stash" : part.kind);
@@ -177,6 +177,8 @@ function PartDetail({ part, m, n, panel, close, openAsk, find, setTab, month }) 
     act = n.due.some((d) => d.skip)
       ? ["Check each one", () => (setTab("home"), setTimeout(showComing, 60))]
       : ["Edit bills", () => openSettings(setTab, "bills")];
+  } else if (key === "basics") {
+    line = n.basicsShort > 0 ? "Your usual basics cost " + wholeUp(n.basicsShort) + " more than this." : "This is set aside for " + basicsLike(n) + " until " + horizonEnd(n) + ".";
   } else if (key === "floor") {
     line = "This stays put so you never hit zero.";
     act = ["Change your floor", () => openSettings(setTab, "safety")];

@@ -3,6 +3,7 @@ const { useState, useEffect, useMemo, useCallback, useRef, Component } = React;
 const C = window.BudgetCore;
 const I = window.BudgetInsights;
 const PL = window.BudgetPlaces;
+const PD = window.StashPayday;
 const BL = window.BudgetLink;
 const SEED = window.BudgetSeed;
 const STORE = window.BudgetStorage;
@@ -211,7 +212,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.58";
+const BUILD_ID = "2026-12-29.59";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is

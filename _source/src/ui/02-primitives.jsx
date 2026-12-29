@@ -594,7 +594,7 @@ function Icon({ d, size }) {
   );
 }
 const CAT_ICON = { rent: "home", gro: "cart", trans: "car", util: "bolt", ins: "shield", dine: "cup", vac: "plane", emg: "tuck", inv: "grow", bills: "bill", gen: "bag" };
-const PART_ICON = { free: "tuck", held: "bill", floor: "shield", _stash: "tuck", _un: "tag" };
+const PART_ICON = { free: "tuck", basics: "cart", held: "bill", floor: "shield", _stash: "tuck", _un: "tag" };
 const catIcon = (id) => CAT_ICON[id] || PART_ICON[id] || "tag";
 // Category chip: line icon on a tint of its money color.
 function IconChip({ kind, icon, size }) {

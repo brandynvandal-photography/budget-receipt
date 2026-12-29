@@ -89,11 +89,41 @@ the page loads them in template order. Keep that order.
 - **Entries carry `_c` (created) and `_m` (modified).** Bank/savings anchors
   count entries *created* after the anchor (`createdAt()`); `_m` is only the
   sync clock. Comparing `_m` made edited old entries re-count (fixed in .46).
-- **One money basis:** free to spend = bank − floor − bills due before payday (or
-  the month's in − out − bills without a bank). It comes from
+- **One money basis:** free to spend = bank − floor − bills due before payday −
+  usual basics until payday (or the month's in − out − bills − basics without a bank). It comes from
   `BudgetInsights.now(src)`; Home, the ask sheet and the Map all read it and must
   never compute their own. Whole dollars: amounts you have are floored,
   shortfalls rounded up.
+- **Replay** (`BudgetInsights.replay` inside `now()`): with 8 weeks of history the
+  forecast is every past stretch as long as the one ahead, from the last 12 weeks.
+  `now().odds` is the share this money would have covered. Silences of 10 days or
+  more are a bank that was not syncing and are left out. With less history
+  `now().replay` is null and the old daily pace and `C.simpleVerdict` are used.
+- **Basics** are everyday NEED categories plus anything named like medicine. The
+  usual is the middle four-week block, so one repair doesn't count. They are never
+  shown as a debt: money short of basics reads as $0 free (`basicsShort`).
+- **Stash or spend** with history is `BudgetInsights.decide`: a want needs 8 in 10
+  for a yes and 5 in 10 for a maybe. A need is never refused for the odds. The bank
+  floor never bends. `slow` is what uneven pay should keep back for a lean month.
+- **Suggestions** (`BudgetInsights.plan`, `ui/09-plan.jsx`): a floor (normal vs rough
+  pay cycle) and an amount per payday (half of what the leanest month spares). Never
+  change a setting without a tap. `settings.savePlan` is only a payday reminder; money
+  counts as stashed when the person taps Stash.
+- **Safety net steps** (`plan().steps/met/goal`): a month of basics, a month of
+  everything, then `targetRunway` months. With no typed `savingsGoal` the next step is
+  the goal, so it moves up by itself. `settings.netStep` is the last step celebrated.
+- **Payday** (`payday.js`, `ui/09-pay.jsx`): finds steady deposits from one employer and
+  asks once. After a yes (`settings.payAuto.on`) the paycheck is derived from deposits on
+  every render and laid over `data.settings`; it is never written back, so devices can't
+  fight over it. Read `settings` for the live one and `data.settings` for the saved one.
+  Freelance is never asked or switched. Always step paydays with `C.payNext(pay, day)`,
+  not `nextPayday`: it knows exact days, nth weekdays and second jobs (`pay.more`).
+- **Heads up cards** (`watch.js`, `ui/09-watch.jsx`): low balance (walks 32 days ahead
+  past payday, 10 without one), payday split, late bill, high bill, refunds
+  (`settings.refunds`, set from the entry sheet) and the weekly recap (Mon to Wed).
+  Home shows one card at a time in the order `card()` lists them. "Got it" writes
+  `settings.tipsOff[id]` with a date. A check landing up to four days early starts the
+  next cycle (`earlyPay`, from `pay.paid`).
 - **Bills coming up** (`held`) = bills typed in by hand plus subscriptions and bills
   that recent months say are still to come. Every one is a named row in `now().due`.
 - **The horizon** is the next payday, or month end when there is no payday. On
