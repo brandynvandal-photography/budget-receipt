@@ -107,8 +107,10 @@
     eq("nothing spare says zero", pl({ pay: [1500, 1100, 1500] }).save.each, 0);
     eq("unknown income says nothing", pl({ noIncome: true }).save, null);
     eq("typed bills count when the bank shows fewer", pl({ set: { commitments: [{ id: "x", name: "Rent", amount: C.c(900), dueDay: 2 }] } }).save.each, 0);
-    eq("the first goal is a month of basics", [pl().goal.what, pl().goal.cents], ["basics", C.c(300)]);
-    eq("then a month of everything", [pl({ saved: 300 }).goal.what, pl({ saved: 1300 }).goal.what, pl({ saved: 9000 }).goal], ["month", "three", null]);
+    eq("the first step is a month of basics", [pl().goal.months, pl().goal.cents, pl().met], [0, C.c(300), 0]);
+    eq("the goal moves up by itself", [300, 1300, 9000].map(function (d) { var x = pl({ saved: d }); return [x.met, x.goal && x.goal.months]; }), [[1, 1], [2, 3], [3, null]]);
+    eq("the last step is the person's own", pl({ set: { targetRunway: 6 } }).steps.map(function (x) { return x.months; }), [0, 1, 6]);
+    eq("one month is the end when asked", pl({ set: { targetRunway: 1 } }).steps.length, 2);
     eq("a goal date", [I.reach("2026-11-14", C.c(300), 0, C.c(100)), I.reach("2026-11-14", C.c(300), 0, 0), I.reach("2026-11-14", C.c(90000), 0, C.c(100))], ["2027-02", null, null]);
     eq("no plan without history or a bank", [I.plan(base(), I.now(base())), (function () { var p = paid(); p.availableNow = null; return I.plan(p, I.now(p)); })()], [null, null]);
     var pd = function (dollars, sp) { return I.planDue({ savePlan: sp }, at(dollars)); };

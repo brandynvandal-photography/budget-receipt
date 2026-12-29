@@ -106,10 +106,18 @@ the page loads them in template order. Keep that order.
   for a yes and 5 in 10 for a maybe. A need is never refused for the odds. The bank
   floor never bends. `slow` is what uneven pay should keep back for a lean month.
 - **Suggestions** (`BudgetInsights.plan`, `ui/09-plan.jsx`): a floor (normal vs rough
-  pay cycle), an amount per payday (half of what the leanest month spares) and a first
-  goal. Never change a setting without a tap. `settings.savePlan` is only a payday
-  reminder; money counts as stashed when the person taps Stash. Home shows one card
-  at a time and says nothing when nothing fits.
+  pay cycle) and an amount per payday (half of what the leanest month spares). Never
+  change a setting without a tap. `settings.savePlan` is only a payday reminder; money
+  counts as stashed when the person taps Stash.
+- **Safety net steps** (`plan().steps/met/goal`): a month of basics, a month of
+  everything, then `targetRunway` months. With no typed `savingsGoal` the next step is
+  the goal, so it moves up by itself. `settings.netStep` is the last step celebrated.
+- **Payday** (`payday.js`, `ui/09-pay.jsx`): finds steady deposits from one employer and
+  asks once. After a yes (`settings.payAuto.on`) the paycheck is derived from deposits on
+  every render and laid over `data.settings`; it is never written back, so devices can't
+  fight over it. Read `settings` for the live one and `data.settings` for the saved one.
+  Freelance is never asked or switched. Always step paydays with `C.payNext(pay, day)`,
+  not `nextPayday`: it knows exact days, nth weekdays and second jobs (`pay.more`).
 - **Bills coming up** (`held`) = bills typed in by hand plus subscriptions and bills
   that recent months say are still to come. Every one is a named row in `now().due`.
 - **The horizon** is the next payday, or month end when there is no payday. On

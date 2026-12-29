@@ -12,7 +12,10 @@ function Main({
   cloudSync,
   bootUnlocked,
 }) {
-  const { settings, overrides, sinkingFunds } = data;
+  const { overrides, sinkingFunds } = data;
+  // A paycheck found in the deposits is laid over the saved one, never written.
+  const found = useMemo(() => PD.find({ today: TODAY, income: data.income }), [data.income]);
+  const settings = useMemo(() => PD.apply(data.settings, found), [data.settings, found]);
   // Investments is added here and not saved, so an older copy of the app on
   // another device can never sync it away.
   const categories = useMemo(() => PL.withInvest(data.categories), [data.categories]);
@@ -2682,6 +2685,8 @@ function Main({
     savedReady,
     invested,
     placeAsk,
+    data,
+    found,
     totalCushion,
     availableNow,
     allMonths,

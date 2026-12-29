@@ -439,6 +439,10 @@ function SimpleHome(p) {
   const planAct = usePlanActions(p);
   const planDue = I.planDue(settings, n),
     planKind = nextPlan(plan, settings);
+  const payAct = usePayActions(p),
+    payAsk = PD.ask(p.data.settings, p.found),
+    payChange = PD.changed(p.data.settings, p.found);
+  const netDone = plan && !(settings.savingsGoal > 0) && plan.met > (settings.netStep || 0);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
   // The list below has a "Not due" button on each expected charge.
@@ -635,7 +639,7 @@ function SimpleHome(p) {
   const steps = [];
   if (!hasBank && n.bank == null && !(n.monthIn > 0))
     steps.push(["banks", "bank", "Connect a bank", "Your spending then tracks itself."]);
-  if (!n.freelance && !(settings.paycheck || {}).payDate) steps.push(["plan", "down", "Set your payday", "Every answer then paces to your next check."]);
+  if (!n.freelance && !payAsk && !(settings.paycheck || {}).payDate) steps.push(["plan", "down", "Set your payday", "Every answer then paces to your next check."]);
   if (!(settings.commitments || []).length) steps.push(["bills", "bill", "Add your bills", "Rent and other must-pays get held back first."]);
   if (!(settings.lock && settings.lock.enabled)) steps.push(["privacy", "lock", "Turn on a PIN", "Your balances stay private."]);
 
@@ -699,7 +703,7 @@ function SimpleHome(p) {
           {views[shown]}
         </section>
       )}
-      {n.basics > 0 && !settings.basicsSeen ? (
+      {payAsk ? <PayAsk key={payAsk.key} m={payAsk} act={payAct} /> : n.basics > 0 && !settings.basicsSeen ? (
         <section className="g tip swap" aria-label="How free to spend works">
           <IconChip kind="need" icon="cart" />
           <div>
@@ -714,7 +718,7 @@ function SimpleHome(p) {
             </button>
           </div>
         </section>
-      ) : placeAsk ? <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor ? 0 : settings.savedStart || 0} /> : planDue ? <PlanDue due={planDue} plan={plan} act={planAct} /> : planKind ? <PlanTip key={planKind} kind={planKind} {...{ plan, n, settings, savedTotal }} act={planAct} /> : tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />}
+      ) : payChange ? <PayChanged change={payChange} act={payAct} /> : netDone ? <NetReached plan={plan} setSetting={setSetting} /> : placeAsk ? <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor ? 0 : settings.savedStart || 0} /> : planDue ? <PlanDue due={planDue} plan={plan} act={planAct} /> : planKind ? <PlanTip key={planKind} kind={planKind} {...{ plan, n }} act={planAct} /> : tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />}
       <div>
         {!settings.checklistHidden && steps.length > 0 && (
           <section aria-labelledby="ck-h">

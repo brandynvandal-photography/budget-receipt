@@ -114,6 +114,7 @@ function Settings(p) {
       window.runReceiptTests && window.runReceiptTests(window.BudgetReceipt, seed.categories),
       window.runSyncTests && window.BudgetSync && window.runSyncTests(window.BudgetSync),
       window.runInsightTests && window.runInsightTests(I, C),
+      window.runPaydayTests && window.runPaydayTests(PD, C, I),
       window.runPlaceTests && window.runPlaceTests(PL, I),
     ].filter(Boolean);
     setCheck({
@@ -184,6 +185,8 @@ function Settings(p) {
     : deviceSync.at
       ? (settings.linked ? "Last synced " : "Encrypted copy saved ") + relTime(deviceSync.at)
       : "Not synced from this device yet";
+  const plan = useMemo(() => (now.empty ? null : I.plan(p.src, now)), [p.src, now]);
+  const payAuto = PD.on(p.data.settings, p.found);
   const PAGES = {
     income: {
       title: "Income & payday",
@@ -191,7 +194,7 @@ function Settings(p) {
         (settings.incomeMode || "paycheck") === "freelance"
           ? "freelance · paced by your bank"
           : (pay.amount || 0) > 0
-            ? money(pay.amount) + " " + SCHED_LABEL[paySched]
+            ? (payAuto ? fmt0(pay.amount) : money(pay.amount)) + " " + SCHED_LABEL[paySched] + (payAuto ? " · updates itself" : "")
             : (settings.monthlyIncome || 0) > 0
               ? fmt0(settings.monthlyIncome) + "/mo"
               : "off",
@@ -205,14 +208,15 @@ function Settings(p) {
             ((settings.savingsGoal || 0) > 0 ? " \xB7 goal " + fmt0(settings.savingsGoal) : "")
           : settings.savePlan
             ? fmt0(settings.savePlan.cents) + " each " + (now.period.mode === "cycle" ? "payday" : "month")
-            : "off",
+            : settings.savingsGoal > 0 || (plan && plan.goal)
+              ? "goal " + fmt0(settings.savingsGoal > 0 ? settings.savingsGoal : plan.goal.cents)
+              : "off",
     },
     safety: {
       title: "Floor & safety net",
       cap:
         ((settings.balanceFloor || 0) > 0 ? fmt0(settings.balanceFloor) + " floor · " : "") +
-        settings.targetRunway +
-        "-month goal",
+        (plan && plan.steps.length ? plan.met + " of " + plan.steps.length + " steps saved" : settings.targetRunway + "-month goal"),
     },
     bills: {
       title: "Bills",
@@ -251,13 +255,17 @@ function Settings(p) {
     </div>
   );
   // ---- front page: the stash itself ----
-  const goal = settings.savingsGoal || 0,
-    left = Math.max(0, goal - savedTotal);
+  // A typed goal wins. Otherwise the goal is the next safety net step.
+  const steps = (plan && plan.steps) || [],
+    own = settings.savingsGoal > 0,
+    goal = own ? settings.savingsGoal : steps.length ? (plan.goal || steps[steps.length - 1]).cents : 0,
+    toward = own ? savedTotal : savedReady,
+    left = Math.max(0, goal - toward);
   const placeAct = usePlaceActions(p);
-  const plan = useMemo(() => (now.empty ? null : I.plan(p.src, now)), [p.src, now]),
-    planAct = usePlanActions(p),
+  const planAct = usePlanActions(p),
     savePlan = settings.savePlan,
-    hint = (kind) => <PlanHint kind={kind} plan={plan} n={now} settings={settings} savedTotal={savedTotal} act={planAct} />;
+    hint = (kind) => <PlanHint kind={kind} plan={plan} n={now} act={planAct} />;
+  const payAct = usePayActions(p);
   const savePlaces = Object.entries(settings.savePlaces || {}).filter(([k, v]) => v && v.as !== "no" && k.indexOf("r:") !== 0);
   const days = I.covers(savedReady, burn);
   const more = Math.min(2500, now.safe);
@@ -265,11 +273,11 @@ function Settings(p) {
     <div>
       <h1 className="screen-title">Your stash</h1>
       <button type="button" className="hero" onClick={() => setPage("savings")} aria-label={"Set aside " + fmt0(savedTotal) + " and change your goal"}>
-        <Wave level={goal > 0 ? savedTotal / goal : savedTotal > 0 ? 0.35 : 0.06} />
+        <Wave level={goal > 0 ? toward / goal : savedTotal > 0 ? 0.35 : 0.06} />
         <span className="t">
           Set aside
           <BigMoney cents={savedTotal} />
-          <span className="hero-note">{goal > 0 ? (left > 0 ? "of your " + fmt0(goal) + " goal" : "and past your " + fmt0(goal) + " goal") : "Tap to set a goal"}</span>
+          <span className="hero-note">{goal > 0 ? (left > 0 ? (toward < savedTotal ? fmt0(left) + " to go to your " : "of your ") + fmt0(goal) + " goal" : "and past your " + fmt0(goal) + " goal") : "Tap to set a goal"}</span>
         </span>
       </button>
       <div className={"kpis" + (invested > 0 ? " odd" : "")} role="group" aria-label="Your stash numbers">
@@ -351,6 +359,19 @@ function Settings(p) {
               <option value="freelance">Freelance</option>
             </select>
           </div>
+          {payAuto && <PayAuto found={p.found} settings={settings} act={payAct} />}
+          {!payAuto && p.found && settings.incomeMode !== "freelance" && (
+            <div className="planhint" role="group" aria-label="Found in your bank">
+              <IconChip kind="stash" icon="down" />
+              <div>
+                <b>{p.found.main.name ? "We found pay from " + p.found.main.name : "We found a paycheck"}</b>
+                <span className="f-sub">{checkLine(p.found.main)}.</span>
+              </div>
+              <button className="act soft" onClick={() => payAct.use(p.found.main)}>
+                Keep it updated
+              </button>
+            </div>
+          )}
           {(settings.incomeMode || "paycheck") === "freelance" && (
             <div
               className="hint"
@@ -361,7 +382,7 @@ function Settings(p) {
               Home paces your bank balance across the month and each payment that lands raises the answer.
             </div>
           )}
-          {(settings.incomeMode || "paycheck") !== "freelance" && (
+          {!payAuto && (settings.incomeMode || "paycheck") !== "freelance" && (
             <div className="field">
               <label>
                 {(settings.incomeMode || "paycheck") === "hourly"
@@ -382,7 +403,7 @@ function Settings(p) {
               />
             </div>
           )}
-          {(settings.incomeMode || "paycheck") !== "freelance" && (
+          {!payAuto && (settings.incomeMode || "paycheck") !== "freelance" && (
             <div className="field">
               <label>Pay schedule</label>
               <select
@@ -401,7 +422,7 @@ function Settings(p) {
               </select>
             </div>
           )}
-          {(settings.incomeMode || "paycheck") !== "freelance" && (
+          {!payAuto && (settings.incomeMode || "paycheck") !== "freelance" && (
             <div className="field">
               <label>
                 Next payday<span className="f-sub">Every answer paces to this day.</span>
@@ -447,7 +468,6 @@ function Settings(p) {
           ) : (
             !(settings.monthlySavings > 0) && hint("save")
           )}
-          {!(settings.savingsGoal > 0) && hint("goal")}
           <div className="field">
             <label>
               Amount per month<span className="f-sub">This is stashed on the 1st of each month.</span>
@@ -466,17 +486,19 @@ function Settings(p) {
           </div>
           <div className="field">
             <label>
-              Savings goal<span className="f-sub">The water line fills toward this.</span>
+              Savings goal<span className="f-sub">{steps.length ? "Leave it blank and it grows as you save." : "The water line fills toward this."}</span>
             </label>
             <MoneyInput
               key={"sg" + rev + settings.savingsGoal}
               defaultValue={centsToField(settings.savingsGoal)}
-              onBlur={setMoney("savingsGoal")}
+              placeholder={own || !steps.length ? void 0 : "Automatic"}
+              onBlur={(e) => {
+                if (!e.target.value.trim()) return own && setSetting("savingsGoal", 0);
+                setMoney("savingsGoal")(e);
+              }}
             />
           </div>
-          {plan && settings.savingsGoal > savedTotal && reachLine(plan, settings.savingsGoal, settings, savedTotal) && (
-            <p className="fine">{reachLine(plan, settings.savingsGoal, settings, savedTotal).replace("it", "your goal")}</p>
-          )}
+          {plan && left > 0 && <p className="fine">{((own ? "" : "Your next step is " + fmt0(goal) + ". ") + reachLine(plan, goal, settings, toward)).trim()}</p>}
           {savePlaces.map(([k, v]) => (
             <div className="field" key={k}>
               <label>
@@ -493,17 +515,26 @@ function Settings(p) {
       {page === "safety" && (
         <section className="card setpage">
           {hint("floor")}
-          <div className="field">
-            <label>
-              Savings starting point
-              <span className="f-sub">What you had saved before using the app.</span>
-            </label>
-            <MoneyInput
-              key={"ss" + rev}
-              defaultValue={centsToField(settings.savedStart)}
-              onBlur={setMoney("savedStart")}
-            />
-          </div>
+          {(settings.savingsAnchor || {}).cents != null ? (
+            <div className="field">
+              <label>
+                Savings account<span className="f-sub">Your bank keeps this current.</span>
+              </label>
+              <b className="num">{fmt0(settings.savingsAnchor.cents)}</b>
+            </div>
+          ) : (
+            <div className="field">
+              <label>
+                Savings starting point
+                <span className="f-sub">What you had saved before using the app.</span>
+              </label>
+              <MoneyInput
+                key={"ss" + rev}
+                defaultValue={centsToField(settings.savedStart)}
+                onBlur={setMoney("savedStart")}
+              />
+            </div>
+          )}
           <div className="field">
             <label>
               Your floor<span className="f-sub">Answers keep your bank above this.</span>
@@ -514,9 +545,16 @@ function Settings(p) {
               onBlur={setMoney("balanceFloor")}
             />
           </div>
+          {steps.length > 0 && (
+            <>
+              <h2 className="netsteps-h">Your safety net</h2>
+              <NetSteps plan={plan} />
+            </>
+          )}
           <div className="field">
             <label>
-              Safety net goal<span className="f-sub">How many months your safety net should cover.</span>
+              {steps.length ? "Last step" : "Safety net goal"}
+              <span className="f-sub">{steps.length ? "How many months to end up with." : "How many months your safety net should cover."}</span>
             </label>
             <input
               key={"tr" + rev}

@@ -1,7 +1,7 @@
-/* ---- A plan that fits: a floor, an amount to stash and a first goal, worked
-   out by BudgetInsights.plan. They are suggestions. Nothing changes until one is
+/* ---- A plan that fits: a floor and an amount to stash, worked out by
+   BudgetInsights.plan. They are suggestions. Nothing changes until one is
    tapped and every tap can be undone. What was accepted lives in settings:
-     balanceFloor, savingsGoal      the same settings a person can type
+     balanceFloor                   the same setting a person can type
      savePlan  { cents, from, done }  a reminder each payday. It records nothing
                                       until the person taps Stash. ---- */
 function usePlanActions({ settings, setSetting, say, stashIt, now: n }) {
@@ -12,7 +12,6 @@ function usePlanActions({ settings, setSetting, say, stashIt, now: n }) {
   };
   return {
     floor: (cents) => set("balanceFloor", cents, "Your floor is now " + fmt0(cents) + "."),
-    goal: (cents) => set("savingsGoal", cents, "Your goal is now " + fmt0(cents) + "."),
     save: (cents, unit) => set("savePlan", { cents, from: n.period.start }, "We'll remind you each " + unit + "."),
     stop: () => set("savePlan", null, "Your reminder is off."),
     hide: (id) => set("tipsOff", { ...(settings.tipsOff || {}), [id]: "9999" }, "You won't see that tip again."),
@@ -23,16 +22,15 @@ function usePlanActions({ settings, setSetting, say, stashIt, now: n }) {
     skip: () => set("savePlan", { ...settings.savePlan, done: n.period.start }, "Skipped this time."),
   };
 }
-// "You reach it in June." or nothing when there is no honest date to give.
-function reachLine(plan, goal, settings, savedTotal) {
+// "You could reach it in June." or nothing when there is no honest date to give.
+function reachLine(plan, goal, settings, saved) {
   const rate = (settings.savePlan || {}).cents * plan.checks || settings.monthlySavings || (plan.save || {}).month || 0;
-  const m = I.reach(TODAY, goal, savedTotal, rate);
+  const m = I.reach(TODAY, goal, saved, rate);
   if (!m) return "";
   return "You could reach it in " + monthLabel(m) + (m.slice(0, 4) === TODAY.slice(0, 4) ? "." : " " + m.slice(0, 4) + ".");
 }
-const GOAL_WHY = { basics: "That is about a month of basics.", month: "That is about a month of everything you pay for.", three: "That is about three months of everything you pay for." };
 // The words and the button for each suggestion, shared by Home and settings.
-function planItem(kind, plan, n, settings, savedTotal, act) {
+function planItem(kind, plan, n, act) {
   if (kind === "floor") {
     const f = plan.floor;
     if (f.covered) return { icon: "shield", chip: "floor", title: "Your " + fmt0(f.have) + " floor covers most rough stretches" };
@@ -49,8 +47,7 @@ function planItem(kind, plan, n, settings, savedTotal, act) {
     if (!s.each) return { icon: "tuck", chip: "stash", title: "Nothing is spare to save right now", line: "That's okay and we'll keep checking." };
     return { icon: "tuck", chip: "stash", go: "Remind me", run: () => act.save(s.each, plan.unit), title: "You can stash " + fmt0(s.each) + " each " + plan.unit, line: "That still leaves room for bills and a rough stretch." };
   }
-  const g = plan.goal;
-  return g && { icon: "star", chip: "need", go: "Use " + fmt0(g.cents), run: () => act.goal(g.cents), title: (savedTotal > 0 ? "Your next goal could be " : "Your first goal could be ") + fmt0(g.cents), line: GOAL_WHY[g.what] + " " + reachLine(plan, g.cents, settings, savedTotal) };
+  return null;
 }
 // The one suggestion worth showing on Home, most protective first.
 function nextPlan(plan, settings) {
@@ -58,11 +55,10 @@ function nextPlan(plan, settings) {
   const off = settings.tipsOff || {};
   if (!off["plan:floor"] && plan.floor.step && plan.floor.have < plan.floor.target / 2) return "floor";
   if (!off["plan:save"] && !settings.savePlan && !(settings.monthlySavings > 0) && plan.save && plan.save.each) return "save";
-  if (!off["plan:goal"] && !(settings.savingsGoal > 0) && plan.goal && (settings.savePlan || settings.monthlySavings > 0)) return "goal";
   return null;
 }
-function PlanTip({ kind, plan, n, settings, savedTotal, act }) {
-  const x = planItem(kind, plan, n, settings, savedTotal, act);
+function PlanTip({ kind, plan, n, act }) {
+  const x = planItem(kind, plan, n, act);
   return (
     <section className="g tip swap" aria-label="A plan that fits">
       <IconChip kind={x.chip} icon={x.icon} />
@@ -102,8 +98,8 @@ function PlanDue({ due, plan, act }) {
   );
 }
 // The same suggestion inside its settings page.
-function PlanHint({ kind, plan, n, settings, savedTotal, act }) {
-  const x = plan && planItem(kind, plan, n, settings, savedTotal, act);
+function PlanHint({ kind, plan, n, act }) {
+  const x = plan && planItem(kind, plan, n, act);
   if (!x) return null;
   return (
     <div className="planhint" role="group" aria-label="Suggested for you">

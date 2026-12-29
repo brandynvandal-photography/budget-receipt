@@ -155,9 +155,39 @@
     }
     return m;
   }
+  function isoOf(y, m, d) { // m may run past December
+    var x = new Date(y, m, d), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return x.getFullYear() + "-" + p(x.getMonth() + 1) + "-" + p(x.getDate());
+  }
+  // The first of these days of the month on or after todayISO. 31 is the last day.
+  function onDays(days, todayISO) {
+    var y = +todayISO.slice(0, 4), m = +todayISO.slice(5, 7) - 1, best = null;
+    [0, 1].forEach(function (k) {
+      days.forEach(function (d) {
+        var x = isoOf(y, m + k, Math.min(d, new Date(y, m + k + 1, 0).getDate()));
+        if (x >= todayISO && (!best || x < best)) best = x;
+      });
+    });
+    return best;
+  }
+  // The next payday for a whole paycheck setting. One found from the bank can
+  // carry exact days ([1, 15]) or an nth weekday ([2, 3] is the second
+  // Wednesday), and `more` holds the paychecks of a second job.
+  function payNext(pay, todayISO) {
+    if (!pay || !pay.payDate) return null;
+    var d = null;
+    if (pay.nth) {
+      var y = +todayISO.slice(0, 4), m = +todayISO.slice(5, 7) - 1;
+      for (var k = 0; k < 2 && !d; k++) {
+        var x = isoOf(y, m + k, 1 + (pay.nth[1] - new Date(y, m + k, 1).getDay() + 7) % 7 + (pay.nth[0] - 1) * 7);
+        if (x >= todayISO) d = x;
+      }
+    } else d = pay.days ? onDays(pay.days, todayISO) : nextPayday(pay.payDate, pay.schedule || "biweekly", todayISO);
+    return (pay.more || []).reduce(function (best, p) { var n = payNext(p, todayISO); return n && n < best ? n : best; }, d);
+  }
   // next payday ISO on/after today, stepping from an anchor payday by the
-  // pay schedule. weekly/biweekly step by days; semimonthly ~ every 15 days;
-  // monthly keeps the anchor day-of-month. Returns null if no anchor.
+  // pay schedule. weekly/biweekly step by days; semimonthly is two days of the
+  // month; monthly keeps the anchor day-of-month. Returns null if no anchor.
   function nextPayday(anchorISO, schedule, todayISO) {
     if (!anchorISO) return null;
     var oneDay = 86400000;
@@ -175,7 +205,12 @@
       if (c < today) c = on(today.getFullYear(), today.getMonth() + 1);
       return iso(c);
     }
-    var step = schedule === "weekly" ? 7 : schedule === "semimonthly" ? 15 : 14;
+    if (schedule === "semimonthly") {
+      // two days of the month, so it never drifts the way 15-day steps do
+      var a = anchor.getDate(), last = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0).getDate();
+      return onDays(a === last ? [15, 31] : a === 1 || a === 15 ? [1, 15] : a < 15 ? [a, a + 15] : [a - 15, a], todayISO);
+    }
+    var step = schedule === "weekly" ? 7 : 14;
     // Step by calendar days, not 24-hour blocks: a clock change in between
     // used to land the payday an hour before midnight, on the day before.
     var diffDays = Math.round((today - anchor) / oneDay);
@@ -540,7 +575,7 @@
     trailingAverage: trailingAverage, trailingMin: trailingMin, baselineIncome: baselineIncome,
     coreMonthlyBurn: coreMonthlyBurn, runwayMonths: runwayMonths,
     spendBurn: spendBurn, safetyNetMonths: safetyNetMonths,
-    nextPayday: nextPayday, daysUntil: daysUntil,
+    nextPayday: nextPayday, payNext: payNext, daysUntil: daysUntil,
     projectSpend: projectSpend, isDeficit: isDeficit, monthIsRed: monthIsRed,
     splitPool: splitPool, allocate: allocate,
     monthlySetAside: monthlySetAside, monthsUntilFunded: monthsUntilFunded,

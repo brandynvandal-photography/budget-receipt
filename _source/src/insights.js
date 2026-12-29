@@ -60,19 +60,20 @@
   }
 
   /* ---------- pay cycles ---------- */
-  // The latest payday on or before `iso`: the day nextPayday() lands on itself.
-  function lastPayday(anchor, schedule, iso) {
-    if (!anchor) return null;
-    for (var i = 0, d = iso; i < 35; i++, d = addDays(d, -1))
-      if (C.nextPayday(anchor, schedule, d) === d) return d;
+  // The latest payday on or before `iso`: the day payNext() lands on itself.
+  function lastPay(pay, iso) {
+    if (!pay.payDate) return null;
+    for (var i = 0, d = iso; i < 37; i++, d = addDays(d, -1))
+      if (C.payNext(pay, d) === d) return d;
     return null;
   }
+  function lastPayday(anchor, schedule, iso) { return lastPay({ payDate: anchor, schedule: schedule }, iso); }
   // The period `today` sits in: payday to payday when one is set, else the month.
   function periodAt(settings, today, cycle) {
-    var pay = settings.paycheck || {}, sched = pay.schedule || "biweekly";
+    var pay = settings.paycheck || {};
     if (cycle && pay.payDate) {
-      var start = lastPayday(pay.payDate, sched, today);
-      var end = C.nextPayday(pay.payDate, sched, addDays(today, 1));
+      var start = lastPay(pay, today);
+      var end = C.payNext(pay, addDays(today, 1));
       if (start && end) return { mode: "cycle", start: start, end: end };
     }
     return monthPeriod(today.slice(0, 7));
@@ -315,6 +316,12 @@
     }, 0) / months.length;
   }
 
+  // What the checks landing on this day add up to.
+  function landing(pay, day) {
+    if (!pay.more) return pay.amount || 0;
+    return [Object.assign({}, pay, { more: null })].concat(pay.more).reduce(function (s, x) { return C.payNext(x, day) === day ? s + (x.amount || 0) : s; }, 0);
+  }
+
   /* ---------- the one basis ---------- */
   function now(p) {
     var today = p.today, month = today.slice(0, 7), txns = p.txns || [], income = p.income || [];
@@ -326,10 +333,10 @@
     // Horizon: a real balance paces to payday, or over the rest of the month
     // when no payday is set (freelance never has one). Only without a bank is it
     // the month's own in − out. On payday itself the horizon is the NEXT payday.
-    var pay = settings.paycheck || {}, sched = pay.schedule || "biweekly";
+    var pay = settings.paycheck || {};
     var freelance = (settings.incomeMode || "paycheck") === "freelance";
-    var nextPay = freelance ? null : C.nextPayday(pay.payDate, sched, today);
-    var payEnd = nextPay === today ? C.nextPayday(pay.payDate, sched, addDays(today, 1)) : nextPay;
+    var nextPay = freelance ? null : C.payNext(pay, today);
+    var payEnd = nextPay === today ? C.payNext(pay, addDays(today, 1)) : nextPay;
     var horizon = bank == null ? "month" : payEnd ? "pay" : "free";
     var toPay = payEnd ? dayDiff(today, payEnd) : null;
     var days = horizon === "pay" ? toPay : dim - dayNum + 1; // counting today
@@ -414,7 +421,7 @@
     return {
       today: today, month: month, horizon: horizon, freelance: freelance,
       bank: bank, floor: floor, monthIn: monthIn, monthOut: monthOut, net: net,
-      nextPay: nextPay, payEnd: payEnd, payAmount: pay.amount || 0,
+      nextPay: nextPay, payEnd: payEnd, payAmount: landing(pay, nextPay),
       series: all, subIds: subIds,
       days: days, due: due, held: held,
       free: free, perDay: days > 0 ? Math.floor(Math.max(0, free) / days) : 0,
@@ -483,13 +490,14 @@
   //   save:  half of what the leanest recent month leaves after bills and a
   //          rough month, per payday. Taking all of it ran tight budgets dry.
   //          Null when income is unknown. `each` is 0 when nothing is spare.
-  //   goal:  the first of a month of basics, a full month, or three of them
-  //          that is not saved yet.
+  //   steps: the safety net: a month of basics, a full month, then as many as
+  //          settings.targetRunway asks for. `met` of them are saved and `goal`
+  //          is the next one, so it moves up by itself.
   var CHECKS = { weekly: 4, biweekly: 2, semimonthly: 2, monthly: 1 }; // in the leanest month
   function plan(p, n) {
     if (!n.replay || n.bank == null) return null;
     var settings = p.settings || {}, byId = indexCats(p.categories), cycle = n.period.mode === "cycle";
-    var sched = (settings.paycheck || {}).schedule || "biweekly";
+    var pay = settings.paycheck || {};
     var everyday = function (t) { return isEveryday(t, byId) && !n.subIds[t.id]; };
     var run = replay(p, everyday, byId, Math.min(28, dayDiff(n.period.start, n.period.end))), month = replay(p, everyday, byId, 28);
     if (!run || !month) return null;
@@ -501,7 +509,7 @@
     var floor = { target: target, have: have, to: have + step, step: step, covered: have >= target, freeAfter: n.free - step };
 
     var months = C.monthsWithData(p.income || [], p.txns || []).filter(function (m) { return m < n.month; });
-    var low = lowMonth(p, months), checks = cycle ? CHECKS[sched] || 2 : 1, save = null;
+    var low = lowMonth(p, months), checks = cycle ? [pay].concat(pay.more || []).reduce(function (s, x) { return s + (CHECKS[x.schedule] || 2); }, 0) : 1, save = null;
     var typed = (settings.commitments || []).reduce(function (s, c) { return s + (c.amount || 0); }, 0);
     var bills = Math.max(typed, fixedMonth(p, byId, n.subIds, months.slice(-3)));
     if (low > 0) {
@@ -510,12 +518,15 @@
       save = { each: each, month: each * checks };
     }
 
-    var basics = month.basics * 30 / 28, all = bills + enough(month.sums, 0.5) * 30 / 28, saved = p.savedTotal || 0, goal = null;
-    [[basics, "basics"], [all, "month"], [all * 3, "three"]].forEach(function (g) {
-      var cents = up(g[0], g[0] >= 100000 ? 10000 : 5000);
-      if (!goal && cents >= 5000 && saved < cents) goal = { cents: cents, what: g[1] };
+    var basics = month.basics * 30 / 28, all = bills + enough(month.sums, 0.5) * 30 / 28;
+    // The safety net grows in steps. Invested money does not count toward it.
+    var saved = p.savedReady != null ? p.savedReady : p.savedTotal || 0, T = settings.targetRunway > 0 ? settings.targetRunway : 3, steps = [], met = 0;
+    [[basics, 0], [all, 1], [all * T, T]].forEach(function (g) {
+      var cents = up(g[0], g[0] >= 100000 ? 10000 : 5000), prev = steps[steps.length - 1];
+      if (cents >= 5000 && !(prev && cents <= prev.cents)) steps.push({ cents: cents, months: g[1] });
     });
-    return { floor: floor, save: save, goal: goal, unit: cycle ? "payday" : "month", checks: checks };
+    while (met < steps.length && saved >= steps[met].cents) met++;
+    return { floor: floor, save: save, steps: steps, met: met, goal: steps[met] || null, saved: saved, unit: cycle ? "payday" : "month", checks: checks };
   }
   // The month a goal is reached at this much a month. Null past five years.
   function reach(today, goal, saved, perMonth) {

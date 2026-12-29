@@ -148,7 +148,7 @@ function Onboarding({ settings, setSetting, setTab, data }) {
     body = (
       <div className="ob-card">
         <h1 className="ob-h">{tr("ob_basics_h")}</h1>
-        <p className="ob-p">Every field is optional and editable later in Settings.</p>
+        <p className="ob-p">Skip anything you like. Your bank can fill in payday later.</p>
         <div className="ob-fields">
           <div className="ob-field">
             <label>

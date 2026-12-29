@@ -170,6 +170,8 @@ button.hero:active{transform:scale(.98)}
 .split{display:flex;gap:5px;min-height:58px;margin:16px 0 10px}
 .split div{flex:1 1 0;min-width:0;border-radius:20px;padding:8px 12px;overflow:hidden;font-weight:600;font-size:14.5px;line-height:1.3;
   background:rgb(var(--c)/.48);box-shadow:inset 0 0 0 1px var(--rim)}
+.split:has(>:nth-child(4)){flex-wrap:wrap}.split:has(>:nth-child(4)) div{flex-basis:36%}
+.det .split div{min-width:min-content}
 .split span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .beads{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:5px;margin:18px 0 4px}
 .beads span{display:grid;gap:6px;justify-items:center;font-size:12.5px;color:var(--ink2);white-space:nowrap}
@@ -219,6 +221,16 @@ button.hero:active{transform:scale(.98)}
 .tip p{margin-top:4px}
 .tip .btn-row{grid-column:1/-1;margin-top:0}
 .tip .act,.repmore .act,.det .btn-row .act{margin-top:0}
+.netsteps-h{font-size:17px;margin:18px 0 4px}
+.netsteps{list-style:none;margin:0;padding:0}
+.netsteps li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;align-items:start;padding:10px 0;font-weight:500}
+.netsteps i{display:grid;place-items:center;width:32px;height:32px;border-radius:12px;font-style:normal;font-size:14px;background:rgb(var(--floor)/.35)}
+.netsteps .got i,.netsteps .on i{background:rgb(var(--stash)/.6)}
+.netsteps .fill{display:block;height:8px;margin-top:8px;border-radius:4px;background:rgb(var(--floor)/.3);overflow:hidden}
+.netsteps .fill b{display:block;height:100%;border-radius:4px;background:rgb(var(--stash))}
+.planhint{display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 14px;align-items:center;margin:2px 0 14px;padding:14px;border-radius:22px;background:rgb(var(--stash)/.14)}
+.planhint b{font-weight:600;line-height:1.3}
+.planhint .act{grid-column:2;justify-self:start;margin-top:6px}
 .viewpick{margin:4px 0 20px}
 .rephero .big{display:block;margin:2px 0 4px}
 .reprow+.reprow{border-top:1px solid var(--line)}
@@ -1069,9 +1081,39 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     }
     return m;
   }
+  function isoOf(y, m, d) { // m may run past December
+    var x = new Date(y, m, d), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return x.getFullYear() + "-" + p(x.getMonth() + 1) + "-" + p(x.getDate());
+  }
+  // The first of these days of the month on or after todayISO. 31 is the last day.
+  function onDays(days, todayISO) {
+    var y = +todayISO.slice(0, 4), m = +todayISO.slice(5, 7) - 1, best = null;
+    [0, 1].forEach(function (k) {
+      days.forEach(function (d) {
+        var x = isoOf(y, m + k, Math.min(d, new Date(y, m + k + 1, 0).getDate()));
+        if (x >= todayISO && (!best || x < best)) best = x;
+      });
+    });
+    return best;
+  }
+  // The next payday for a whole paycheck setting. One found from the bank can
+  // carry exact days ([1, 15]) or an nth weekday ([2, 3] is the second
+  // Wednesday), and `more` holds the paychecks of a second job.
+  function payNext(pay, todayISO) {
+    if (!pay || !pay.payDate) return null;
+    var d = null;
+    if (pay.nth) {
+      var y = +todayISO.slice(0, 4), m = +todayISO.slice(5, 7) - 1;
+      for (var k = 0; k < 2 && !d; k++) {
+        var x = isoOf(y, m + k, 1 + (pay.nth[1] - new Date(y, m + k, 1).getDay() + 7) % 7 + (pay.nth[0] - 1) * 7);
+        if (x >= todayISO) d = x;
+      }
+    } else d = pay.days ? onDays(pay.days, todayISO) : nextPayday(pay.payDate, pay.schedule || "biweekly", todayISO);
+    return (pay.more || []).reduce(function (best, p) { var n = payNext(p, todayISO); return n && n < best ? n : best; }, d);
+  }
   // next payday ISO on/after today, stepping from an anchor payday by the
-  // pay schedule. weekly/biweekly step by days; semimonthly ~ every 15 days;
-  // monthly keeps the anchor day-of-month. Returns null if no anchor.
+  // pay schedule. weekly/biweekly step by days; semimonthly is two days of the
+  // month; monthly keeps the anchor day-of-month. Returns null if no anchor.
   function nextPayday(anchorISO, schedule, todayISO) {
     if (!anchorISO) return null;
     var oneDay = 86400000;
@@ -1089,7 +1131,12 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       if (c < today) c = on(today.getFullYear(), today.getMonth() + 1);
       return iso(c);
     }
-    var step = schedule === "weekly" ? 7 : schedule === "semimonthly" ? 15 : 14;
+    if (schedule === "semimonthly") {
+      // two days of the month, so it never drifts the way 15-day steps do
+      var a = anchor.getDate(), last = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0).getDate();
+      return onDays(a === last ? [15, 31] : a === 1 || a === 15 ? [1, 15] : a < 15 ? [a, a + 15] : [a - 15, a], todayISO);
+    }
+    var step = schedule === "weekly" ? 7 : 14;
     // Step by calendar days, not 24-hour blocks: a clock change in between
     // used to land the payday an hour before midnight, on the day before.
     var diffDays = Math.round((today - anchor) / oneDay);
@@ -1454,7 +1501,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     trailingAverage: trailingAverage, trailingMin: trailingMin, baselineIncome: baselineIncome,
     coreMonthlyBurn: coreMonthlyBurn, runwayMonths: runwayMonths,
     spendBurn: spendBurn, safetyNetMonths: safetyNetMonths,
-    nextPayday: nextPayday, daysUntil: daysUntil,
+    nextPayday: nextPayday, payNext: payNext, daysUntil: daysUntil,
     projectSpend: projectSpend, isDeficit: isDeficit, monthIsRed: monthIsRed,
     splitPool: splitPool, allocate: allocate,
     monthlySetAside: monthlySetAside, monthsUntilFunded: monthsUntilFunded,
@@ -3179,19 +3226,20 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   }
 
   /* ---------- pay cycles ---------- */
-  // The latest payday on or before `iso`: the day nextPayday() lands on itself.
-  function lastPayday(anchor, schedule, iso) {
-    if (!anchor) return null;
-    for (var i = 0, d = iso; i < 35; i++, d = addDays(d, -1))
-      if (C.nextPayday(anchor, schedule, d) === d) return d;
+  // The latest payday on or before `iso`: the day payNext() lands on itself.
+  function lastPay(pay, iso) {
+    if (!pay.payDate) return null;
+    for (var i = 0, d = iso; i < 37; i++, d = addDays(d, -1))
+      if (C.payNext(pay, d) === d) return d;
     return null;
   }
+  function lastPayday(anchor, schedule, iso) { return lastPay({ payDate: anchor, schedule: schedule }, iso); }
   // The period `today` sits in: payday to payday when one is set, else the month.
   function periodAt(settings, today, cycle) {
-    var pay = settings.paycheck || {}, sched = pay.schedule || "biweekly";
+    var pay = settings.paycheck || {};
     if (cycle && pay.payDate) {
-      var start = lastPayday(pay.payDate, sched, today);
-      var end = C.nextPayday(pay.payDate, sched, addDays(today, 1));
+      var start = lastPay(pay, today);
+      var end = C.payNext(pay, addDays(today, 1));
       if (start && end) return { mode: "cycle", start: start, end: end };
     }
     return monthPeriod(today.slice(0, 7));
@@ -3325,6 +3373,121 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return out;
   }
 
+  /* ---------- replaying the past ---------- */
+  // How much a stretch of `len` days has really cost, read from every stretch
+  // of that length in the last twelve weeks. Fixed bills and known
+  // subscriptions are left out because now() holds those by name.
+  //   basics: usual food, gas and other everyday needs for the days ahead.
+  //   sums:   what each past stretch cost, smallest first.
+  // Null until there are eight weeks to look at.
+  var BACK = 84, ENOUGH = 56, QUIET = 10;
+  // Medicine and care often land in General, so the name decides for those.
+  var HEALTH = /pharm|drug ?store|\bcvs\b|walgreen|rite ?aid|clinic|medical|hospital|dental|dentist|doctor|therap/i;
+  function replay(p, everyday, byId, len) {
+    var today = p.today, first = null, seen = {}, dark = {}, real = function (t) { return String(t.id || "").indexOf("rec") !== 0 && t.date < today; };
+    (p.txns || []).concat(p.income || []).forEach(function (t) {
+      if (!real(t)) return;
+      seen[t.date] = 1;
+      // History starts with everyday spending. Rent and pay alone say nothing.
+      if (t.categoryId !== undefined && everyday(t) && (first == null || t.date < first)) first = t.date;
+    });
+    if (first == null || len < 1) return null;
+    var from = addDays(today, -BACK); if (first > from) from = first;
+    var total = dayDiff(from, today), i, d, lit = 0;
+    if (total < ENOUGH) return null;
+    // A long silence is a bank that was not syncing and not a cheap week.
+    for (i = 0; i < total;) {
+      for (d = i; d < total && !seen[addDays(from, d)];) d++;
+      if (d - i >= QUIET) for (; i < d; i++) dark[i] = 1;
+      else lit += d - i + (d < total ? 1 : 0);
+      i = d + 1;
+    }
+    if (lit < ENOUGH) return null;
+    var wants = [], needs = {}, at = {};
+    for (i = 0; i < total; i++) { wants.push(0); at[addDays(from, i)] = i; }
+    (p.txns || []).forEach(function (t) {
+      if (!everyday(t)) return;
+      var k = kindOf(byId[t.categoryId]) === "need" ? t.categoryId : HEALTH.test(t.merchant || "") ? "_care" : null, need = k != null;
+      if (at[t.date] == null) return;
+      if (!need) { wants[at[t.date]] += t.amount; return; }
+      if (!needs[k]) needs[k] = wants.map(function () { return 0; });
+      needs[k][at[t.date]] += t.amount;
+    });
+    // Usual per day for each need: the middle one of the four-week blocks, so
+    // one car repair is not mistaken for every month.
+    var parts = [];
+    Object.keys(needs).forEach(function (k) {
+      var blocks = [];
+      for (var e = total; e >= 28; e -= 28) {
+        var sum = 0, days = 0;
+        for (var j = e - 28; j < e; j++) if (!dark[j]) { sum += needs[k][j]; days++; }
+        if (days >= 14) blocks.push(sum / days);
+      }
+      blocks.sort(function (a, b) { return a - b; });
+      var rate = blocks.length ? Math.max(0, blocks[Math.floor((blocks.length - 1) / 2)]) : 0;
+      parts.push({ key: k, name: k === "_care" ? "Health" : byId[k].name, cents: Math.round(rate * len) });
+    });
+    parts.sort(function (a, b) { return b.cents - a.cents; });
+    var rows = [];
+    for (i = 0; i + len <= total; i++) {
+      var row = { want: 0, need: {}, sum: 0 }, ok = true;
+      for (d = i; d < i + len; d++) { if (dark[d]) { ok = false; break; } row.want += wants[d]; }
+      if (!ok) continue;
+      row.sum = row.want;
+      parts.forEach(function (c) {
+        var n = 0;
+        for (var j = i; j < i + len; j++) n += needs[c.key][j];
+        row.need[c.key] = n;
+        row.sum += n;
+      });
+      rows.push(row);
+    }
+    if (rows.length < 14) return null;
+    var sums = rows.map(function (x) { return x.sum; }).sort(function (a, b) { return a - b; });
+    return {
+      parts: parts.filter(function (c) { return c.cents >= 100; }), rows: rows, sums: sums,
+      basics: parts.reduce(function (s, c) { return s + (c.cents >= 100 ? c.cents : 0); }, 0),
+    };
+  }
+  // The amount that was enough in this share of past stretches.
+  function enough(sums, share) { return sums[Math.max(0, Math.ceil(sums.length * share) - 1)]; }
+  // Share of past stretches this money would have covered. Money for a need
+  // counts toward the usual spend on that need first.
+  function odds(re, pot, cents, key) {
+    var hit = 0;
+    re.rows.forEach(function (x) {
+      var usual = key ? Math.max(0, x.need[key] || 0) : 0;
+      if (x.sum - usual + Math.max(usual, cents || 0) <= pot) hit++;
+    });
+    return hit / re.rows.length;
+  }
+  // The leanest of the last six full months. Null with fewer than three.
+  function lowMonth(p, months) {
+    var firstDay = null;
+    (p.income || []).concat(p.txns || []).forEach(function (t) {
+      if (String(t.id || "").indexOf("rec") !== 0 && (firstDay == null || t.date < firstDay)) firstDay = t.date;
+    });
+    var full = months.filter(function (m) { return firstDay && firstDay <= m + "-04"; }).slice(-6);
+    if (full.length < 3) return null;
+    return Math.min.apply(null, full.map(function (m) { return C.monthIncome(p.income || [], m); }));
+  }
+
+  // What bills and subscriptions take in a usual month.
+  function fixedMonth(p, byId, subIds, months) {
+    if (!months.length) return 0;
+    return months.reduce(function (s, m) {
+      return s + sumBetween(p.txns || [], m + "-01", addMonths(m, 1) + "-01", function (t) {
+        return counts(t) && (kindOf(byId[t.categoryId]) === "bill" || subIds[t.id]);
+      });
+    }, 0) / months.length;
+  }
+
+  // What the checks landing on this day add up to.
+  function landing(pay, day) {
+    if (!pay.more) return pay.amount || 0;
+    return [Object.assign({}, pay, { more: null })].concat(pay.more).reduce(function (s, x) { return C.payNext(x, day) === day ? s + (x.amount || 0) : s; }, 0);
+  }
+
   /* ---------- the one basis ---------- */
   function now(p) {
     var today = p.today, month = today.slice(0, 7), txns = p.txns || [], income = p.income || [];
@@ -3336,10 +3499,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     // Horizon: a real balance paces to payday, or over the rest of the month
     // when no payday is set (freelance never has one). Only without a bank is it
     // the month's own in − out. On payday itself the horizon is the NEXT payday.
-    var pay = settings.paycheck || {}, sched = pay.schedule || "biweekly";
+    var pay = settings.paycheck || {};
     var freelance = (settings.incomeMode || "paycheck") === "freelance";
-    var nextPay = freelance ? null : C.nextPayday(pay.payDate, sched, today);
-    var payEnd = nextPay === today ? C.nextPayday(pay.payDate, sched, addDays(today, 1)) : nextPay;
+    var nextPay = freelance ? null : C.payNext(pay, today);
+    var payEnd = nextPay === today ? C.payNext(pay, addDays(today, 1)) : nextPay;
     var horizon = bank == null ? "month" : payEnd ? "pay" : "free";
     var toPay = payEnd ? dayDiff(today, payEnd) : null;
     var days = horizon === "pay" ? toPay : dim - dayNum + 1; // counting today
@@ -3375,10 +3538,34 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     if (pace != null && pace < 0) pace = 0;
 
     var base = horizon === "month" ? net : bank - floor;
-    var free = base - held;
-    var end = pace == null ? free : Math.round(free - pace * paceDays);
-    var lasts = pace > 0 ? Math.max(0, free) / pace : free > 0 ? Infinity : 0;
-    var spare = Math.max(0, pace == null ? free * 0.25 : end * 0.75);
+    var period = periodAt(settings, today, horizon === "pay");
+    // `pot` is what is left for every day until the horizon. With enough
+    // history the usual basics come out of it before anything is called free,
+    // and the forecast is a replay of past stretches. Without it the daily
+    // pace is used, as before.
+    var pot = base - held, re = replay(p, everyday, byId, days);
+    var basics = re ? Math.min(re.basics, Math.max(0, pot)) : 0, basicsShort = re ? re.basics - basics : 0;
+    if (pot < 0) basicsShort = 0;
+    var free = pot - basics, end, lasts, spare;
+    if (re) {
+      var typicalRun = enough(re.sums, 0.5), perDayRun = Math.max(typicalRun, re.basics) / days;
+      pace = Math.max(0, typicalRun / days);
+      end = pot - typicalRun;
+      lasts = pot <= 0 ? 0 : perDayRun > 0 ? pot / perDayRun : Infinity;
+      spare = Math.max(0, Math.min(free, pot - enough(re.sums, 0.8)));
+    } else {
+      end = pace == null ? free : Math.round(free - pace * paceDays);
+      lasts = pace > 0 ? Math.max(0, free) / pace : free > 0 ? Infinity : 0;
+      spare = Math.max(0, pace == null ? free * 0.25 : end * 0.75);
+    }
+    var makesIt = free >= 0 && end >= 0 && !basicsShort;
+    // Uneven pay: would the leanest recent month still cover the stretch after
+    // this one? If not, `slow` is the gap a want should leave alone.
+    var uneven = freelance || settings.incomeMode === "hourly", low = re && uneven ? lowMonth(p, monthsAll) : null, slow = 0;
+    if (low != null && horizon !== "month") {
+      var next = Math.min(30, dayDiff(period.start, period.end));
+      slow = Math.max(0, Math.round((fixedMonth(p, byId, subIds, recent) + re.basics / days * 30 - low) * next / 30));
+    }
     var safe = spare >= 2500 ? Math.floor(spare / 2500) * 2500 : Math.floor(spare / 500) * 500;
 
     // What the verdict engine takes (see simpleVerdict). With a bank its
@@ -3400,14 +3587,17 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return {
       today: today, month: month, horizon: horizon, freelance: freelance,
       bank: bank, floor: floor, monthIn: monthIn, monthOut: monthOut, net: net,
-      nextPay: nextPay, payEnd: payEnd, payAmount: pay.amount || 0,
+      nextPay: nextPay, payEnd: payEnd, payAmount: landing(pay, nextPay),
       series: all, subIds: subIds,
       days: days, due: due, held: held,
       free: free, perDay: days > 0 ? Math.floor(Math.max(0, free) / days) : 0,
-      pace: pace, end: end, lasts: lasts, makesIt: free >= 0 && end >= 0,
-      runsOut: free >= 0 && end >= 0 ? null : addDays(today, Math.floor(lasts)),
+      pot: pot, basics: basics, basicsShort: basicsShort, basicsParts: re ? re.parts : [], replay: re,
+      odds: re ? odds(re, pot, 0) : null, slow: slow, low: low,
+      holdDay: days > 0 ? Math.floor(Math.max(0, pot) / days) : 0,
+      pace: pace, end: end, lasts: lasts, makesIt: makesIt,
+      runsOut: makesIt ? null : addDays(today, Math.min(Math.floor(lasts), Math.max(0, days - 1))),
       safe: safe, empty: bank == null && monthIn === 0 && monthOut === 0,
-      period: periodAt(settings, today, horizon === "pay"),
+      period: period,
       engine: {
         left: clamped, projected: projected, perDay: perDayRaw,
         ctx: {
@@ -3418,6 +3608,104 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         },
       },
     };
+  }
+
+  /* ---------- stash or spend ---------- */
+  // The answer when there is history to replay. A want needs money that lasted
+  // in 8 of 10 past stretches for a yes and 5 of 10 for a maybe. A need is
+  // never refused for the odds. Hard limits come first and never bend.
+  var YES = 0.8, MAYBE = 0.5;
+  function decide(n, cents, kind, key) { // kind: want | need | emergency
+    var re = n.replay, x = n.engine.ctx, out = { after: n.free - cents, odds: null };
+    var plan = 0;
+    if (kind !== "want" && key) re.parts.forEach(function (c) { if (c.key === key) plan = Math.min(c.cents, n.basics, cents); });
+    out.after = n.free - (cents - plan);
+    out.left = n.pot - cents;
+    out.odds = odds(re, n.pot, cents, plan ? key : null);
+    var say = function (v, why) { out.verdict = v; out.reason = why; return out; };
+    var want = kind === "want", low = n.bank != null && n.bank - cents < n.floor;
+    if (kind === "emergency" && x.cushion != null && (low || out.after < 0 || out.odds < MAYBE)) {
+      if (cents > x.cushion) return say("RED", "cushion");
+      out.netAfter = x.cushion - cents;
+      return say("AMBER", "net");
+    }
+    if (low) return say("RED", "bank");
+    if (out.left < 0) return say(want ? "RED" : "AMBER", n.pot < 0 ? "already" : "bills");
+    if (want && out.after < 0) return say("RED", "basics");
+    if (out.odds < MAYBE) return say(want ? "RED" : "AMBER", n.odds < MAYBE ? "already" : "odds");
+    if (want && x.cushion != null && x.burn > 0 && x.targetRunway > 0 &&
+        x.cushion / x.burn >= x.targetRunway && (x.cushion - cents) / x.burn < x.targetRunway) return say("AMBER", "dent");
+    if (out.odds < YES) return say(want ? "AMBER" : "GREEN", want ? "odds" : "heads");
+    if (want && n.slow > 0 && n.free >= n.slow && out.after < n.slow) return say("AMBER", "slow");
+    return say("GREEN", "ok");
+  }
+  // The most that still gets a plain yes. Every check only tightens as cents grow.
+  function mostYes(n, kind, key) {
+    var yes = function (a) { var d = decide(n, a, kind, key); return d.verdict === "GREEN" && d.reason === "ok"; };
+    var lo = 0, hi = Math.max(0, n.pot);
+    if (hi < 1 || !yes(1)) return 0;
+    while (lo < hi) { var mid = Math.ceil((lo + hi) / 2); if (yes(mid)) lo = mid; else hi = mid - 1; }
+    return lo;
+  }
+
+  /* ---------- a plan that fits ---------- */
+  // What this person could set, worked out from the same past stretches. These
+  // are only suggestions and nothing changes until one is accepted.
+  //   floor: the gap between a normal pay cycle and a rough one (9 in 10).
+  //          `step` is how much of it fits now and still lasts 8 times in 10.
+  //   save:  half of what the leanest recent month leaves after bills and a
+  //          rough month, per payday. Taking all of it ran tight budgets dry.
+  //          Null when income is unknown. `each` is 0 when nothing is spare.
+  //   steps: the safety net: a month of basics, a full month, then as many as
+  //          settings.targetRunway asks for. `met` of them are saved and `goal`
+  //          is the next one, so it moves up by itself.
+  var CHECKS = { weekly: 4, biweekly: 2, semimonthly: 2, monthly: 1 }; // in the leanest month
+  function plan(p, n) {
+    if (!n.replay || n.bank == null) return null;
+    var settings = p.settings || {}, byId = indexCats(p.categories), cycle = n.period.mode === "cycle";
+    var pay = settings.paycheck || {};
+    var everyday = function (t) { return isEveryday(t, byId) && !n.subIds[t.id]; };
+    var run = replay(p, everyday, byId, Math.min(28, dayDiff(n.period.start, n.period.end))), month = replay(p, everyday, byId, 28);
+    if (!run || !month) return null;
+    var up = function (c, to) { return Math.ceil(c / to) * to; }, down = function (c, to) { return Math.floor(c / to) * to; };
+
+    var have = settings.balanceFloor || 0;
+    var target = Math.max(2500, up(enough(run.sums, 0.9) - enough(run.sums, 0.5), 2500));
+    var step = Math.min(Math.max(0, target - have), down(n.safe, 2500));
+    var floor = { target: target, have: have, to: have + step, step: step, covered: have >= target, freeAfter: n.free - step };
+
+    var months = C.monthsWithData(p.income || [], p.txns || []).filter(function (m) { return m < n.month; });
+    var low = lowMonth(p, months), checks = cycle ? [pay].concat(pay.more || []).reduce(function (s, x) { return s + (CHECKS[x.schedule] || 2); }, 0) : 1, save = null;
+    var typed = (settings.commitments || []).reduce(function (s, c) { return s + (c.amount || 0); }, 0);
+    var bills = Math.max(typed, fixedMonth(p, byId, n.subIds, months.slice(-3)));
+    if (low > 0) {
+      var spare = low - bills - enough(month.sums, 0.8) * 30 / 28;
+      var each = Math.max(0, down(Math.min(spare / 2, low * 0.2) / checks, 500));
+      save = { each: each, month: each * checks };
+    }
+
+    var basics = month.basics * 30 / 28, all = bills + enough(month.sums, 0.5) * 30 / 28;
+    // The safety net grows in steps. Invested money does not count toward it.
+    var saved = p.savedReady != null ? p.savedReady : p.savedTotal || 0, T = settings.targetRunway > 0 ? settings.targetRunway : 3, steps = [], met = 0;
+    [[basics, 0], [all, 1], [all * T, T]].forEach(function (g) {
+      var cents = up(g[0], g[0] >= 100000 ? 10000 : 5000), prev = steps[steps.length - 1];
+      if (cents >= 5000 && !(prev && cents <= prev.cents)) steps.push({ cents: cents, months: g[1] });
+    });
+    while (met < steps.length && saved >= steps[met].cents) met++;
+    return { floor: floor, save: save, steps: steps, met: met, goal: steps[met] || null, saved: saved, unit: cycle ? "payday" : "month", checks: checks };
+  }
+  // The month a goal is reached at this much a month. Null past five years.
+  function reach(today, goal, saved, perMonth) {
+    if (!(perMonth > 0) || !(goal > 0)) return null;
+    var m = Math.max(0, Math.ceil((goal - (saved || 0)) / perMonth));
+    return m > 60 ? null : addMonths(today.slice(0, 7), m);
+  }
+  // The savings reminder for this pay cycle: what was planned or what fits.
+  function planDue(settings, n) {
+    var s = (settings || {}).savePlan;
+    if (!s || !(s.cents > 0) || n.bank == null || n.period.start < s.from || s.done === n.period.start) return null;
+    var cents = Math.min(s.cents, n.safe);
+    return cents >= 500 ? { cents: cents, less: cents < s.cents } : null;
   }
 
   /* ---------- the map: parts that add up ---------- */
@@ -3464,7 +3752,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       if (n.free > 0) parts.push({ key: "free", kind: "free", name: "Free to spend", cents: n.free });
       var held = Math.min(n.held, have);
       if (held > 0) parts.push({ key: "held", kind: "bill", name: "Bills coming up", cents: held });
-      var floor = n.horizon === "month" ? 0 : Math.min(n.floor, have - held);
+      if (n.basics > 0) parts.push({ key: "basics", kind: "need", name: "Basics to come", cents: n.basics });
+      var floor = n.horizon === "month" ? 0 : Math.min(n.floor, have - held - n.basics);
       if (floor > 0) parts.push({ key: "floor", kind: "floor", name: "Your floor", cents: floor });
       short = Math.max(0, -n.free);
     }
@@ -3833,7 +4122,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 
   root.BudgetInsights = {
     addDays: addDays, dayDiff: dayDiff, addMonths: addMonths, kindOf: kindOf, lastPayday: lastPayday,
-    periodAt: periodAt, earlier: earlier, dues: dues, now: now, byCategory: byCategory, map: map,
+    periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, plan: plan, planDue: planDue, reach: reach, byCategory: byCategory, map: map,
     blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim, cleanName: cleanName,
     covers: covers, stashLine: stashLine, cap: cap, spentToday: spentToday,
   };
@@ -3878,6 +4167,103 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     eq("last payday on payday", I.lastPayday("2026-11-07", "biweekly", "2026-11-21"), "2026-11-21");
     eq("cycle around today", I.periodAt(base().settings, "2026-11-14", true), { mode: "cycle", start: "2026-11-07", end: "2026-11-21" });
     eq("month without a payday", I.periodAt({}, "2026-12-14", true), { mode: "month", start: "2026-12-01", end: "2027-01-01" });
+
+    /* replaying the past: 12 steady weeks, $70 of food on Mondays and $10 out a day */
+    var past = function (o) {
+      o = o || {};
+      var list = [], last = o.last || "2026-11-14";
+      for (var i = o.back || 90; i >= 1; i--) {
+        var d = I.addDays(last, -i);
+        if (o.skip && d >= o.skip[0] && d < o.skip[1]) continue;
+        list.push(tx(d, 10, "dine", "Stall " + i));
+        if (new Date(d + "T12:00").getDay() === 1) list.push(tx(d, 70, "gro", "Corner Shop"));
+      }
+      return list.concat(o.more || []);
+    };
+    var calm = { balanceFloor: C.c(200), targetRunway: 0, paycheck: { payDate: "2026-11-07", schedule: "biweekly" } };
+    var at = function (dollars, o, set) {
+      return I.now(base({ availableNow: C.c(dollars), txns: past(o), settings: Object.assign({}, calm, set) }));
+    };
+    var r1 = at(500);
+    eq("basics come out of free", [r1.pot, r1.basics, r1.free], [C.c(300), C.c(70), C.c(230)]);
+    eq("basics are named", r1.basicsParts.map(function (c) { return c.name; }), ["Groceries"]);
+    eq("steady weeks always last", [r1.odds, r1.makesIt, r1.end, r1.safe], [1, true, C.c(160), C.c(150)]);
+    eq("under eight weeks keeps the old way", [at(500, { back: 50 }).replay, at(500, { back: 50 }).basics], [null, 0]);
+    eq("rent and pay alone are not history", I.now(base({ availableNow: C.c(500), settings: calm, txns: past({ back: 30 }).concat(["2026-07-02", "2026-07-10", "2026-07-18", "2026-07-26", "2026-08-02", "2026-08-10", "2026-08-18", "2026-08-26", "2026-09-02", "2026-09-10", "2026-09-18", "2026-09-26", "2026-10-02", "2026-10-10"].map(function (d) { return tx(d, 300, "rent", "Rent"); })) })).replay, null);
+    eq("weeks a bank did not sync are not cheap weeks", at(500, { skip: ["2026-09-10", "2026-10-15"] }).replay, null);
+    eq("a short silence is left out", [at(500, { skip: ["2026-10-01", "2026-10-14"] }).odds, at(500, { skip: ["2026-10-01", "2026-10-14"] }).replay.sums[0]], [1, C.c(140)]);
+    eq("one car repair is not a usual month", at(500, { more: [tx("2026-10-20", 700, "gro", "Repair")] }).basics, C.c(70));
+    ok("medicine is a basic wherever it is filed", at(500, { more: ["2026-08-25", "2026-09-25", "2026-10-25"].map(function (d) { return tx(d, 40, "dine", "Main St Pharmacy"); }) }).basicsParts.some(function (c) { return c.name === "Health" && c.cents === C.c(10); }));
+    var r2 = at(240);
+    eq("too little for basics is zero free and not a debt", [r2.free, r2.basics, r2.basicsShort, r2.makesIt], [0, C.c(40), C.c(30), false]);
+    eq("runs out before payday", r2.runsOut, "2026-11-16");
+    var r3 = at(150);
+    eq("under the floor is short", [r3.free, r3.basics, r3.basicsShort, r3.lasts], [C.c(-50), 0, 0, 0]);
+    var says = function (n, dollars, kind, key) { var d = I.decide(n, C.c(dollars), kind || "want", key); return d.verdict + " " + d.reason; };
+    eq("a want that always lasted is a yes", says(r1, 150), "GREEN ok");
+    eq("a want that never lasted is a no", says(r1, 170), "RED odds");
+    eq("a want never takes the food money", says(r1, 240), "RED basics");
+    eq("a want never breaks the floor", says(r1, 301), "RED bank");
+    eq("food comes out of the food money", [I.decide(r1, C.c(70), "need", "gro").after, says(r1, 200, "need", "gro")], [C.c(230), "GREEN ok"]);
+    eq("a need is never refused for the odds", says(r1, 280, "need", "gro"), "AMBER odds");
+    eq("with nothing free a want still names the food money", [says(r2, 10), says(r2, 10, "need", "gro")], ["RED basics", "AMBER already"]);
+    eq("a need still can't break the floor", says(r2, 50, "need", "gro"), "RED bank");
+    eq("an emergency goes to the safety net", says(r1, 290, "emergency"), "AMBER net");
+    eq("the largest yes is where the answer turns", [I.mostYes(r1, "want"), I.mostYes(r2, "want")], [C.c(160), 0]);
+    /* a plan that fits: the same steady weeks with $600 rent */
+    var paid = function (o) {
+      o = o || {};
+      var inc = ["2026-08", "2026-09", "2026-10"].map(function (m, i) { return { id: "p" + i, date: m + "-10", amount: C.c((o.pay || [1500, 1400, 1500])[i]) }; });
+      return base({ availableNow: C.c(o.bank || 1000), income: o.noIncome ? [] : inc, savedTotal: C.c(o.saved || 0), settings: Object.assign({}, calm, { balanceFloor: 0 }, o.set),
+        txns: past({ back: 110, more: o.more }).concat(["2026-08", "2026-09", "2026-10"].map(function (m) { return tx(m + "-02", 600, "rent", "Rent"); })) });
+    };
+    var pl = function (o) { var p = paid(o), n = I.now(p); return I.plan(p, n); };
+    eq("steady weeks need only a small floor", [pl().floor.target, pl().floor.step, pl().floor.covered], [C.c(25), C.c(25), false]);
+    var nights = [1].map(function (i) { return tx(I.addDays("2026-11-14", -i * 24), 90, "dine", "Big night " + i); });
+    eq("rough stretches ask for a bigger floor", pl({ more: nights }).floor.target, C.c(100));
+    eq("a floor only goes as high as fits", pl({ more: nights, bank: 200 }).floor.step, C.c(50));
+    eq("a floor that is high enough is covered", pl({ set: { balanceFloor: C.c(300) } }).floor.covered, true);
+    ok("accepting a floor never turns the forecast bad", (function () {
+      for (var b = 300; b < 900; b += 25) {
+        var p = paid({ more: nights, bank: b }), n = I.now(p), f = I.plan(p, n).floor;
+        if (!f.step) continue;
+        p.settings.balanceFloor = f.to; var after = I.now(p);
+        if (after.odds < 0.8 || after.free !== f.freeAfter) return false;
+      }
+      return true;
+    })());
+    // 1400 - 600 rent - 580 a month of days = 220 spare. Half of it over two checks.
+    eq("saves half of what the leanest month spares", [pl().save.each, pl().save.month], [C.c(50), C.c(100)]);
+    eq("nothing spare says zero", pl({ pay: [1500, 1100, 1500] }).save.each, 0);
+    eq("unknown income says nothing", pl({ noIncome: true }).save, null);
+    eq("typed bills count when the bank shows fewer", pl({ set: { commitments: [{ id: "x", name: "Rent", amount: C.c(900), dueDay: 2 }] } }).save.each, 0);
+    eq("the first step is a month of basics", [pl().goal.months, pl().goal.cents, pl().met], [0, C.c(300), 0]);
+    eq("the goal moves up by itself", [300, 1300, 9000].map(function (d) { var x = pl({ saved: d }); return [x.met, x.goal && x.goal.months]; }), [[1, 1], [2, 3], [3, null]]);
+    eq("the last step is the person's own", pl({ set: { targetRunway: 6 } }).steps.map(function (x) { return x.months; }), [0, 1, 6]);
+    eq("one month is the end when asked", pl({ set: { targetRunway: 1 } }).steps.length, 2);
+    eq("a goal date", [I.reach("2026-11-14", C.c(300), 0, C.c(100)), I.reach("2026-11-14", C.c(300), 0, 0), I.reach("2026-11-14", C.c(90000), 0, C.c(100))], ["2027-02", null, null]);
+    eq("no plan without history or a bank", [I.plan(base(), I.now(base())), (function () { var p = paid(); p.availableNow = null; return I.plan(p, I.now(p)); })()], [null, null]);
+    var pd = function (dollars, sp) { return I.planDue({ savePlan: sp }, at(dollars)); };
+    eq("a reminder each payday", pd(700, { cents: C.c(40), from: "2026-11-07" }), { cents: C.c(40), less: false });
+    eq("only what fits", pd(350, { cents: C.c(40), from: "2026-11-07" }), { cents: C.c(10), less: true });
+    eq("quiet when nothing fits or it is done", [pd(300, { cents: C.c(40), from: "2026-11-07" }), pd(700, { cents: C.c(40), from: "2026-11-07", done: "2026-11-07" }), pd(700, null)], [null, null, null]);
+
+    var mixed = past().concat([1, 2, 3].map(function (i) { return tx(I.addDays("2026-11-14", -i * 24), 90, "dine", "Big night " + i); }));
+    var r4 = I.now(base({ availableNow: C.c(500), txns: mixed, settings: calm }));
+    ok("a maybe sits between", r4.odds === 1 && says(r4, 150) === "AMBER odds", r4.odds + " " + says(r4, 150));
+    eq("the same need gets a yes and a heads up", says(r4, 220, "need", "gro"), "GREEN heads");
+    eq("nothing in the past is missed", r1.replay.rows.length, 78);
+    var gig = function (low) {
+      var inc = ["2026-08", "2026-09", "2026-10"].map(function (m, i) { return { id: "g" + i, date: m + "-10", amount: C.c(i === 1 ? low : 1500) }; });
+      return I.now(base({ availableNow: C.c(2000), income: inc, txns: past({ back: 110 }).concat(["2026-08", "2026-09", "2026-10"].map(function (m) { return tx(m + "-02", 600, "rent", "Rent"); })),
+        settings: { incomeMode: "freelance", balanceFloor: 0, commitments: [] } }));
+    };
+    eq("a slow month that still covers needs asks for nothing", [gig(1000).low, gig(1000).slow], [C.c(1000), 0]);
+    ok("a slow month that falls short is planned for", gig(400).slow > C.c(480) && gig(400).slow < C.c(520), gig(400).slow);
+    eq("a want that eats into it is a maybe", says(gig(400), Math.floor(gig(400).free / 100) - 300), "AMBER slow");
+    eq("a steady paycheck ignores it", at(500).slow, 0);
+    var rm = base({ availableNow: C.c(500), txns: past(), settings: calm }), mm = I.map(rm, I.now(rm));
+    eq("the map still adds up to the bank", mm.parts.filter(function (x) { return /^(free|basics|held|floor)$/.test(x.key); }).reduce(function (s, x) { return s + x.cents; }, 0), C.c(500));
 
     /* bills */
     eq("a bill due today is still held", I.dues([{ id: "x", name: "X", amount: 100, dueDay: 14 }], "2026-11-14", "2026-12-01").length, 1);
@@ -4078,6 +4464,238 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return { pass: pass, fail: fail, log: log };
   }
   root.runInsightTests = runInsightTests;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
+<script>/* =====================================================================
+   PAYDAY: finds paychecks in bank deposits. Nothing here is stored. The app
+   works it out from the deposits each time so every device agrees.
+     find({ today, income })   -> { main, more } or null
+     apply(settings, found)    -> settings with the live paycheck laid over
+     ask(settings, found)      -> the paycheck to ask about or null
+   A paycheck is three or more deposits from one place at a steady rhythm.
+   settings.payAuto = { on, key, amount, no: { key: 1 } }
+   ===================================================================== */
+(function (root) {
+  "use strict";
+  var DAY = 86400000;
+  var num = function (iso) { return Math.round(Date.parse(iso + "T00:00:00Z") / DAY); };
+  var iso = function (n) { return new Date(n * DAY).toISOString().slice(0, 10); };
+  var PER_MONTH = { weekly: 52 / 12, biweekly: 26 / 12, semimonthly: 2, monthly: 1 };
+  var STEP = { weekly: 7, biweekly: 14, semimonthly: 15.2, monthly: 30.4 };
+
+  // Money that comes in without being pay. A payroll label settles it.
+  var NEVER = /\b(transfer|xfer|refund|return(ed)?|reversal|reversed|adjustment|cash ?back|cashback|interest|reward|rewards|dividend|loan|advance|mypay|tax ref|irs|rebate|settlement)\b/i;
+  var PAYROLL = /\b(payroll|direct ?dep(osit)?|dir ?dep|salary|wages?|paycheck|gusto|adp|paychex|paylocity|workday|ssa treas|soc sec|ssi treas)\b/i;
+  var PEOPLE = /\b(zelle|venmo|cash ?app|paypal|apple cash|from .* via|atm|mobile (check )?deposit|check deposit|remote deposit|cash deposit|counter|dave|earnin|brigit|cleo|klover|floatme|albert)\b/i;
+  function isPay(e) {
+    if (!e || !e.account || e.isTransfer || !(e.amount > 0) || !e.date) return false;
+    var s = String(e.source || "");
+    return !NEVER.test(s) && (PAYROLL.test(s) || !PEOPLE.test(s));
+  }
+  // Who paid: the bank's label without its codes and payroll words.
+  var NOISE = /^(payroll|pay|ppd|id|des|indn|co|ach|credit|direct|directdep|deposit|dep|dir|web|ccd|inc|llc|corp|corporation|company|payment|the|salary|wages|wage|paycheck|from|orig|name|entry|descr|sec|trace|eed|ind|bank|electronic|of|and|xx*|[a-z])$/;
+  function who(label) {
+    var s = String(label || "").replace(/\bindn:.*$/i, " ").replace(/[a-z]*\d[a-z\d]*/gi, " ");
+    var words = s.replace(/[^A-Za-z&' ]+/g, " ").split(/\s+/).filter(function (w) { return w && !NOISE.test(w.toLowerCase()); }).slice(0, 2);
+    return { key: words.join(" ").toLowerCase() || "pay", name: words.length ? words.map(function (w) {
+      return w.length > 3 && w === w.toUpperCase() ? w[0] + w.slice(1).toLowerCase() : w[0].toUpperCase() + w.slice(1); }).join(" ") : "" };
+  }
+  var middle = function (list) { var a = list.slice().sort(function (x, y) { return x - y; }); return a[(a.length - 1) >> 1]; };
+
+  /* ---------- the rhythm ---------- */
+  var dim = function (y, m) { return new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); };
+  // Day numbers for these days of the month, from..to. 31 means the last day.
+  function monthly(days, from, to) {
+    var out = [], d = new Date(from * DAY), y = d.getUTCFullYear(), m = d.getUTCMonth() - 1;
+    for (;; m++) {
+      var first = Math.round(Date.UTC(y, m, 1) / DAY);
+      if (first > to) break;
+      var at = new Date(first * DAY), len = dim(at.getUTCFullYear(), at.getUTCMonth());
+      days.forEach(function (x) { var n = first + Math.min(x, len) - 1; if (n >= from && n <= to) out.push(n); });
+    }
+    return out.sort(function (a, b) { return a - b; });
+  }
+  // How far a deposit is from the day it was due. Weekend paydays land early.
+  function off(got, due, dated) {
+    var gap = Math.abs(got - due), wd = (due + 4) % 7; // 0 is Sunday
+    if (dated && (wd === 0 || wd === 6)) gap = Math.min(gap, Math.abs(got - (due - (wd === 0 ? 2 : 1))), Math.abs(got - (due + (wd === 0 ? 1 : 2))) + 0.1);
+    return gap;
+  }
+  // Null when too many deposits are off the rhythm or too many paydays are missing.
+  function fit(dates, slots, near, dated) {
+    var hit = {}, miss = 0, sum = 0;
+    dates.forEach(function (d) {
+      var best = null, at = null;
+      slots.forEach(function (s) { var g = off(d, s, dated); if (best == null || g < best) { best = g; at = s; } });
+      if (best == null || best > near || hit[at]) miss++; else { hit[at] = 1; sum += best; }
+    });
+    var n = Object.keys(hit).length, inside = slots.filter(function (s) { return s >= dates[0] - near && s <= dates[dates.length - 1] + near; }).length;
+    if (n < 3 || miss > dates.length * 0.2 || n < Math.floor(inside * 0.8)) return null;
+    return sum / n + miss / dates.length + (inside - n) / Math.max(1, inside);
+  }
+  var PAIRS = [[1, 15], [15, 31]];
+  for (var i = 1; i <= 16; i++) PAIRS.push([i, i + 15]);
+  function rhythm(dates) {
+    var a = dates[0], z = dates[dates.length - 1], best = null;
+    var offer = function (score, r) { if (score != null && (!best || score < best.score - 0.001)) best = Object.assign(r, { score: score }); };
+    [["weekly", 7], ["biweekly", 14]].forEach(function (k) {
+      for (var p = 0; p < k[1]; p++) {
+        var slots = [];
+        for (var s = z + 3 - ((z + 3 - p) % k[1]); s >= a - 3; s -= k[1]) slots.push(s);
+        offer(fit(dates, slots, k[1] === 7 ? 2 : 3), { schedule: k[0], last: slots[0] });
+      }
+    });
+    PAIRS.forEach(function (d, i) {
+      var slots = monthly(d, a - 4, z + 4), f = fit(dates, slots, 3, true);
+      offer(f == null ? null : f + 0.3 + (i > 1 ? 0.05 : 0), { schedule: "semimonthly", days: d, last: slots[slots.length - 1] });
+    });
+    for (var d = 31; d >= 1; d--) {
+      var ms = monthly([d], a - 5, z + 5);
+      offer(fit(dates, ms, 4, true), { schedule: "monthly", days: [d], last: ms[ms.length - 1] });
+    }
+    // Social Security lands on something like the second Wednesday.
+    for (var w = 1; w <= 5; w++) for (var n = 1; n <= 4; n++) {
+      var firsts = monthly([1], a - 40, z + 5), nth = firsts.map(function (f) { return f + (w - (f + 4) % 7 + 7) % 7 + (n - 1) * 7; }).filter(function (x) { return x >= a - 5 && x <= z + 5; });
+      var g = fit(dates, nth, 1);
+      offer(g == null ? null : g + 0.1, { schedule: "monthly", nth: [n, w], last: nth[nth.length - 1] });
+    }
+    return best;
+  }
+
+  /* ---------- the paychecks ---------- */
+  function find(p) {
+    var today = num(p.today), groups = {};
+    (p.income || []).forEach(function (e) {
+      if (!isPay(e) || e.date > p.today || num(e.date) < today - 200) return;
+      var w = who(e.source), g = groups[w.key] || (groups[w.key] = { key: w.key, name: w.name, by: {} });
+      g.by[num(e.date)] = (g.by[num(e.date)] || 0) + e.amount; // a split deposit is one check
+      if (PAYROLL.test(e.source)) g.payroll = 1;
+    });
+    var list = Object.keys(groups).map(function (k) {
+      var g = groups[k], all = Object.keys(g.by).map(Number).sort(function (a, b) { return a - b; });
+      // small extras from the same employer are not checks
+      var typical = middle(all.map(function (d) { return g.by[d]; }));
+      var dates = all.filter(function (d) { 
+        return g.by[d] >= typical * 0.35 && !all.some(function (o) { return o !== d && Math.abs(o - d) <= 5 && g.by[o] >= g.by[d] * 1.5; }); }).slice(-14), r = null;
+      // a rhythm can change so the newest checks get the first say
+      if (dates.length >= 3) r = rhythm(dates.slice(-8)) || rhythm(dates.slice(-4));
+      if (!r || today - dates[dates.length - 1] > STEP[r.schedule] * 1.25 + 3) return null;
+      var amounts = dates.map(function (d) { return g.by[d]; }), n = amounts.length, x = amounts[n - 1], y = amounts[n - 2];
+      var close = function (a, b) { return Math.abs(a - b) <= Math.max(a, b) * 0.05; };
+      // two alike in a row is the new normal, else the middle of the last few
+      var amount = close(x, y) ? Math.min(x, y) : middle(amounts.slice(-4));
+      var alike = amounts.filter(function (a, i) { return (i > 0 && close(a, amounts[i - 1])) || (i < n - 1 && close(a, amounts[i + 1])); }).length;
+      var steady = alike >= n * 0.7;
+      // deposits that vary and never say payroll need a longer record
+      if (amount < 5000 || (!steady && !g.payroll && n < 6)) return null;
+      var pay = { payDate: iso(r.last), schedule: r.schedule, amount: amount };
+      if (r.days) pay.days = r.days;
+      if (r.nth) pay.nth = r.nth;
+      return { key: g.key, name: g.name, pay: pay, steady: steady, month: Math.round(amount * PER_MONTH[r.schedule]), times: n };
+    }).filter(Boolean).sort(function (a, b) { return b.month - a.month; });
+    if (!list.length) return null;
+    return { main: list[0], more: list.slice(1).filter(function (x) { return x.month >= list[0].month * 0.2; }) };
+  }
+
+  /* ---------- laying it over the settings ---------- */
+  function on(settings, found) {
+    var a = (settings || {}).payAuto;
+    return !!(a && a.on && found && found.main.key === a.key && settings.incomeMode !== "freelance");
+  }
+  function apply(settings, found) {
+    if (!on(settings, found)) return settings;
+    var pay = Object.assign({}, found.main.pay), no = settings.payAuto.no || {};
+    var more = found.more.filter(function (x) { return !no[x.key]; }).map(function (x) { return x.pay; });
+    if (more.length) pay.more = more;
+    var month = found.main.month + more.reduce(function (s, x) { return s + Math.round(x.amount * PER_MONTH[x.schedule]); }, 0);
+    return Object.assign({}, settings, { paycheck: pay, monthlyIncome: month });
+  }
+  // Quiet once answered, for freelancers, and when what was typed already agrees.
+  function ask(settings, found) {
+    var s = settings || {}, a = s.payAuto || {}, pay = s.paycheck || {}, m = found && found.main;
+    if (!m || s.incomeMode === "freelance" || (a.no || {})[m.key] || on(s, found)) return null;
+    if (pay.payDate && pay.schedule === m.pay.schedule && Math.abs((pay.amount || 0) - m.pay.amount) <= m.pay.amount * 0.1) {
+      var step = STEP[pay.schedule], gap = Math.abs(num(pay.payDate) - num(m.pay.payDate)) % step;
+      if (Math.min(gap, step - gap) <= 1.5) return null;
+    }
+    return m;
+  }
+  // A steady check that moved: { from, to } until it is acknowledged.
+  function changed(settings, found) {
+    if (!on(settings, found) || !found.main.steady) return null;
+    var was = settings.payAuto.amount, is = found.main.pay.amount;
+    return was > 0 && Math.abs(is - was) >= was * 0.025 ? { from: was, to: is } : null;
+  }
+  root.StashPayday = { find: find, apply: apply, ask: ask, on: on, changed: changed, who: who, isPay: isPay };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
+<script>/* Paychecks found in bank deposits. */
+(function (root) {
+  root.runPaydayTests = function (P, C, I) {
+    var log = [], pass = 0, fail = 0;
+    var eq = function (name, got, want) {
+      var ok = JSON.stringify(got) === JSON.stringify(want);
+      ok ? pass++ : fail++;
+      log.push([ok ? "pass" : "fail", name + (ok ? "" : " got " + JSON.stringify(got) + " want " + JSON.stringify(want))]);
+    };
+    var id = 0, ACME = "ACME FOODS INC DES:PAYROLL ID:88123 INDN:SAM";
+    var row = function (date, dollars, source, more) { return Object.assign({ id: "i" + ++id, date: date, amount: dollars * 100, source: source || ACME, account: "Checking" }, more); };
+    var rows = function (dates, dollars, source) { return dates.map(function (d, i) { return row(d, Array.isArray(dollars) ? dollars[i] : dollars, source); }); };
+    var find = function (income, today) { return P.find({ today: today || "2026-11-14", income: income }); };
+    var pay = function (f) { return f && [f.main.pay.schedule, f.main.pay.payDate, f.main.pay.amount / 100]; };
+    var next = function (f, d) { return C.payNext(f.main.pay, d); };
+    var TWO = ["2026-09-25", "2026-10-09", "2026-10-23", "2026-11-06"];
+
+    var acme = find(rows(TWO, 1500));
+    eq("every 2 weeks", pay(acme), ["biweekly", "2026-11-06", 1500]);
+    eq("names the employer", [acme.main.key, acme.main.name, acme.main.steady], ["acme foods", "Acme Foods", true]);
+    eq("every week", pay(find(rows(["2026-10-23", "2026-10-30", "2026-11-06", "2026-11-13"], 400)))[0], "weekly");
+    // Aug 15 and Nov 1 fall on weekends so those checks land on the Friday
+    var semi = find(rows(["2026-08-14", "2026-09-01", "2026-09-15", "2026-10-01", "2026-10-15", "2026-10-30"], 1500));
+    eq("the 1st and 15th", [semi.main.pay.schedule, semi.main.pay.days, next(semi, "2026-11-14"), next(semi, "2026-11-16")], ["semimonthly", [1, 15], "2026-11-15", "2026-12-01"]);
+    var end = find(rows(["2026-08-31", "2026-09-15", "2026-09-30", "2026-10-15", "2026-10-30"], 1500), "2026-11-10");
+    eq("the 15th and last day", [end.main.pay.days, next(end, "2026-11-16"), next(end, "2027-02-16")], [[15, 31], "2026-11-30", "2027-02-28"]);
+    var ssa = find(rows(["2026-08-12", "2026-09-09", "2026-10-14", "2026-11-10"], 1300, "SSA TREAS 310 XXSOC SEC"));
+    eq("the second Wednesday with a holiday early", [ssa.main.pay.nth, next(ssa, "2026-11-14"), next(ssa, "2026-12-10")], [[2, 3], "2026-12-09", "2027-01-13"]);
+    eq("two are not enough", find(rows(TWO.slice(2), 1500)), null);
+    eq("a job that ended goes quiet", find(rows(TWO, 1500), "2026-12-20"), null);
+    eq("a split deposit is one check", pay(find(rows(TWO, 1200).concat(rows(TWO, 300)))), ["biweekly", "2026-11-06", 1500]);
+    eq("a bonus changes nothing", pay(find(rows(TWO, 1500).concat(row("2026-10-20", 700)))), ["biweekly", "2026-11-06", 1500]);
+    eq("a raise counts once it repeats", [pay(find(rows(TWO, [1500, 1500, 1500, 1700])))[2], pay(find(rows(TWO, [1500, 1500, 1700, 1700])))[2]], [1500, 1700]);
+    var hourly = find(rows(TWO, [900, 1100, 1000, 1250]));
+    eq("hours that vary", [hourly.main.steady, hourly.main.pay.amount / 100], [false, 1000]);
+    ["Zelle from Pat", "Online Transfer from SAV", "Amazon Refund", "Dave advance", "MyPay Advance", "Mobile Deposit", "Interest Paid"].forEach(function (s) {
+      eq("not pay: " + s, find(rows(TWO, 1500, s)), null);
+    });
+    eq("not pay: marked as a transfer", find(rows(TWO, 1500).map(function (e) { return Object.assign(e, { isTransfer: 1 }); })), null);
+    eq("typed deposits are left alone", find(rows(TWO, 1500).map(function (e) { delete e.account; return e; })), null);
+    eq("side work that varies needs longer", find(rows(TWO, [90, 310, 150, 220], "Side Gig")), null);
+
+    /* laid over the settings */
+    var yes = { payAuto: { on: 1, key: "acme foods", amount: C.c(1500) }, balanceFloor: 5 };
+    var over = P.apply(yes, acme);
+    eq("the found check is used", [over.paycheck.payDate, over.monthlyIncome, over.balanceFloor], ["2026-11-06", 325000, 5]);
+    eq("nothing is used until a yes", [P.apply({ a: 1 }, acme), P.apply(Object.assign({}, yes, { payAuto: { on: 0, key: "acme foods" } }), acme).paycheck], [{ a: 1 }, undefined]);
+    eq("freelance is never switched", [P.ask({ incomeMode: "freelance" }, acme), P.apply(Object.assign({ incomeMode: "freelance" }, yes), acme).paycheck], [null, undefined]);
+    eq("asks once", [!!P.ask({}, acme), P.ask({ payAuto: { no: { "acme foods": 1 } } }, acme), P.ask(yes, acme)], [true, null, null]);
+    eq("no question when it already matches", P.ask({ paycheck: { payDate: "2026-11-20", schedule: "biweekly", amount: C.c(1500) } }, acme), null);
+    eq("a different typed payday is asked about", !!P.ask({ paycheck: { payDate: "2026-11-13", schedule: "biweekly", amount: C.c(1500) } }, acme), true);
+    eq("a new job is asked about", !!P.ask(yes, find(rows(TWO, 1500, "Bistro Payroll"))), true);
+    eq("says when pay changes", [P.changed(yes, acme), P.changed(yes, find(rows(TWO, [1500, 1500, 1700, 1700])))], [null, { from: 150000, to: 170000 }]);
+
+    /* a second job */
+    var both = find(rows(TWO, 1500).concat(rows(["2026-10-30", "2026-10-16", "2026-11-13"], 500, "Bistro Payroll")));
+    var two = P.apply(yes, both);
+    eq("the next check from either job", [C.payNext(two.paycheck, "2026-11-14"), C.payNext(two.paycheck, "2026-11-21")], ["2026-11-20", "2026-11-27"]);
+    eq("both jobs count as income", two.monthlyIncome, 325000 + 108333);
+    eq("a side job can be left out", P.apply({ payAuto: { on: 1, key: "acme foods", no: { bistro: 1 } } }, both).paycheck.more, undefined);
+    var n = I.now({ today: "2026-11-14", txns: [], income: [], categories: [], availableNow: C.c(500), settings: Object.assign({ targetRunway: 3 }, two) });
+    eq("Home paces to it", [n.payEnd, n.payAmount, n.period.start], ["2026-11-20", C.c(1500), "2026-11-13"]);
+
+    /* typed twice a month paydays */
+    eq("twice a month never drifts", ["2026-11-02", "2026-11-16", "2027-02-20"].map(function (d) { return C.nextPayday("2026-01-15", "semimonthly", d); }), ["2026-11-15", "2026-12-01", "2027-03-01"]);
+    return { pass: pass, fail: fail, log: log };
+  };
 })(typeof globalThis !== "undefined" ? globalThis : this);
 </script>
 <script>/* =====================================================================
@@ -4352,6 +4970,7 @@ const { useState, useEffect, useMemo, useCallback, useRef, Component } = React;
 const C = window.BudgetCore;
 const I = window.BudgetInsights;
 const PL = window.BudgetPlaces;
+const PD = window.StashPayday;
 const BL = window.BudgetLink;
 const SEED = window.BudgetSeed;
 const STORE = window.BudgetStorage;
@@ -4560,7 +5179,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.58";
+const BUILD_ID = "2026-12-29.59";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -5558,7 +6177,7 @@ function Icon({ d, size }) {
   );
 }
 const CAT_ICON = { rent: "home", gro: "cart", trans: "car", util: "bolt", ins: "shield", dine: "cup", vac: "plane", emg: "tuck", inv: "grow", bills: "bill", gen: "bag" };
-const PART_ICON = { free: "tuck", held: "bill", floor: "shield", _stash: "tuck", _un: "tag" };
+const PART_ICON = { free: "tuck", basics: "cart", held: "bill", floor: "shield", _stash: "tuck", _un: "tag" };
 const catIcon = (id) => CAT_ICON[id] || PART_ICON[id] || "tag";
 // Category chip: line icon on a tint of its money color.
 function IconChip({ kind, icon, size }) {
@@ -7288,7 +7907,7 @@ function Onboarding({ settings, setSetting, setTab, data }) {
     body = (
       React.createElement('div', { className: "ob-card",}
         , React.createElement('h1', { className: "ob-h",}, tr("ob_basics_h"))
-        , React.createElement('p', { className: "ob-p",}, "Every field is optional and editable later in Settings."        )
+        , React.createElement('p', { className: "ob-p",}, "Skip anything you like. Your bank can fill in payday later."          )
         , React.createElement('div', { className: "ob-fields",}
           , React.createElement('div', { className: "ob-field",}
             , React.createElement('label', null, "How does money come in?"
@@ -7603,7 +8222,10 @@ function Main({
   cloudSync,
   bootUnlocked,
 }) {
-  const { settings, overrides, sinkingFunds } = data;
+  const { overrides, sinkingFunds } = data;
+  // A paycheck found in the deposits is laid over the saved one, never written.
+  const found = useMemo(() => PD.find({ today: TODAY, income: data.income }), [data.income]);
+  const settings = useMemo(() => PD.apply(data.settings, found), [data.settings, found]);
   // Investments is added here and not saved, so an older copy of the app on
   // another device can never sync it away.
   const categories = useMemo(() => PL.withInvest(data.categories), [data.categories]);
@@ -10273,6 +10895,8 @@ function Main({
     savedReady,
     invested,
     placeAsk,
+    data,
+    found,
     totalCushion,
     availableNow,
     allMonths,
@@ -10540,6 +11164,18 @@ const weekday = (iso, long) =>
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 // "payday" or "the end of November": where the current horizon stops.
 const horizonEnd = (n) => (n.horizon === "pay" ? "payday" : "the end of " + monthLabel(n.month));
+// "basics like groceries and transportation": the two biggest are enough.
+const basicsLike = (n) => ["basics"].concat(n.basicsParts.slice(0, 2).map((c) => c.name.toLowerCase()).join(" and ") || []).join(" like ");
+// How often this much money lasted, in words. `it` opens the sentence.
+function lastedLine(n, odds, it) {
+  const to = n.horizon === "pay" ? "to payday" : "to the end of the month";
+  const times = Math.floor(odds * 10 + 1e-9);
+  return times === 10
+    ? it + " has always lasted " + to + "."
+    : times === 0
+      ? it + " almost never lasts " + to + " for you."
+      : it + " lasted " + to + (times < 8 ? " only " : " ") + plural(times, "time") + " out of 10.";
+}
 function openSettings(setTab, page) {
   try {
     localStorage.setItem("stash.open", page);
@@ -10563,7 +11199,38 @@ const BUCKETS = {
   general: { cat: "gen", kind: "spend", icon: "bag", what: "" },
   fun: { cat: "dine", kind: "spend", icon: "star", what: "for fun" },
 };
+// With enough history the answer replays past stretches (BudgetInsights.decide).
+function answerFromPast(n, cents, bucket, settings, totalCushion) {
+  const kind = bucket === "emergency" ? bucket : ASK_KINDS.need.indexOf(bucket) !== -1 ? "need" : "want";
+  const key = bucket === "food" || bucket === "gas" ? BUCKETS[bucket].cat : null;
+  const v = I.decide(n, cents, kind, key),
+    red = v.verdict === "RED";
+  const tail = "until " + (n.horizon === "pay" ? "payday" : "month end");
+  const no = red ? "v_stash" : "v_need";
+  const [head, why] = {
+    bank: [
+      "v_stash",
+      n.floor > 0 && n.bank >= cents
+        ? "This would drop your bank to " + moneyTight(n.bank - cents) + " and below your " + whole(n.floor) + " floor."
+        : n.bank > 0
+          ? "That is more than the " + whole(n.bank) + " in your bank."
+          : "Your bank has nothing left to spend.",
+    ],
+    cushion: ["v_stash", "Even your safety net of " + whole(totalCushion) + " can't cover this."],
+    net: ["v_safetynet", "Emergencies are what it's for and you'd have " + whole(v.netAfter || 0) + " of cover left."],
+    already: [no, n.pot < 0 ? "You are already " + wholeUp(-n.pot) + " short " + (n.held > 0 ? "of your bills." : tail + ".") : "Even without this your money may not last " + tail + "."],
+    bills: [no, "This leaves you " + wholeUp(-v.left) + " short " + (n.held > 0 ? "of the " + whole(n.held) + " held for bills." : tail + ".")],
+    basics: ["v_stash", "This takes " + wholeUp(-v.after) + " out of your money for " + basicsLike(n) + "."],
+    odds: [red ? "v_stash" : kind === "want" ? "v_pinch" : "v_need", kind === "want" ? lastedLine(n, v.odds, "What's left") : "This leaves " + whole(v.left) + " for everything else " + tail + "."],
+    dent: ["v_pinch", "It fits but drops your safety net below your " + settings.targetRunway + "-month goal."],
+    slow: ["v_pinch", "It fits but eats into the " + whole(n.slow) + " to keep for a slow month."],
+    heads: ["v_spend", "You need it but go easy because " + lastedLine(n, v.odds, "what's left").replace("lasted", "has lasted")],
+    ok: ["v_spend", v.after < 0 ? "Emergencies come first and you still have " + whole(v.left) + " " + tail + "." : lastedLine(n, v.odds, "What's left")],
+  }[v.reason];
+  return { verdict: v.verdict, head: tr(head), why, after: v.after, heads: v.reason === "heads", fine: I.mostYes(n, kind, key), stash: cents <= n.safe ? cents : n.safe };
+}
 function answerFor(n, cents, bucket, settings, savedTotal, totalCushion) {
+  if (n.replay) return answerFromPast(n, cents, bucket, settings, totalCushion);
   const e = n.engine,
     leniency = C.bucketLeniency(bucket);
   const v = C.simpleVerdict(cents, e.left, e.projected, e.perDay, leniency, e.ctx);
@@ -10769,7 +11436,9 @@ function AskSheet({ now, settings, categories, catById, src, savedTotal, totalCu
         , React.createElement('p', { className: "fine",}
           , overCap
             ? "This goes over your " + fmt0(cap) + " a day cap" + (capKey === "_all" ? "." : " for " + catById[capKey].name + ".")
-            : green && a.fine > cents
+            : a.heads && a.fine >= 100
+              ? whole(a.fine) + " or less would be safer."
+              : green && a.fine > cents
               ? "You could go up to " + whole(a.fine) + " " + (b.what ? b.what + " " : "") + "and still be fine."
               : a.fine >= 100
                 ? whole(a.fine) + " or less gets a yes" + (b.what ? " " + b.what : "") + "."
@@ -10925,6 +11594,14 @@ function SimpleHome(p) {
   const act = useRepeatActions(p);
   const placeAct = usePlaceActions(p);
   const tip = useMemo(() => (n.empty ? null : I.tips(src, n)[0]), [src, n]);
+  const plan = useMemo(() => (n.empty ? null : I.plan(src, n)), [src, n]);
+  const planAct = usePlanActions(p);
+  const planDue = I.planDue(settings, n),
+    planKind = nextPlan(plan, settings);
+  const payAct = usePayActions(p),
+    payAsk = PD.ask(p.data.settings, p.found),
+    payChange = PD.changed(p.data.settings, p.found);
+  const netDone = plan && !(settings.savingsGoal > 0) && plan.met > (settings.netStep || 0);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
   // The list below has a "Not due" button on each expected charge.
@@ -10950,20 +11627,28 @@ function SimpleHome(p) {
   const list = [];
   if (!n.empty) {
     // free: the arithmetic behind the big number
+    const basicsPart = n.basics > 0 ? [["Basics", n.basics, "need"]] : [];
     views.free = (
       React.createElement('div', null
         , React.createElement('h2', null
           , n.free < 0
             ? "You are " + wholeUp(-n.free) + " short of your bills" + (n.floor > 0 && n.horizon !== "month" ? " and floor" : "")
-            : whole(n.perDay) + " a day gets you to " + end
+            : n.basicsShort > 0
+              ? "You have " + whole(n.pot) + " for basics until " + end
+              : !n.replay
+                ? whole(n.perDay) + " a day gets you to " + end
+                : n.perDay >= 100
+                  ? whole(n.perDay) + " a day for extras until " + end
+                  : "Nothing extra is free until " + end
         )
         , React.createElement(Split, {
           parts: 
             n.horizon === "month"
-              ? [["Came in", n.monthIn, "stash"], ["Went out", n.monthOut, "spend"], ...(n.held > 0 ? [["Bills", n.held, "bill"]] : [])]
+              ? [["Came in", n.monthIn, "stash"], ["Went out", n.monthOut, "spend"], ...(n.held > 0 ? [["Bills", n.held, "bill"]] : []), ...basicsPart]
               : [
                   ["Bank", Math.max(0, n.bank), "stash"],
                   ...(n.held > 0 ? [["Bills", n.held, "bill"]] : []),
+                  ...basicsPart,
                   ...(n.floor > 0 ? [["Floor", n.floor, "floor"]] : []),
                 ]
           ,}
@@ -10979,11 +11664,8 @@ function SimpleHome(p) {
             )
           );
         })
-        , React.createElement('p', { className: "dim",}
-          , n.horizon === "month"
-            ? "Free is what came in minus what went out" + (n.held > 0 ? " and bills due." : ".")
-            : "Free is your bank minus " + (n.held > 0 ? "bills due" + (n.floor > 0 ? " and your floor." : ".") : n.floor > 0 ? "your floor." : "nothing yet.")
-        )
+        , n.basicsShort > 0 && React.createElement('p', null, "Your usual basics cost about "     , wholeUp(n.basics + n.basicsShort), ".")
+        , n.slow > 0 && n.free >= 100 && React.createElement('p', null, "Try to keep "   , whole(Math.min(n.slow, n.free)), " back in case your next stretch is slow."        )
         , n.free < 0 ? (
           React.createElement('button', { className: "act soft" , onClick: checkBills,}, "Check your bills"
 
@@ -11003,12 +11685,15 @@ function SimpleHome(p) {
       const holding = I.cap(settings, "_all", TODAY);
       const out = n.runsOut && (I.dayDiff(TODAY, n.runsOut) < 7 ? weekday(n.runsOut, true) : shortDay(n.runsOut));
       const today = n.runsOut === TODAY;
+      const hold = n.replay ? n.holdDay : n.perDay; // a cap counts basics too
       list.push(["lasts", n.makesIt ? "stash" : "spend", "down", "Lasts to", n.makesIt ? (n.horizon === "pay" ? "Payday" : "Month end") : today ? "Today" : I.dayDiff(TODAY, n.runsOut) < 7 ? weekday(n.runsOut) : shortDay(n.runsOut)]);
       views.lasts = (
         React.createElement('div', null
-          , React.createElement('h2', null, n.makesIt ? "You make it to " + end : today ? "Nothing is free right now" : "Money runs out " + (I.dayDiff(TODAY, n.runsOut) < 7 ? out : "on " + out))
+          , React.createElement('h2', null, n.makesIt ? (n.odds < 0.8 && n.replay ? "You will likely make it to " : "You make it to ") + end : today ? "Nothing is free right now" : "Money " + (n.replay ? "may run" : "runs") + " out " + (I.dayDiff(TODAY, n.runsOut) < 7 ? out : "on " + out))
           , React.createElement('p', { className: "dim",}
-            , "Your usual " + fmt0(n.pace) + " a day " + (n.end < 0 ? "ends " + wholeUp(-n.end) + " short." : "leaves you " + whole(n.end) + ".")
+            , n.replay
+              ? n.pot > 0 && lastedLine(n, n.odds, "This much")
+              : "Your usual " + fmt0(n.pace) + " a day " + (n.end < 0 ? "ends " + wholeUp(-n.end) + " short." : "leaves you " + whole(n.end) + ".")
           )
           , React.createElement(Beads, { n: n,} )
           , n.makesIt ? (
@@ -11020,9 +11705,9 @@ function SimpleHome(p) {
 
               )
             )
-          ) : n.perDay >= 100 ? (
-            React.createElement('button', { className: "act", onClick: () => setCap("_all", Math.floor(n.perDay / 100) * 100),}, "Hold "
-               , whole(n.perDay), " a day"
+          ) : hold >= 100 ? (
+            React.createElement('button', { className: "act", onClick: () => setCap("_all", Math.floor(hold / 100) * 100),}, "Hold "
+               , whole(hold), " a day"
             )
           ) : (
             React.createElement('button', { className: "act soft" , onClick: checkBills,}, "Check your bills"
@@ -11113,7 +11798,7 @@ function SimpleHome(p) {
   const steps = [];
   if (!hasBank && n.bank == null && !(n.monthIn > 0))
     steps.push(["banks", "bank", "Connect a bank", "Your spending then tracks itself."]);
-  if (!n.freelance && !(settings.paycheck || {}).payDate) steps.push(["plan", "down", "Set your payday", "Every answer then paces to your next check."]);
+  if (!n.freelance && !payAsk && !(settings.paycheck || {}).payDate) steps.push(["plan", "down", "Set your payday", "Every answer then paces to your next check."]);
   if (!(settings.commitments || []).length) steps.push(["bills", "bill", "Add your bills", "Rent and other must-pays get held back first."]);
   if (!(settings.lock && settings.lock.enabled)) steps.push(["privacy", "lock", "Turn on a PIN", "Your balances stay private."]);
 
@@ -11155,7 +11840,7 @@ function SimpleHome(p) {
             , n.free < 0 ? "Short by" : "Free to spend"
             , n.free < 0 ? React.createElement('span', { className: "big neg" ,}, wholeUp(-n.free)) : React.createElement(BigMoney, { cents: n.free,} )
             , React.createElement('span', { className: "hero-note",}
-              , n.horizon === "pay" ? "until " + (n.days < 7 ? weekday(n.payEnd, true) : shortDay(n.payEnd)) : "until " + end
+              , (n.basicsShort > 0 ? whole(n.pot) + " for basics " : "") + (n.horizon === "pay" ? "until " + (n.days < 7 ? weekday(n.payEnd, true) : shortDay(n.payEnd)) : "until " + end)
             )
           )
         )
@@ -11177,7 +11862,22 @@ function SimpleHome(p) {
           , views[shown]
         )
       )
-      , placeAsk ? React.createElement(PlaceCard, { key: placeAsk.key, ask: placeAsk, act: placeAct, start: settings.savingsAnchor ? 0 : settings.savedStart || 0,} ) : tip && React.createElement(TipCard, { key: tip.type + tip.id, ...{ tip, act, stashIt, openRepeats }, safe: n.safe,} )
+      , payAsk ? React.createElement(PayAsk, { key: payAsk.key, m: payAsk, act: payAct,} ) : n.basics > 0 && !settings.basicsSeen ? (
+        React.createElement('section', { className: "g tip swap"  , 'aria-label': "How free to spend works"    ,}
+          , React.createElement(IconChip, { kind: "need", icon: "cart",} )
+          , React.createElement('div', null
+            , React.createElement('h2', null, "Your basics come out first now"     )
+            , React.createElement('p', { className: "dim",}, "We set aside "
+                 , whole(n.basics), " for "  , basicsLike(n), " until "  , end, "."
+            )
+          )
+          , React.createElement('div', { className: "btn-row",}
+            , React.createElement('button', { className: "act", onClick: () => setSetting("basicsSeen", 1),}, "Got it"
+
+            )
+          )
+        )
+      ) : payChange ? React.createElement(PayChanged, { change: payChange, act: payAct,} ) : netDone ? React.createElement(NetReached, { plan: plan, setSetting: setSetting,} ) : placeAsk ? React.createElement(PlaceCard, { key: placeAsk.key, ask: placeAsk, act: placeAct, start: settings.savingsAnchor ? 0 : settings.savedStart || 0,} ) : planDue ? React.createElement(PlanDue, { due: planDue, plan: plan, act: planAct,} ) : planKind ? React.createElement(PlanTip, { key: planKind, kind: planKind, ...{ plan, n }, act: planAct,} ) : tip && React.createElement(TipCard, { key: tip.type + tip.id, ...{ tip, act, stashIt, openRepeats }, safe: n.safe,} )
       , React.createElement('div', null
         , !settings.checklistHidden && steps.length > 0 && (
           React.createElement('section', { 'aria-labelledby': "ck-h",}
@@ -11631,7 +12331,7 @@ function useWidth(start) {
   }, []);
   return [ref, w];
 }
-const PART_SHORT = { free: "Free", floor: "Floor" };
+const PART_SHORT = { free: "Free", floor: "Floor", basics: "Basics" };
 // "Bills" next to "Bills coming up" has to say which one is already paid.
 const partName = (part) => (part.key === "bills" && part.name === "Bills" ? "Bills paid" : part.name);
 const partKind = (part) => (part.kind === "free" ? "stash" : part.kind);
@@ -11791,6 +12491,8 @@ function PartDetail({ part, m, n, panel, close, openAsk, find, setTab, month }) 
     act = n.due.some((d) => d.skip)
       ? ["Check each one", () => (setTab("home"), setTimeout(showComing, 60))]
       : ["Edit bills", () => openSettings(setTab, "bills")];
+  } else if (key === "basics") {
+    line = n.basicsShort > 0 ? "Your usual basics cost " + wholeUp(n.basicsShort) + " more than this." : "This is set aside for " + basicsLike(n) + " until " + horizonEnd(n) + ".";
   } else if (key === "floor") {
     line = "This stays put so you never hit zero.";
     act = ["Change your floor", () => openSettings(setTab, "safety")];
@@ -12082,6 +12784,157 @@ function MoneyMap(p) {
     )
   );
 }
+/* ---- Paychecks found in bank deposits (payday.js). The app asks once. After a
+   yes the amount and payday are worked out from the deposits on every render and
+   never written back. settings.payAuto = { on, key, amount, no }. ---- */
+const SCHED_WORDS = { weekly: "every week", biweekly: "every 2 weeks", semimonthly: "twice a month", monthly: "every month" };
+function usePayActions({ data, found, settings, setSetting, say }) {
+  const saved = data.settings,
+    auto = saved.payAuto || {};
+  const put = (next, msg) => {
+    const was = Object.fromEntries(Object.keys(next).map((k) => [k, saved[k]]));
+    Object.entries(next).forEach(([k, v]) => setSetting(k, v));
+    if (msg) say(msg, () => Object.entries(was).forEach(([k, v]) => setSetting(k, v)));
+  };
+  const no = (key) => ({ ...(auto.no || {}), [key]: 1 });
+  return {
+    use: (m) => {
+      const { [m.key]: _, ...rest } = auto.no || {};
+      put(
+        {
+          paycheck: m.pay,
+          monthlyIncome: m.month,
+          planTs: Date.now(),
+          payAuto: { on: 1, key: m.key, amount: m.pay.amount, no: rest },
+          ...(!m.steady ? { incomeMode: "hourly" } : {}),
+        },
+        "Your payday now updates itself.",
+      );
+    },
+    no: (m) => put({ payAuto: { ...auto, no: no(m.key) } }, "We won't ask about that again."),
+    // keep today's numbers and hand the fields back
+    manual: () => {
+      const { more, ...pay } = settings.paycheck || {};
+      put({ paycheck: pay, payAuto: { ...auto, on: 0, no: no(auto.key) } }, "You set your payday now.");
+    },
+    seen: () => put({ payAuto: { ...auto, amount: found.main.pay.amount } }),
+  };
+}
+const checkLine = (m) => (m.steady ? fmt0(m.pay.amount) : "About " + fmt0(m.pay.amount)) + " " + SCHED_WORDS[m.pay.schedule];
+const nextCheck = (pay) => shortDay(C.payNext(pay, I.addDays(TODAY, 1)));
+function PayAsk({ m, act }) {
+  return (
+    React.createElement('section', { className: "g tip swap"  , 'aria-label': "We found a paycheck"   ,}
+      , React.createElement(IconChip, { kind: "stash", icon: "down",} )
+      , React.createElement('div', null
+        , React.createElement('h2', null, m.name ? "Is " + m.name + " your paycheck?" : "Is this your paycheck?")
+        , React.createElement('p', { className: "dim",}
+          , checkLine(m), ". The next one looks like "      , nextCheck(m.pay), "."
+        )
+      )
+      , React.createElement('div', { className: "btn-row",}
+        , React.createElement('button', { className: "act", onClick: () => act.use(m),}, "Yes it is"
+
+        )
+        , React.createElement('button', { className: "act soft" , onClick: () => act.no(m),}, "No"
+
+        )
+      )
+    )
+  );
+}
+function PayChanged({ change, act }) {
+  return (
+    React.createElement('section', { className: "g tip swap"  , 'aria-label': "Your pay changed"  ,}
+      , React.createElement(IconChip, { kind: "stash", icon: "down",} )
+      , React.createElement('div', null
+        , React.createElement('h2', null, "Your check went "
+             , change.to > change.from ? "up" : "down", " to "  , fmt0(change.to)
+        )
+        , React.createElement('p', { className: "dim",}, "It was "  , fmt0(change.from), " and your plan now uses the new amount."        )
+      )
+      , React.createElement('div', { className: "btn-row",}
+        , React.createElement('button', { className: "act", onClick: act.seen,}, "Got it"
+
+        )
+      )
+    )
+  );
+}
+// What the bank tells us on the Income & payday page.
+function PayAuto({ found, settings, act }) {
+  const no = (settings.payAuto || {}).no || {};
+  return (
+    React.createElement(React.Fragment, null
+      , [found.main].concat(found.more.filter((x) => !no[x.key])).map((m, i) => (
+        React.createElement('div', { className: "field", key: m.key,}
+          , React.createElement('label', null
+            , m.name || "Your paycheck"
+            , React.createElement('span', { className: "f-sub",}
+              , checkLine(m), ". Next is "   , nextCheck(m.pay), "."
+            )
+          )
+          , i > 0 && (
+            React.createElement('button', { className: "btn quiet" , onClick: () => act.no(m), 'aria-label': "Stop counting " + (m.name || "this") + " as pay",}, "Not pay"
+
+            )
+          )
+        )
+      ))
+      , React.createElement('div', { className: "field",}
+        , React.createElement('label', null, "Updates itself"
+           , React.createElement('span', { className: "f-sub",}, "Your bank deposits keep this current."     )
+        )
+        , React.createElement('button', { className: "btn quiet" , onClick: act.manual,}, "Set it myself"
+
+        )
+      )
+    )
+  );
+}
+// The safety net grows a step at a time.
+const stepName = (s) => (s.months === 0 ? "A month of basics" : s.months === 1 ? "A month of everything" : s.months + " months of everything");
+function NetSteps({ plan }) {
+  return (
+    React.createElement('ol', { className: "netsteps", 'aria-label': "Your safety net steps"   ,}
+      , plan.steps.map((s, i) => {
+        const got = i < plan.met,
+          on = i === plan.met;
+        return (
+          React.createElement('li', { key: s.months, className: got ? "got" : on ? "on" : "", 'aria-current': on ? "step" : void 0,}
+            , React.createElement('i', { 'aria-hidden': "true",}, got ? "✓" : i + 1)
+            , React.createElement('span', null
+              , stepName(s)
+              , React.createElement('span', { className: "f-sub",}, got ? "Saved" : on ? fmt0(Math.max(0, plan.saved)) + " of " + fmt0(s.cents) : fmt0(s.cents))
+              , on && (
+                React.createElement('span', { className: "fill", 'aria-hidden': "true",}
+                  , React.createElement('b', { style: { width: Math.max(3, Math.min(100, (plan.saved / s.cents) * 100)) + "%" },} )
+                )
+              )
+            )
+          )
+        );
+      })
+    )
+  );
+}
+function NetReached({ plan, setSetting }) {
+  const s = plan.steps[plan.met - 1];
+  return (
+    React.createElement('section', { className: "g tip swap"  , 'aria-label': "Safety net step reached"   ,}
+      , React.createElement(IconChip, { kind: "stash", icon: "shield",} )
+      , React.createElement('div', null
+        , React.createElement('h2', null, "You saved "  , stepName(s).replace("A month", "a month"))
+        , React.createElement('p', { className: "dim",}, plan.goal ? "Your next step is " + fmt0(plan.goal.cents) + "." : "That is your whole safety net.")
+      )
+      , React.createElement('div', { className: "btn-row",}
+        , React.createElement('button', { className: "act", onClick: () => setSetting("netStep", plan.met),}, "Got it"
+
+        )
+      )
+    )
+  );
+}
 /* ---- Savings places: "is money sent to Fidelity savings?" The rules live in
    BudgetPlaces; what the person said lives in settings.savePlaces ---- */
 function usePlaceActions({ settings, setSetting, say }) {
@@ -12141,6 +12994,124 @@ function PlaceCard({ ask: g, act, start }) {
           , React.createElement('button', { className: "act soft" , onClick: () => yes(),}, "Add it on top"
 
           )
+        )
+      )
+    )
+  );
+}
+/* ---- A plan that fits: a floor and an amount to stash, worked out by
+   BudgetInsights.plan. They are suggestions. Nothing changes until one is
+   tapped and every tap can be undone. What was accepted lives in settings:
+     balanceFloor                   the same setting a person can type
+     savePlan  { cents, from, done }  a reminder each payday. It records nothing
+                                      until the person taps Stash. ---- */
+function usePlanActions({ settings, setSetting, say, stashIt, now: n }) {
+  const set = (key, val, msg) => {
+    const was = settings[key];
+    setSetting(key, val);
+    say(msg, () => setSetting(key, was));
+  };
+  return {
+    floor: (cents) => set("balanceFloor", cents, "Your floor is now " + fmt0(cents) + "."),
+    save: (cents, unit) => set("savePlan", { cents, from: n.period.start }, "We'll remind you each " + unit + "."),
+    stop: () => set("savePlan", null, "Your reminder is off."),
+    hide: (id) => set("tipsOff", { ...(settings.tipsOff || {}), [id]: "9999" }, "You won't see that tip again."),
+    stash: (cents) => {
+      setSetting("savePlan", { ...settings.savePlan, done: n.period.start });
+      stashIt(cents);
+    },
+    skip: () => set("savePlan", { ...settings.savePlan, done: n.period.start }, "Skipped this time."),
+  };
+}
+// "You could reach it in June." or nothing when there is no honest date to give.
+function reachLine(plan, goal, settings, saved) {
+  const rate = (settings.savePlan || {}).cents * plan.checks || settings.monthlySavings || (plan.save || {}).month || 0;
+  const m = I.reach(TODAY, goal, saved, rate);
+  if (!m) return "";
+  return "You could reach it in " + monthLabel(m) + (m.slice(0, 4) === TODAY.slice(0, 4) ? "." : " " + m.slice(0, 4) + ".");
+}
+// The words and the button for each suggestion, shared by Home and settings.
+function planItem(kind, plan, n, act) {
+  if (kind === "floor") {
+    const f = plan.floor;
+    if (f.covered) return { icon: "shield", chip: "floor", title: "Your " + fmt0(f.have) + " floor covers most rough stretches" };
+    if (!f.step) return { icon: "shield", chip: "floor", title: "A " + fmt0(f.target) + " floor would cover most rough stretches", line: "There isn't room for it before " + horizonEnd(n) + " and that's okay." };
+    return {
+      icon: "shield", chip: "floor", go: "Use " + fmt0(f.to), run: () => act.floor(f.to),
+      title: f.to >= f.target ? "A " + fmt0(f.to) + " floor covers most rough stretches" : "Start with a " + fmt0(f.to) + " floor",
+      line: "Free to spend goes from " + whole(n.free) + " to " + whole(f.freeAfter) + ".",
+    };
+  }
+  if (kind === "save") {
+    const s = plan.save;
+    if (!s) return null;
+    if (!s.each) return { icon: "tuck", chip: "stash", title: "Nothing is spare to save right now", line: "That's okay and we'll keep checking." };
+    return { icon: "tuck", chip: "stash", go: "Remind me", run: () => act.save(s.each, plan.unit), title: "You can stash " + fmt0(s.each) + " each " + plan.unit, line: "That still leaves room for bills and a rough stretch." };
+  }
+  return null;
+}
+// The one suggestion worth showing on Home, most protective first.
+function nextPlan(plan, settings) {
+  if (!plan) return null;
+  const off = settings.tipsOff || {};
+  if (!off["plan:floor"] && plan.floor.step && plan.floor.have < plan.floor.target / 2) return "floor";
+  if (!off["plan:save"] && !settings.savePlan && !(settings.monthlySavings > 0) && plan.save && plan.save.each) return "save";
+  return null;
+}
+function PlanTip({ kind, plan, n, act }) {
+  const x = planItem(kind, plan, n, act);
+  return (
+    React.createElement('section', { className: "g tip swap"  , 'aria-label': "A plan that fits"   ,}
+      , React.createElement(IconChip, { kind: x.chip, icon: x.icon,} )
+      , React.createElement('div', null
+        , React.createElement('h2', null, x.title)
+        , React.createElement('p', { className: "dim",}, x.line)
+      )
+      , React.createElement('div', { className: "btn-row",}
+        , React.createElement('button', { className: "act", onClick: x.run,}
+          , x.go
+        )
+        , React.createElement('button', { className: "act soft" , onClick: () => act.hide("plan:" + kind),}, "Hide tip"
+
+        )
+      )
+    )
+  );
+}
+// This payday's stash: the planned amount or as much of it as fits.
+function PlanDue({ due, plan, act }) {
+  return (
+    React.createElement('section', { className: "g tip swap"  , 'aria-label': "Your savings plan"  ,}
+      , React.createElement(IconChip, { kind: "stash", icon: "tuck",} )
+      , React.createElement('div', null
+        , React.createElement('h2', null, "Stash " , fmt0(due.cents), " this "  , plan ? plan.unit : "payday")
+        , React.createElement('p', { className: "dim",}, due.less ? "That is as much of your plan as fits right now." : "This is the plan you set.")
+      )
+      , React.createElement('div', { className: "btn-row",}
+        , React.createElement('button', { className: "act", onClick: () => act.stash(due.cents),}, "Stash "
+           , fmt0(due.cents)
+        )
+        , React.createElement('button', { className: "act soft" , onClick: act.skip,}, "Skip it"
+
+        )
+      )
+    )
+  );
+}
+// The same suggestion inside its settings page.
+function PlanHint({ kind, plan, n, act }) {
+  const x = plan && planItem(kind, plan, n, act);
+  if (!x) return null;
+  return (
+    React.createElement('div', { className: "planhint", role: "group", 'aria-label': "Suggested for you"  ,}
+      , React.createElement(IconChip, { kind: x.chip, icon: x.icon,} )
+      , React.createElement('div', null
+        , React.createElement('b', null, x.title)
+        , x.line && React.createElement('span', { className: "f-sub",}, x.line)
+      )
+      , x.go && (
+        React.createElement('button', { className: "act soft" , onClick: x.run,}
+          , x.go
         )
       )
     )
@@ -13632,6 +14603,7 @@ function Settings(p) {
       window.runReceiptTests && window.runReceiptTests(window.BudgetReceipt, seed.categories),
       window.runSyncTests && window.BudgetSync && window.runSyncTests(window.BudgetSync),
       window.runInsightTests && window.runInsightTests(I, C),
+      window.runPaydayTests && window.runPaydayTests(PD, C, I),
       window.runPlaceTests && window.runPlaceTests(PL, I),
     ].filter(Boolean);
     setCheck({
@@ -13702,6 +14674,8 @@ function Settings(p) {
     : deviceSync.at
       ? (settings.linked ? "Last synced " : "Encrypted copy saved ") + relTime(deviceSync.at)
       : "Not synced from this device yet";
+  const plan = useMemo(() => (now.empty ? null : I.plan(p.src, now)), [p.src, now]);
+  const payAuto = PD.on(p.data.settings, p.found);
   const PAGES = {
     income: {
       title: "Income & payday",
@@ -13709,7 +14683,7 @@ function Settings(p) {
         (settings.incomeMode || "paycheck") === "freelance"
           ? "freelance · paced by your bank"
           : (pay.amount || 0) > 0
-            ? money(pay.amount) + " " + SCHED_LABEL[paySched]
+            ? (payAuto ? fmt0(pay.amount) : money(pay.amount)) + " " + SCHED_LABEL[paySched] + (payAuto ? " · updates itself" : "")
             : (settings.monthlyIncome || 0) > 0
               ? fmt0(settings.monthlyIncome) + "/mo"
               : "off",
@@ -13721,14 +14695,17 @@ function Settings(p) {
           ? fmt0(settings.monthlySavings) +
             "/mo" +
             ((settings.savingsGoal || 0) > 0 ? " \xB7 goal " + fmt0(settings.savingsGoal) : "")
-          : "off",
+          : settings.savePlan
+            ? fmt0(settings.savePlan.cents) + " each " + (now.period.mode === "cycle" ? "payday" : "month")
+            : settings.savingsGoal > 0 || (plan && plan.goal)
+              ? "goal " + fmt0(settings.savingsGoal > 0 ? settings.savingsGoal : plan.goal.cents)
+              : "off",
     },
     safety: {
       title: "Floor & safety net",
       cap:
         ((settings.balanceFloor || 0) > 0 ? fmt0(settings.balanceFloor) + " floor · " : "") +
-        settings.targetRunway +
-        "-month goal",
+        (plan && plan.steps.length ? plan.met + " of " + plan.steps.length + " steps saved" : settings.targetRunway + "-month goal"),
     },
     bills: {
       title: "Bills",
@@ -13767,9 +14744,17 @@ function Settings(p) {
     )
   );
   // ---- front page: the stash itself ----
-  const goal = settings.savingsGoal || 0,
-    left = Math.max(0, goal - savedTotal);
+  // A typed goal wins. Otherwise the goal is the next safety net step.
+  const steps = (plan && plan.steps) || [],
+    own = settings.savingsGoal > 0,
+    goal = own ? settings.savingsGoal : steps.length ? (plan.goal || steps[steps.length - 1]).cents : 0,
+    toward = own ? savedTotal : savedReady,
+    left = Math.max(0, goal - toward);
   const placeAct = usePlaceActions(p);
+  const planAct = usePlanActions(p),
+    savePlan = settings.savePlan,
+    hint = (kind) => React.createElement(PlanHint, { kind: kind, plan: plan, n: now, act: planAct,} );
+  const payAct = usePayActions(p);
   const savePlaces = Object.entries(settings.savePlaces || {}).filter(([k, v]) => v && v.as !== "no" && k.indexOf("r:") !== 0);
   const days = I.covers(savedReady, burn);
   const more = Math.min(2500, now.safe);
@@ -13777,11 +14762,11 @@ function Settings(p) {
     React.createElement('div', null
       , React.createElement('h1', { className: "screen-title",}, "Your stash" )
       , React.createElement('button', { type: "button", className: "hero", onClick: () => setPage("savings"), 'aria-label': "Set aside " + fmt0(savedTotal) + " and change your goal",}
-        , React.createElement(Wave, { level: goal > 0 ? savedTotal / goal : savedTotal > 0 ? 0.35 : 0.06,} )
+        , React.createElement(Wave, { level: goal > 0 ? toward / goal : savedTotal > 0 ? 0.35 : 0.06,} )
         , React.createElement('span', { className: "t",}, "Set aside"
 
           , React.createElement(BigMoney, { cents: savedTotal,} )
-          , React.createElement('span', { className: "hero-note",}, goal > 0 ? (left > 0 ? "of your " + fmt0(goal) + " goal" : "and past your " + fmt0(goal) + " goal") : "Tap to set a goal")
+          , React.createElement('span', { className: "hero-note",}, goal > 0 ? (left > 0 ? (toward < savedTotal ? fmt0(left) + " to go to your " : "of your ") + fmt0(goal) + " goal" : "and past your " + fmt0(goal) + " goal") : "Tap to set a goal")
         )
       )
       , React.createElement('div', { className: "kpis" + (invested > 0 ? " odd" : ""), role: "group", 'aria-label': "Your stash numbers"  ,}
@@ -13863,6 +14848,19 @@ function Settings(p) {
               , React.createElement('option', { value: "freelance",}, "Freelance")
             )
           )
+          , payAuto && React.createElement(PayAuto, { found: p.found, settings: settings, act: payAct,} )
+          , !payAuto && p.found && settings.incomeMode !== "freelance" && (
+            React.createElement('div', { className: "planhint", role: "group", 'aria-label': "Found in your bank"   ,}
+              , React.createElement(IconChip, { kind: "stash", icon: "down",} )
+              , React.createElement('div', null
+                , React.createElement('b', null, p.found.main.name ? "We found pay from " + p.found.main.name : "We found a paycheck")
+                , React.createElement('span', { className: "f-sub",}, checkLine(p.found.main), ".")
+              )
+              , React.createElement('button', { className: "act soft" , onClick: () => payAct.use(p.found.main),}, "Keep it updated"
+
+              )
+            )
+          )
           , (settings.incomeMode || "paycheck") === "freelance" && (
             React.createElement('div', {
               className: "hint",
@@ -13873,7 +14871,7 @@ function Settings(p) {
 
             )
           )
-          , (settings.incomeMode || "paycheck") !== "freelance" && (
+          , !payAuto && (settings.incomeMode || "paycheck") !== "freelance" && (
             React.createElement('div', { className: "field",}
               , React.createElement('label', null
                 , (settings.incomeMode || "paycheck") === "hourly"
@@ -13894,7 +14892,7 @@ function Settings(p) {
               )
             )
           )
-          , (settings.incomeMode || "paycheck") !== "freelance" && (
+          , !payAuto && (settings.incomeMode || "paycheck") !== "freelance" && (
             React.createElement('div', { className: "field",}
               , React.createElement('label', null, "Pay schedule" )
               , React.createElement('select', {
@@ -13913,7 +14911,7 @@ function Settings(p) {
               )
             )
           )
-          , (settings.incomeMode || "paycheck") !== "freelance" && (
+          , !payAuto && (settings.incomeMode || "paycheck") !== "freelance" && (
             React.createElement('div', { className: "field",}
               , React.createElement('label', null, "Next payday"
                  , React.createElement('span', { className: "f-sub",}, "Every answer paces to this day."     )
@@ -13946,6 +14944,19 @@ function Settings(p) {
       )
       , page === "savings" && (
         React.createElement('section', { className: "card setpage" ,}
+          , savePlan ? (
+            React.createElement('div', { className: "field",}
+              , React.createElement('label', null
+                , fmt0(savePlan.cents), " each "  , now.period.mode === "cycle" ? "payday" : "month"
+                , React.createElement('span', { className: "f-sub",}, "Home reminds you and you tap to stash."       )
+              )
+              , React.createElement('button', { className: "btn quiet" , onClick: planAct.stop,}, "Stop"
+
+              )
+            )
+          ) : (
+            !(settings.monthlySavings > 0) && hint("save")
+          )
           , React.createElement('div', { className: "field",}
             , React.createElement('label', null, "Amount per month"
                 , React.createElement('span', { className: "f-sub",}, "This is stashed on the 1st of each month."        )
@@ -13964,14 +14975,19 @@ function Settings(p) {
           )
           , React.createElement('div', { className: "field",}
             , React.createElement('label', null, "Savings goal"
-               , React.createElement('span', { className: "f-sub",}, "The water line fills toward this."     )
+               , React.createElement('span', { className: "f-sub",}, steps.length ? "Leave it blank and it grows as you save." : "The water line fills toward this.")
             )
             , React.createElement(MoneyInput, {
-              key: "sg" + rev,
+              key: "sg" + rev + settings.savingsGoal,
               defaultValue: centsToField(settings.savingsGoal),
-              onBlur: setMoney("savingsGoal"),}
+              placeholder: own || !steps.length ? void 0 : "Automatic",
+              onBlur: (e) => {
+                if (!e.target.value.trim()) return own && setSetting("savingsGoal", 0);
+                setMoney("savingsGoal")(e);
+              },}
             )
           )
+          , plan && left > 0 && React.createElement('p', { className: "fine",}, ((own ? "" : "Your next step is " + fmt0(goal) + ". ") + reachLine(plan, goal, settings, toward)).trim())
           , savePlaces.map(([k, v]) => (
             React.createElement('div', { className: "field", key: k,}
               , React.createElement('label', null
@@ -13987,15 +15003,25 @@ function Settings(p) {
       )
       , page === "safety" && (
         React.createElement('section', { className: "card setpage" ,}
-          , React.createElement('div', { className: "field",}
-            , React.createElement('label', null, "Savings starting point"
-
-              , React.createElement('span', { className: "f-sub",}, "What you had saved before using the app."       )
+          , hint("floor")
+          , (settings.savingsAnchor || {}).cents != null ? (
+            React.createElement('div', { className: "field",}
+              , React.createElement('label', null, "Savings account"
+                 , React.createElement('span', { className: "f-sub",}, "Your bank keeps this current."    )
+              )
+              , React.createElement('b', { className: "num",}, fmt0(settings.savingsAnchor.cents))
             )
-            , React.createElement(MoneyInput, {
-              key: "ss" + rev,
-              defaultValue: centsToField(settings.savedStart),
-              onBlur: setMoney("savedStart"),}
+          ) : (
+            React.createElement('div', { className: "field",}
+              , React.createElement('label', null, "Savings starting point"
+
+                , React.createElement('span', { className: "f-sub",}, "What you had saved before using the app."       )
+              )
+              , React.createElement(MoneyInput, {
+                key: "ss" + rev,
+                defaultValue: centsToField(settings.savedStart),
+                onBlur: setMoney("savedStart"),}
+              )
             )
           )
           , React.createElement('div', { className: "field",}
@@ -14003,14 +15029,21 @@ function Settings(p) {
                , React.createElement('span', { className: "f-sub",}, "Answers keep your bank above this."     )
             )
             , React.createElement(MoneyInput, {
-              key: "bf" + rev,
+              key: "bf" + rev + settings.balanceFloor,
               defaultValue: centsToField(settings.balanceFloor),
               onBlur: setMoney("balanceFloor"),}
             )
           )
+          , steps.length > 0 && (
+            React.createElement(React.Fragment, null
+              , React.createElement('h2', { className: "netsteps-h",}, "Your safety net"  )
+              , React.createElement(NetSteps, { plan: plan,} )
+            )
+          )
           , React.createElement('div', { className: "field",}
-            , React.createElement('label', null, "Safety net goal"
-                , React.createElement('span', { className: "f-sub",}, "How many months your safety net should cover."       )
+            , React.createElement('label', null
+              , steps.length ? "Last step" : "Safety net goal"
+              , React.createElement('span', { className: "f-sub",}, steps.length ? "How many months to end up with." : "How many months your safety net should cover.")
             )
             , React.createElement('input', {
               key: "tr" + rev,
