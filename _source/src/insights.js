@@ -352,10 +352,22 @@
     [/^(help\.)?hbo ?max(\.com)?\b/i, "HBO Max"], [/^apple\.com\/bill\b/i, "Apple Services"],
     [/^(amzn mktp|amazon mktpl?|amzn\.com|amazon\.com\s*\*)/i, "Amazon"], [/^netflix(\.com)?$/i, "Netflix"],
     [/^disney ?plus$/i, "Disney+"], [/^openai\s*\*\s*chatgpt/i, "ChatGPT"],
+    [/^gotinder\b/i, "Tinder"], [/^cash\.app\b/i, "Cash App"],
     [/^uber\s*\*\s*eats/i, "Uber Eats"], [/^uber\s*\*\s*one/i, "Uber One"], [/^uber\s*\*/i, "Uber"], [/^lyft\s*\*/i, "Lyft"],
   ];
   // Card processors that put their own tag in front of the store.
   var VIA = /^(sq|gosq|tst|pst|py|sp|fs|in|bt|eb|pp|ic|wpy|zsk|cke|paypal|google)\s*\*\s*/i;
+  // "Billing.Example.com/Help" is Example. Some brands are only known by the
+  // whole address.
+  var SITE = "(?:[a-z0-9-]+\\.)*([a-z0-9-]+)\\.(?:com|net|org|co|io|ai|app|tv|gg|fm)";
+  var IS_SITE = new RegExp("^" + SITE + "(?:/.*|\\s+[a-z]{2})?$", "i"), ENDS_SITE = new RegExp("^(.*[a-z]{3}.*?)[\\s,*-]+" + SITE + "(?:/\\S*)?$", "i");
+  var WHOLE = /^(booking|hotels|cars|match|chess|care|monday|apartments|rent|stamps|vacations|weather|drugstore)$/i;
+  function unSite(s) {
+    var m = IS_SITE.exec(s);
+    if (!m) return (m = ENDS_SITE.exec(s)) ? unSite(m[1].trim()) : s;
+    if (m[1].replace(/[^a-z]/gi, "").length < 2) return s;
+    return m[1].charAt(0).toUpperCase() + m[1].slice(1) + (WHOLE.test(m[1]) ? ".com" : "");
+  }
   function cleanName(name) {
     var raw = String(name || "").trim(), i;
     for (i = 0; i < KNOWN.length; i++) if (KNOWN[i][0].test(raw)) return KNOWN[i][1];
@@ -368,6 +380,8 @@
       .replace(/\s*#\s*\d{3,}$|\s+\d{5,}$/, "") // a store number
       .replace(/[\s,]+(inc|llc|ltd|corp)\.?$/i, "")
       .replace(/\s+/g, " ").trim();
+    s = unSite(s);
+    for (i = 0; i < KNOWN.length; i++) if (KNOWN[i][0].test(s)) return KNOWN[i][1];
     return (s.match(/[a-z]/gi) || []).length < 2 ? raw : s;
   }
   // What to search Activity for: the name they share, else how they all start.

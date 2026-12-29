@@ -184,11 +184,13 @@
     eq("a food membership is", names(run(monthly("DashPass", [9.99, 9.99, 9.99], 22, "dine")).r.subs), ["DashPass"]);
     eq("a price rise is a tip", up.tips.map(function (t) { return [t.type, t.name, t.cents]; }), [["up", "Tunebox", 200]]);
     eq("an old price rise is not", run(monthly("Tunebox", [9.99, 11.99, 11.99, 11.99, 11.99, 11.99], 22)).tips, []);
-    eq("not for me hides it", run(monthly("Tunebox", [9.99, 9.99, 9.99, 11.99], 22), { tipsOff: { "up:tunebox@999:1199": "9999" } }).tips, []);
+    eq("hide tip hides it", run(monthly("Tunebox", [9.99, 9.99, 9.99, 11.99], 22), { tipsOff: { "up:tunebox@999:1199": "9999" } }).tips, []);
     var vids = monthly("Netflix", [15.49, 15.49, 15.49], "23").concat(monthly("Hulu", [7.99, 7.99, 7.99], "25"));
     [["Sqsp* Worksp", "Squarespace Workspace"], ["Pst*Plaid Inc.", "Plaid"], ["Help.Hbomax.com", "HBO Max"], ["Apple.com/Bill", "Apple Services"],
       ["SQ *Blue Door Cafe", "Blue Door Cafe"], ["TST* Pho House", "Pho House"], ["Amzn Mktp US*2K4AB1", "Amazon"], ["PayPal *Spotify", "Spotify"], ["Google *YouTube Premium", "YouTube Premium"],
       ["Uber *Eats", "Uber Eats"], ["Serato *Dj Suite Sub", "Serato Dj Suite Sub"], ["Corner Market #0423", "Corner Market"], ["City Power 800-555-0100 CA", "City Power"], ["PayPal *Uber *Trip", "Uber"],
+      ["Gotinder.com/Help", "Tinder"], ["GOTINDER.COM/HELP TX", "Tinder"], ["Hulu.com/Bill", "Hulu"], ["Patreon.com/Help San Francisco Ca", "Patreon"], ["Billing.Example.com", "Example"], ["Railway.app", "Railway"],
+      ["Google *Cloud Storage g.co/helppay#", "Cloud Storage"], ["Uber *Trip Help.Uber.com", "Uber"], ["Hotels.com/Trip", "Hotels.com"], ["Tinderbox Cafe", "Tinderbox Cafe"], ["Joe & Co", "Joe & Co"], ["Dr.Smith Dental", "Dr.Smith Dental"],
       // names that are already fine stay exactly as they are
       ["Forever 21", "Forever 21"], ["Lunch #2", "Lunch #2"], ["7-Eleven", "7-Eleven"], ["Amazon Prime", "Amazon Prime"], ["Class of 2026", "Class of 2026"], ["Booking.com", "Booking.com"], ["H&M", "H&M"], ["Café Olé", "Café Olé"],
       ["Asked · Fun", "Asked · Fun"], ["Coffee (est.)", "Coffee (est.)"], ["7*7", "7*7"], ["", ""], [null, ""],

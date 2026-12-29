@@ -48,7 +48,7 @@ function TipCard({ tip: t, act, stashIt, safe, openRepeats }) {
       {label}
     </button>
   );
-  const no = done("Not for me", () => act.hideTip(t));
+  const no = done("Hide tip", () => act.hideTip(t));
   const V = {
     again: () => ["spend", "loop", t.name + " charged you again", "It took " + money(t.cents) + " on " + shortDay(t.date) + " after you planned to cancel.",
       <button className="act" onClick={() => act.see(t.item)}>See the charges</button>, done("I'm keeping it", () => act.keep(t.id))],
