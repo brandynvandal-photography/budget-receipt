@@ -1,6 +1,6 @@
 /* ---- For later: 401(k), IRA and pension money (rules in later.js). It has its
    own card and page and stays out of every other number. The balance comes from
-   the bank. One photo of a pay stub fills in the rest. The photo is read on the
+   the bank. One pay stub, as a photo or a PDF, fills in the rest. It is read on the
    phone and never kept. ---- */
 const SL = window.StashLater;
 // How many checks landed after `from`.
@@ -81,9 +81,9 @@ function LaterCard({ v, onClick }) {
   const line =
     m.state === "gap" ? "Your job could add up to " + fmt0(m.adds) + " more a check."
     : m.state === "full" ? "You get the full match from your job."
-    : v.stale ? "Scan a new pay stub to update this."
+    : v.stale ? "Add a new pay stub to update this."
     : v.gross ? "You put in " + pctText(v.pct) + " of your pay."
-    : "Scan a pay stub to check your match.";
+    : "Add a pay stub to check your match.";
   return (
     <button type="button" className="g latercard" onClick={onClick} aria-label="Money for later">
       <IconChip kind="need" icon="grow" />
@@ -121,10 +121,17 @@ function LaterPage({ p }) {
     if (!file) return;
     setScan({ busy: true, pct: 0 });
     try {
-      const got = SL.readStub(await readPhoto(file, (pct) => setScan({ busy: true, pct }), 2400), TODAY);
-      setScan(got ? { form: got, read: true } : { error: "We couldn't read that one. Try a straight photo in good light or type it in." });
+      const pct = (n) => setScan({ busy: true, pct: n }),
+        stub = (text) => SL.readStub(text, TODAY);
+      const got = /pdf$/i.test(file.type || file.name) ? await readPdf(file, pct, 2400, stub) : stub(await readPhoto(file, pct, 2400));
+      setScan(got ? { form: got, read: true } : { error: "We couldn't find pay on that one. Try another file or type it in." });
     } catch (e) {
-      setScan({ error: "The first scan needs internet to download the reader." });
+      setScan({
+        error:
+          e.message === "password" ? "That PDF has a password. Add a screenshot of it instead."
+          : e.message === "image" ? "We couldn't open that file. Try a photo or a PDF."
+          : "The first one needs internet to download the reader.",
+      });
     }
   };
   const form = scan && scan.form;
@@ -139,7 +146,7 @@ function LaterPage({ p }) {
   );
   const scanBtn = (cls, text) => (
     <label className={cls + " filebtn"}>
-      <input type="file" accept="image/*" onChange={(e) => { read(e.target.files[0]); e.target.value = ""; }} />
+      <input type="file" accept="image/*,application/pdf,.pdf" onChange={(e) => { read(e.target.files[0]); e.target.value = ""; }} />
       {text}
     </label>
   );
@@ -173,13 +180,13 @@ function LaterPage({ p }) {
       ) : (
         <>
           <h2 className="later-h">{v.stale ? "Time for a new pay stub" : v.gross ? "Keep it current" : "Check for free money from your job"}</h2>
-          <p className="dim">{v.gross ? (v.stale ? "Your numbers may be out of date." : "Scan a new pay stub if you change what you put in.") : "One photo or screenshot of your pay stub fills this in."} The photo is read on this device and isn't kept.</p>
+          <p className="dim">{v.gross ? (v.stale ? "Your numbers may be out of date." : "Add a new pay stub if you change what you put in.") : "A photo or PDF of your pay stub fills this in."} It is read on this device and isn't kept.</p>
           {scan && scan.error && <p className="fine" role="alert">{scan.error}</p>}
           {scan && scan.busy ? (
             <p className="fine" role="status">Reading your pay stub{scan.pct ? " " + scan.pct + "%" : ""}…</p>
           ) : (
             <div className="btn-row">
-              {scanBtn(v.gross && !v.stale ? "act soft" : "act", "Scan a pay stub")}
+              {scanBtn(v.gross && !v.stale ? "act soft" : "act", "Add a pay stub")}
               <button className="act soft" onClick={() => setScan({ form: { gross: L.gross || 0, mine: L.mine || 0, job: L.job || 0, found: true } })}>
                 Type it in
               </button>
