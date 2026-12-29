@@ -607,7 +607,7 @@
   function stashLine(p) {
     var byId = indexCats(p.categories), from = addDays(p.today, -180), sums = {}, pts = [], v = p.savedTotal || 0;
     (p.txns || []).forEach(function (t) {
-      if (t.isTransfer || t.date <= from || kindOf(byId[t.categoryId]) !== "stash") return;
+      if (t.isTransfer || t.old || t.date <= from || kindOf(byId[t.categoryId]) !== "stash") return;
       var d = t.date > p.today ? p.today : t.date; // later ones are already in the total
       sums[d] = (sums[d] || 0) + t.amount;
     });

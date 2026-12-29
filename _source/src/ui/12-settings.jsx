@@ -65,6 +65,8 @@ function Settings(p) {
     setSfRole,
     disconnectBank,
     savedTotal,
+    savedReady,
+    invested,
     burn,
     now,
     stashIt,
@@ -112,6 +114,7 @@ function Settings(p) {
       window.runReceiptTests && window.runReceiptTests(window.BudgetReceipt, seed.categories),
       window.runSyncTests && window.BudgetSync && window.runSyncTests(window.BudgetSync),
       window.runInsightTests && window.runInsightTests(I, C),
+      window.runPlaceTests && window.runPlaceTests(PL, I),
     ].filter(Boolean);
     setCheck({
       pass: runs.reduce((n, x) => n + x.pass, 0),
@@ -248,7 +251,9 @@ function Settings(p) {
   // ---- front page: the stash itself ----
   const goal = settings.savingsGoal || 0,
     left = Math.max(0, goal - savedTotal);
-  const days = I.covers(savedTotal, burn);
+  const placeAct = usePlaceActions(p);
+  const savePlaces = Object.entries(settings.savePlaces || {}).filter(([k, v]) => v && v.as !== "no" && k.indexOf("r:") !== 0);
+  const days = I.covers(savedReady, burn);
   const more = Math.min(2500, now.safe);
   const front = (
     <div>
@@ -261,7 +266,7 @@ function Settings(p) {
           <span className="hero-note">{goal > 0 ? (left > 0 ? "of your " + fmt0(goal) + " goal" : "and past your " + fmt0(goal) + " goal") : "Tap to set a goal"}</span>
         </span>
       </button>
-      <div className="kpis" role="group" aria-label="Your stash numbers">
+      <div className={"kpis" + (invested > 0 ? " odd" : "")} role="group" aria-label="Your stash numbers">
         <Kpi
           kind="need"
           icon="star"
@@ -276,6 +281,7 @@ function Settings(p) {
           value={days == null ? "—" : days >= 60 ? (days / 30).toFixed(1) + " mo" : days + (days === 1 ? " day" : " days")}
           onClick={() => setPage("safety")}
         />
+        {invested > 0 && <Kpi kind="stash" icon="grow" label="Invested" value={fmt0(invested)} onClick={() => setPage("savings")} />}
       </div>
       {more >= 500 ? (
         <button type="button" className="ask" onClick={() => stashIt(more)}>
@@ -448,6 +454,17 @@ function Settings(p) {
               onBlur={setMoney("savingsGoal")}
             />
           </div>
+          {savePlaces.map(([k, v]) => (
+            <div className="field" key={k}>
+              <label>
+                {v.name}
+                <span className="f-sub">Transfers here go to {((p.categories || []).find((c) => c.id === v.as) || PL.INVEST).name}.</span>
+              </label>
+              <button className="btn quiet" onClick={() => placeAct.no(k, v.name)} aria-label={"Stop counting " + v.name + " as savings"}>
+                Remove
+              </button>
+            </div>
+          ))}
         </section>
       )}
       {page === "safety" && (

@@ -569,6 +569,7 @@ const ICON_PATHS = {
   down: "M12 5v14M6 13l6 6 6-6",
   swap: "M7 7h12l-3-3M17 17H5l3 3",
   x: "M6 6l12 12M18 6 6 18",
+  grow: "M4 18l5-6 4 3 7-9M15 6h5v5",
   plus: "M12 5v14M5 12h14",
   back: "M9 6h11v12H9l-6-6ZM12 10l4 4M16 10l-4 4",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M16 16l4 4",
@@ -592,7 +593,7 @@ function Icon({ d, size }) {
     </svg>
   );
 }
-const CAT_ICON = { rent: "home", gro: "cart", trans: "car", util: "bolt", ins: "shield", dine: "cup", vac: "plane", emg: "tuck", bills: "bill", gen: "bag" };
+const CAT_ICON = { rent: "home", gro: "cart", trans: "car", util: "bolt", ins: "shield", dine: "cup", vac: "plane", emg: "tuck", inv: "grow", bills: "bill", gen: "bag" };
 const PART_ICON = { free: "tuck", held: "bill", floor: "shield", _stash: "tuck", _un: "tag" };
 const catIcon = (id) => CAT_ICON[id] || PART_ICON[id] || "tag";
 // Category chip: line icon on a tint of its money color.

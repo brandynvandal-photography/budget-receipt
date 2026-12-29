@@ -11,7 +11,10 @@ function Main({
   runSync,
   bootUnlocked,
 }) {
-  const { categories, settings, overrides, sinkingFunds } = data;
+  const { settings, overrides, sinkingFunds } = data;
+  // Investments is added here and not saved, so an older copy of the app on
+  // another device can never sync it away.
+  const categories = useMemo(() => PL.withInvest(data.categories), [data.categories]);
   const lockRec = settings.lock;
   const [locked, setLocked] = useState(() => !bootUnlocked && !!(lockRec && lockRec.enabled));
   useEffect(() => {
@@ -55,7 +58,7 @@ function Main({
   // and deposits come from the bank feed only — plan materializers and
   // current-month plan entries stand down so nothing double-counts
   const bankTruth = !!(data.sfMap && Object.keys(data.sfMap).length);
-  const income = useMemo(() => {
+  const plainIncome = useMemo(() => {
     // Derive, don't store (§4.2): the CURRENT month's plan deposit is computed
     // live from the Income setting on every render. The stored recinc entry
     // still exists for history/sync, but whatever stale amount it carries is
@@ -117,7 +120,7 @@ function Main({
     return out;
   }, [incomeRaw, txnsRaw, settings.monthlyIncome, settings.planTs, data.deleted, data.sfMap]);
   const merchantMap = data.merchantMap || {};
-  const txns = useMemo(() => {
+  const plainTxns = useMemo(() => {
     // Derive, don't store — OUT side (mirror of the income fix): the current
     // month's plan savings and bill instances are computed live from Settings
     // on every render. Stored entries remain for history/sync; whatever stale
@@ -165,6 +168,11 @@ function Main({
     }
     return out;
   }, [txnsRaw, settings.monthlySavings, settings.planTs, data.deleted, categories, data.sfMap]);
+  // What every screen reads: transfers to a savings place shown as stashed.
+  const { txns, income } = useMemo(
+    () => PL.view({ txns: plainTxns, income: plainIncome, places: settings.savePlaces, xferMap: data.xferMap, categories }),
+    [plainTxns, plainIncome, settings.savePlaces, data.xferMap, categories],
+  );
   const simpleMode = true;
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetKind, setSheetKind] = useState(null);
@@ -986,6 +994,7 @@ function Main({
       bankTs = 0,
       haveBank = false;
     let save = 0,
+      saveInv = 0, // the invested part
       saveTs = 0,
       haveSave = false;
     sfBal.forEach((b) => {
@@ -1002,6 +1011,7 @@ function Main({
       if (roles[b.account] === "save") {
         haveSave = true;
         save += cents;
+        if (cents > 0 && PL.investAccount(b.account)) saveInv += cents;
         saveTs = Math.max(saveTs, ts);
       }
     });
@@ -1015,7 +1025,7 @@ function Main({
     // update on a newer reading OR when the live total changed (e.g. a
     // disconnect lowered it) — so the balance never stays stuck high.
     const upB = haveBank && (bankTs > (curB._ts || 0) || bank !== curB.cents);
-    const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents);
+    const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents || saveInv !== (curS.inv || 0));
     if (!upB && !upS) return;
     setData((d) => ({
       ...d,
@@ -1034,6 +1044,7 @@ function Main({
           ? {
               savingsAnchor: {
                 cents: save,
+                inv: saveInv,
                 asOf: iso(saveTs || Date.now()),
                 _ts: Math.max(saveTs, curS._ts || 0),
               },
@@ -2079,37 +2090,29 @@ function Main({
     [txns, categories, statsMonths, asOf],
   );
   const avgIncome = useMemo(() => C.trailingAverage(deposits, 3), [deposits]);
-  const savingIds = useMemo(() => {
-    const m = {};
-    categories.forEach((c) => {
-      if (c.class === "SAVING") m[c.id] = 1;
-    });
-    return m;
-  }, [categories]);
-  const savedTotal = useMemo(() => {
-    // source-of-truth mode: when a savings anchor exists (auto-set from
-    // mapped bank balances, e.g. Fidelity), Saved up = that truth plus any
-    // set-asides logged AFTER it — mirroring how availableNow treats the
-    // bank anchor. Without one, the original savedStart math applies.
-    const anch = settings.savingsAnchor;
-    if (anch && anch.cents != null) {
-      const after = (t) =>
-        !String(t.id || "").startsWith("rec") &&
-        !String(t.id || "").startsWith("sf-") &&
-        (createdAt(t) > (anch._ts || 0) || t.date > anch.asOf);
-      return (
-        anch.cents +
-        txns.reduce(
-          (sum, t) => (!t.isTransfer && savingIds[t.categoryId] && after(t) ? sum + t.amount : sum),
-          0,
-        )
-      );
-    }
-    return (
-      (settings.savedStart || 0) +
-      txns.reduce((sum, t) => (!t.isTransfer && savingIds[t.categoryId] ? sum + t.amount : sum), 0)
-    );
-  }, [txns, savingIds, settings.savedStart, settings.savingsAnchor]);
+  // What is set aside: a synced savings balance when there is one (plus what
+  // was logged after it), else the starting amount plus every entry. The
+  // invested part counts as saved but not as money to live on.
+  const { total: savedTotal, ready: savedReady, invested } = useMemo(
+    () =>
+      PL.saved({
+        txns,
+        categories,
+        settings,
+        places: settings.savePlaces,
+        connected: PL.connected(settings.bankLinks, data.sfMap),
+        // plan and bank rows are already inside a synced balance
+        after: (t) =>
+          !String(t.id || "").startsWith("rec") &&
+          !String(t.id || "").startsWith("sf-") &&
+          (createdAt(t) > (settings.savingsAnchor._ts || 0) || t.date > settings.savingsAnchor.asOf),
+      }),
+    [txns, categories, settings.savedStart, settings.savingsAnchor, settings.savePlaces, settings.bankLinks, data.sfMap],
+  );
+  const placeAsk = useMemo(
+    () => PL.ask({ txns: txnsRaw, income: incomeRaw, places: settings.savePlaces, xferMap: data.xferMap, categories, since: I.addDays(TODAY, -120) }),
+    [txnsRaw, incomeRaw, settings.savePlaces, data.xferMap, categories],
+  );
   const anchor = settings.bankAnchor;
   const availableNow = useMemo(() => {
     if (!anchor) return null;
@@ -2127,7 +2130,7 @@ function Main({
     const outflow = txns.reduce((sum, t) => (!t.isTransfer && affects(t) ? sum + t.amount : sum), 0);
     return anchor.cents + inflow - outflow;
   }, [anchor, income, txns]);
-  const totalCushion = (availableNow != null ? availableNow : settings.liquidCushion) + savedTotal;
+  const totalCushion = (availableNow != null ? availableNow : settings.liquidCushion) + savedReady;
   // "Safety net — if income stopped": how many months your cushion (bank +
   // savings) would cover real spending. Honest cushion ÷ average monthly spend
   // — nothing else. (The old safetyNetMonths shrank this by your current income
@@ -2137,8 +2140,8 @@ function Main({
   const runway = burn > 0 ? totalCushion / burn : totalCushion > 0 ? Infinity : 0;
   // The one set of numbers Home, the ask sheet and the Map all read.
   const src = useMemo(
-    () => ({ today: TODAY, txns, income, settings, categories, availableNow, savedTotal, totalCushion, burn }),
-    [txns, income, settings, categories, availableNow, savedTotal, totalCushion, burn],
+    () => ({ today: TODAY, txns, income, settings, categories, availableNow, savedTotal, savedReady, invested, totalCushion, burn }),
+    [txns, income, settings, categories, availableNow, savedTotal, savedReady, invested, totalCushion, burn],
   );
   const now = useMemo(() => I.now(src), [src]);
   const suggestions = useMemo(() => {
@@ -2299,7 +2302,10 @@ function Main({
   // them; stamped ones (all new deletes) are honored forever.
   const stone = (id) => id + "@" + Date.now();
   const deleteTxn = (txnId, quiet) => {
-    const entry = txns.find((t) => t.id === txnId) || txnsRaw.find((t) => t.id === txnId);
+    const shown = txns.find((t) => t.id === txnId);
+    if (shown && shown.back) return deleteIncome(txnId); // a deposit shown as money taken back out
+    // undo must bring back the entry as saved, not as shown
+    const entry = txnsRaw.find((t) => t.id === txnId) || shown;
     const tomb = stone(txnId);
     if (entry && !quiet) {
       setBulkPrompt(null);
@@ -2663,6 +2669,9 @@ function Main({
     month: effMonth,
     setMonth,
     savedTotal,
+    savedReady,
+    invested,
+    placeAsk,
     totalCushion,
     availableNow,
     allMonths,

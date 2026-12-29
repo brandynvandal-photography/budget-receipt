@@ -146,6 +146,7 @@ button.hero:active{transform:scale(.98)}
 @keyframes wave{to{transform:translateX(-50%)}}
 .kpis{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:20px 0;animation:bob 6s ease-in-out infinite alternate} /* floats as one so the buttons stay lined up */
 .kpis>span{min-width:0;display:grid}
+.kpis.odd>span:last-child{grid-column:1/-1}
 @keyframes bob{from{transform:translateY(-3px)}to{transform:translateY(4px)}}
 .kpi{display:grid;grid-template-columns:42px minmax(0,1fr);gap:11px;align-items:center;width:100%;min-height:62px;padding:9px 14px 9px 10px;border:0;border-radius:99px;text-align:left;
   background:linear-gradient(rgb(var(--c)/.2),rgb(var(--c)/.2)),var(--glass);box-shadow:inset 0 0 0 1px var(--rim),0 14px 30px rgb(var(--c)/.26);
@@ -3545,7 +3546,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   function stashLine(p) {
     var byId = indexCats(p.categories), from = addDays(p.today, -180), sums = {}, pts = [], v = p.savedTotal || 0;
     (p.txns || []).forEach(function (t) {
-      if (t.isTransfer || t.date <= from || kindOf(byId[t.categoryId]) !== "stash") return;
+      if (t.isTransfer || t.old || t.date <= from || kindOf(byId[t.categoryId]) !== "stash") return;
       var d = t.date > p.today ? p.today : t.date; // later ones are already in the total
       sums[d] = (sums[d] || 0) + t.amount;
     });
@@ -3792,11 +3793,278 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   root.runInsightTests = runInsightTests;
 })(typeof globalThis !== "undefined" ? globalThis : this);
 </script>
+<script>/* =====================================================================
+   PLACES: money sent to savings and investment companies.
+   The bank only shows "Fid Bkg Svc Llc $200". Once the person says that
+   place is savings, every transfer there counts as stashed and money
+   coming back lowers the stash.
+
+   Nothing here is stored on an entry. `view` works out how entries are
+   SHOWN from settings.savePlaces, so an answer covers past and future
+   transfers, undo is one settings write and sync stays simple.
+
+     settings.savePlaces = { key: { as, name, at, from? } }
+       key   "fidelity" (known place), "l:<label>" or "r:<entry id>"
+       as    a savings category id, or "no" for "not savings"
+       from  entries before this date are already in the starting amount
+   Pure functions, no DOM. Money is integer cents.
+   ===================================================================== */
+(function (root) {
+  "use strict";
+  var INVEST = { id: "inv", name: "Investments", class: "SAVING", carryover: "ACCUMULATE", icon: "📈" };
+  // key, name, how banks write it, look-alikes to leave alone
+  var KNOWN = [
+    ["fidelity", "Fidelity", /\bfidelity\b|\bfid bkg\b/i, /fidelity (national|bank|life|title|security|guaranty)/i],
+    ["vanguard", "Vanguard", /\bvanguard\b/i, /vanguard (cleaning|rental|car|security)/i],
+    ["schwab", "Schwab", /\bschwab\b/i],
+    ["robinhood", "Robinhood", /\brobinhood\b/i],
+    ["etrade", "E*TRADE", /\be\W?trade\b/i],
+    ["merrill", "Merrill", /\bmerrill\b/i],
+    ["betterment", "Betterment", /\bbetterment\b/i],
+    ["wealthfront", "Wealthfront", /\bwealthfront\b/i],
+    ["acorns", "Acorns", /\bacorns\b/i],
+    ["webull", "Webull", /\bwebull\b/i],
+    ["m1", "M1 Finance", /\bm1 finance\b/i],
+    ["trowe", "T. Rowe Price", /\bt\.? ?rowe\b/i],
+    ["ibkr", "Interactive Brokers", /\binteractive brokers\b|\bibkr\b/i],
+    ["treasury", "TreasuryDirect", /\btreasury ?direct\b/i],
+    ["tiaa", "TIAA", /\btiaa\b/i],
+    ["sofi", "SoFi Invest", /\bsofi (invest|securities)\b/i],
+    ["ally", "Ally Invest", /\bally invest\b/i],
+    ["coinbase", "Coinbase", /\bcoinbase\b/i, /coinbase one\b/i],
+  ];
+  // Charges and pay from those companies are not money being saved.
+  var OTHER = /\b(fees?|subscription|card|visa|mastercard|rewards?|gold|premium|loan|mortgage|insurance|payroll|salary|paycheck|bonus|direct dep\w*|dir dep\w*)\b/i;
+  // Labels shared by unrelated payments: an answer covers that entry only.
+  var SHARED = /\b(zelle|venmo|cash ?app|paypal|apple cash|pay anyone|western union|moneygram|atm|withdrawal|cash out|check|bill ?pay)\b/i;
+  var PLAIN = /^((online|internet|mobile|ach|web|bank|external|internal|electronic|transfer|xfer|to|from|deposit|debit|credit|payment|pmt|wire|withdraw) ?)+$/;
+  var SAVE_ACCOUNT = /fidelity|vanguard|schwab|robinhood|e\W?trade|merrill|betterment|wealthfront|acorns|webull|coinbase|invest|brokerage|\b40[13]\s?\(?[kb]?\)?\b|\bira\b|roth|\bhsa\b|retire/i;
+
+  function norm(s) { return String(s || "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim(); }
+  var seen = {};
+  function known(label) {
+    var s = String(label || "");
+    if (seen[s] !== undefined) return seen[s];
+    var hit = null;
+    if (!OTHER.test(s)) for (var i = 0; i < KNOWN.length && !hit; i++) {
+      var k = KNOWN[i];
+      if (k[2].test(s) && !(k[3] && k[3].test(s))) hit = { key: k[0], name: k[1], known: true };
+    }
+    return (seen[s] = hit);
+  }
+  // What an answer about this entry covers.
+  function keyOf(label, id) {
+    var k = known(label), n = norm(label);
+    if (k) return k;
+    return n.length < 3 || SHARED.test(label) || PLAIN.test(n) ? { key: "r:" + id, one: true } : { key: "l:" + n };
+  }
+  function withInvest(categories) {
+    var list = categories || [];
+    return list.some(function (c) { return c.id === INVEST.id; }) ? list : list.concat([INVEST]);
+  }
+  function savingIds(categories) {
+    var m = {};
+    (categories || []).forEach(function (c) { if (c.class === "SAVING") m[c.id] = 1; });
+    return m;
+  }
+  // Entries as the app should count them. Returns the same arrays when no
+  // entry is affected so nothing downstream recalculates.
+  function view(p) {
+    var V = p.places || {}, keep = p.xferMap || {}, save = savingIds(p.categories), touched = false, back = [];
+    var answer = function (label, id) {
+      var k = known(label), key = V["r:" + id] ? "r:" + id : k ? k.key : "l:" + norm(label), v = V[key];
+      return { key: key, known: !!k, v: v && v.as !== "no" ? v : null };
+    };
+    var as = function (v) { return save[v.as] ? v.as : INVEST.id; };
+    var old = function (v, date) { return v.from && date < v.from ? 1 : 0; };
+    var txns = (p.txns || []).map(function (t) {
+      if (!t || !t.account || t.billCovered) return t;
+      var a = answer(t.merchant, t.id);
+      if (a.v) {
+        touched = true;
+        return Object.assign({}, t, { isTransfer: 0, categoryId: as(a.v), place: a.key, old: old(a.v, t.date) });
+      }
+      // Nobody has said yet, so it is neither spending nor savings.
+      if (a.known && !t.isTransfer && keep[norm(t.merchant)] !== "keep" && (t.categoryId == null || t.categoryId === "gen")) {
+        touched = true;
+        return Object.assign({}, t, { isTransfer: 1, categoryId: null });
+      }
+      return t;
+    });
+    var income = (p.income || []).filter(function (e) {
+      if (!e || !e.account) return true;
+      var a = answer(e.source, e.id);
+      if (!a.v) return true;
+      touched = true;
+      back.push(Object.assign({}, e, {
+        merchant: e.source, amount: -e.amount, isTransfer: 0, categoryId: as(a.v), place: a.key, old: old(a.v, e.date), back: 1,
+      }));
+      return false;
+    }).map(function (e) {
+      if (!e || !e.account || e.isTransfer || keep[norm(e.source)] === "keep" || !known(e.source)) return e;
+      touched = true;
+      return Object.assign({}, e, { isTransfer: 1 });
+    });
+    return touched ? { txns: txns.concat(back), income: income } : { txns: p.txns || [], income: p.income || [] };
+  }
+  // The place worth asking about: recent money out, not answered yet.
+  function ask(p) {
+    var V = p.places || {}, keep = p.xferMap || {}, save = savingIds(p.categories), sums = {};
+    (p.txns || []).forEach(function (t) {
+      if (!t || !t.account || t.billCovered || !(t.amount > 0) || save[t.categoryId]) return;
+      var k = known(t.merchant);
+      if (!k || V[k.key] || V["r:" + t.id] || keep[norm(t.merchant)] === "keep") return;
+      var g = sums[k.key] || (sums[k.key] = { key: k.key, name: k.name, cents: 0, times: 0, last: t.date });
+      g.cents += t.amount; g.times++;
+      if (t.date > g.last) g.last = t.date;
+    });
+    // Money that already came back is part of the same history.
+    (p.income || []).forEach(function (e) {
+      var k = e && e.account && known(e.source), g = k && sums[k.key];
+      if (g && (!g.end || e.date > g.end)) g.end = e.date;
+    });
+    return Object.keys(sums).map(function (k) { return sums[k]; })
+      .filter(function (g) { return g.last >= p.since; })
+      .map(function (g) { return Object.assign(g, { end: g.end > g.last ? g.end : g.last }); })
+      .sort(function (a, b) { return b.cents - a.cents; })[0] || null;
+  }
+  // Savings accounts already connected: their balance includes the transfers.
+  function connected(links, roles) {
+    var m = {};
+    (links || []).forEach(function (l) {
+      var bank = (l.institution && l.institution.name) || "";
+      (l.accounts || []).forEach(function (a) {
+        var k = a && (roles || {})[a.name] === "save" && (known(a.name) || known(bank));
+        if (k) m[k.key] = 1;
+      });
+    });
+    return m;
+  }
+  // What is set aside, and how much of it is invested. `after(t)` says a hand
+  // written entry is newer than the synced savings balance.
+  function saved(p) {
+    var s = p.settings || {}, save = savingIds(p.categories), anchor = s.savingsAnchor, live = !!(anchor && anchor.cents != null);
+    var cash = 0, inv = 0, places = {};
+    if (live) { inv = Math.min(anchor.inv || 0, Math.max(0, anchor.cents)); cash = anchor.cents - inv; }
+    else cash = s.savedStart || 0;
+    var add = function (cat, cents) { if (cat === INVEST.id) inv += cents; else cash += cents; };
+    (p.txns || []).forEach(function (t) {
+      if (t.isTransfer || !save[t.categoryId]) return;
+      if (!t.place) { if (!live || p.after(t)) add(t.categoryId, t.amount); return; }
+      // Behind a synced balance only a named place that is not connected is new money.
+      if (live && (/^[lr]:/.test(t.place) || (p.connected || {})[t.place])) return;
+      if (t.old) {
+        // Already inside the starting amount, so it only moves between the two.
+        if (!live && t.categoryId === INVEST.id) { inv += t.amount; cash -= t.amount; }
+        return;
+      }
+      var g = places[t.place] || (places[t.place] = { cat: t.categoryId, sum: 0 });
+      g.sum += t.amount;
+    });
+    // Taking out more than we saw go in means it was there before: not a debt.
+    Object.keys(places).forEach(function (k) {
+      var g = places[k], v = (p.places || {})[k];
+      add(g.cat, v && v.from ? g.sum : Math.max(0, g.sum));
+    });
+    if (inv < 0) { cash += inv; inv = 0; }
+    if (cash < 0 && inv > 0) { inv += cash; cash = 0; if (inv < 0) { cash = inv; inv = 0; } }
+    return { total: cash + inv, ready: cash, invested: inv };
+  }
+
+  root.BudgetPlaces = {
+    INVEST: INVEST, known: known, keyOf: keyOf, norm: norm, withInvest: withInvest, view: view, ask: ask,
+    connected: connected, saved: saved, investAccount: function (name) { return SAVE_ACCOUNT.test(name || ""); },
+  };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
+<script>/* Money sent to savings and investment places. */
+(function (root) {
+  root.runPlaceTests = function (P, I) {
+    var log = [], pass = 0, fail = 0;
+    var eq = function (name, got, want) {
+      var ok = JSON.stringify(got) === JSON.stringify(want);
+      ok ? pass++ : fail++;
+      log.push([ok ? "pass" : "fail", name + (ok ? "" : " got " + JSON.stringify(got) + " want " + JSON.stringify(want))]);
+    };
+    var cats = P.withInvest([{ id: "gro", class: "NEED" }, { id: "gen", class: "WANT" }, { id: "emg", class: "SAVING" }]);
+    var id = 0;
+    var out = function (label, dollars, more) { return Object.assign({ id: "sf-" + ++id, date: "2026-11-10", amount: dollars * 100, categoryId: "gen", merchant: label, account: "Checking" }, more); };
+    var inn = function (label, dollars, more) { return Object.assign({ id: "sf-" + ++id, date: "2026-11-12", amount: dollars * 100, source: label, account: "Checking" }, more); };
+    var yes = { fidelity: { as: "inv", name: "Fidelity" } };
+    var run = function (o) {
+      var v = P.view(Object.assign({ categories: cats, income: [], txns: [] }, o));
+      v.saved = P.saved({ txns: v.txns, categories: cats, settings: o.settings, places: o.places, connected: o.connected, after: o.after || function () { return true; } });
+      return v;
+    };
+    var short = function (s) { return [s.total / 100, s.ready / 100, s.invested / 100]; };
+
+    [["Fidelity Investments Transfer", "fidelity"], ["FID BKG SVC LLC MONEYLINE", "fidelity"], ["Fid Bkg Svc Llc", "fidelity"], ["SCHWAB BROKERAGE MONEYLINK", "schwab"], ["VANGUARD BUY INVESTMENT", "vanguard"], ["Robinhood Funds", "robinhood"], ["E*TRADE ACH", "etrade"], ["Coinbase.com", "coinbase"], ["ACH Debit Fidelity", "fidelity"],
+      // look-alikes, charges and pay
+      ["Fidelity National Title", null], ["Fidelity Bank Mortgage", null], ["Robinhood Gold", null], ["Robinhood Card Payment", null], ["Acorns Subscription", null], ["Coinbase One", null], ["Fidelity Investments Payroll", null], ["Corner Market", null], ["Trade Joes", null], ["", null], [null, null],
+    ].forEach(function (x) { var k = P.known(x[0]); eq("place " + x[0], k ? k.key : null, x[1]); });
+    eq("a shared label covers one entry", [P.keyOf("Venmo", "a").key, P.keyOf("Online Transfer 12", "b").key, P.keyOf("Zelle To Sam", "c").key], ["r:a", "r:b", "r:c"]);
+    eq("a named label covers every entry", P.keyOf("Harbor Credit Union 881", "a").key, "l:harbor credit union");
+    eq("investments is added once", P.withInvest(cats).length, cats.length);
+    eq("emergency fund stays the first savings category", cats.find(function (c) { return c.class === "SAVING"; }).id, "emg");
+
+    var none = { txns: [out("Corner Market", 20, { categoryId: "gro" })], income: [inn("Payroll", 900)] };
+    var same = run(none);
+    eq("nothing to do returns the same lists", [same.txns === none.txns, same.income === none.income], [true, true]);
+
+    var a = run({ txns: [out("Fid Bkg Svc Llc Moneyline", 200)], income: [inn("Fid Bkg Svc Llc Moneyline", 50)] });
+    eq("before an answer it is not spending", a.txns[0].isTransfer, 1);
+    eq("before an answer it is not income", a.income[0].isTransfer, 1);
+    eq("before an answer nothing is saved", a.saved.total, 0);
+    eq("a transfer the person already counted is left alone", run({ txns: [out("Fidelity Transfer", 20)], xferMap: { "fidelity transfer": "keep" } }).txns[0].isTransfer, undefined);
+    eq("a transfer already filed as savings still counts", short(run({ txns: [out("Fidelity Transfer", 20, { categoryId: "emg" })] }).saved), [20, 20, 0]);
+
+    var raw = { txns: [out("Fid Bkg Svc Llc", 200), out("Fidelity Transfer", 100, { isTransfer: 1, categoryId: null })], income: [inn("Fidelity Transfer", 50)], places: yes };
+    var before = JSON.stringify(raw), b = run(raw);
+    eq("yes counts every label for the place", b.txns.map(function (t) { return [t.categoryId, t.isTransfer, t.amount]; }), [["inv", 0, 20000], ["inv", 0, 10000], ["inv", 0, -5000]]);
+    eq("money coming back is not income", b.income.length, 0);
+    eq("money coming back lowers savings", short(b.saved), [250, 0, 250]);
+    eq("saved entries are never changed", JSON.stringify(raw), before);
+    eq("no leaves it out", run({ txns: [out("Fidelity Transfer", 20)], places: { fidelity: { as: "no" } } }).txns[0].isTransfer, 1);
+    eq("one entry can be marked alone", run({ txns: [out("Venmo", 20, { id: "x1" }), out("Venmo", 30, { id: "x2" })], places: { "r:x1": { as: "emg" } } }).txns.map(function (t) { return t.categoryId; }), ["emg", "gen"]);
+    eq("a category that is gone falls back to investments", run({ txns: [out("Fidelity", 20)], places: { fidelity: { as: "zzz" } } }).txns[0].categoryId, "inv");
+    eq("a covered bill is left alone", run({ txns: [out("Fidelity", 20, { billCovered: 1 })], places: yes }).txns[0].categoryId, "gen");
+    eq("a hand written entry is left alone", run({ txns: [out("Fidelity", 20, { account: undefined })], places: yes }).txns[0].categoryId, "gen");
+
+    var start = { savedStart: 100000 };
+    eq("added on top of the starting amount", short(run({ txns: [out("Fidelity", 200)], places: yes, settings: start }).saved), [1200, 1000, 200]);
+    var inside = { fidelity: { as: "inv", from: "2026-11-11" } };
+    eq("already in the starting amount", short(run({ txns: [out("Fidelity", 200), out("Fidelity", 40, { date: "2026-11-20" })], places: inside, settings: start }).saved), [1040, 800, 240]);
+    eq("a withdrawal from the starting amount counts", short(run({ income: [inn("Fidelity", 300)], places: inside, settings: start }).saved), [700, 700, 0]);
+    eq("taking out more than we saw is not a debt", short(run({ txns: [out("Fidelity", 100)], income: [inn("Fidelity", 500)], places: yes, settings: start }).saved), [1000, 1000, 0]);
+
+    var bal = { savingsAnchor: { cents: 500000, inv: 300000 } };
+    eq("a connected place is counted once", short(run({ txns: [out("Fidelity", 200)], places: yes, settings: bal, connected: { fidelity: 1 } }).saved), [5000, 2000, 3000]);
+    eq("a place that is not connected adds to a synced balance", short(run({ txns: [out("Fidelity", 200)], places: yes, settings: bal, connected: {} }).saved), [5200, 2000, 3200]);
+    eq("an unknown savings label waits for the balance", short(run({ txns: [out("Harbor Savings", 200)], places: { "l:harbor savings": { as: "emg" } }, settings: bal }).saved), [5000, 2000, 3000]);
+    eq("an older hand entry is inside the balance", short(run({ txns: [out("Stashed", 25, { account: undefined, categoryId: "emg" })], settings: bal, after: function () { return false; } }).saved), [5000, 2000, 3000]);
+    eq("connected reads account and bank names", P.connected([{ institution: { name: "Fidelity" }, accounts: [{ name: "Individual" }, { name: "Cash" }] }, { institution: { name: "Chime" }, accounts: [{ name: "Chime Savings" }] }], { "Individual": "save", "Cash": "bank", "Chime Savings": "save" }), { fidelity: 1 });
+    eq("investment accounts by name", ["Fidelity Brokerage", "Roth IRA", "401(k)", "HSA", "Chime Savings", "High Yield Savings", "CD"].map(P.investAccount), [true, true, true, true, false, false, false]);
+
+    var q = { categories: cats, since: "2026-10-01", txns: [out("Fidelity", 200), out("Fid Bkg Svc", 100), out("Robinhood", 50), out("Schwab", 900, { date: "2026-01-01" })] };
+    var g = P.ask(q);
+    eq("asks about the biggest recent place", [g.key, g.cents, g.times], ["fidelity", 30000, 2]);
+    eq("knows when money last moved either way", P.ask(Object.assign({}, q, { income: [inn("Fidelity", 5)] })).end, "2026-11-12");
+    eq("asks about the next one after an answer", P.ask(Object.assign({}, q, { places: yes })).key, "robinhood");
+    eq("does not ask twice", P.ask(Object.assign({}, q, { places: { fidelity: { as: "no" }, robinhood: { as: "no" } } })), null);
+
+    // the numbers people see
+    var counted = run({ txns: [out("Fidelity", 200, { date: "2026-10-10" }), out("Fidelity", 200, { date: "2026-11-10" }), out("Fidelity", 200, { date: "2026-09-10" })], places: yes });
+    eq("a savings transfer is never a subscription", I.series({ txns: counted.txns, categories: cats, today: "2026-11-14", settings: {} }).length, 0);
+    return { pass: pass, fail: fail, log: log };
+  };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
 <script>/* app UI (compiled from src/ui/*.jsx) */
 /* app UI (precompiled from JSX) */
 const { useState, useEffect, useMemo, useCallback, useRef, Component } = React;
 const C = window.BudgetCore;
 const I = window.BudgetInsights;
+const PL = window.BudgetPlaces;
 const SEED = window.BudgetSeed;
 const STORE = window.BudgetStorage;
 const SCHEMA_VERSION = 13;
@@ -4004,7 +4272,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.54";
+const BUILD_ID = "2026-12-29.55";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -4977,6 +5245,7 @@ const ICON_PATHS = {
   down: "M12 5v14M6 13l6 6 6-6",
   swap: "M7 7h12l-3-3M17 17H5l3 3",
   x: "M6 6l12 12M18 6 6 18",
+  grow: "M4 18l5-6 4 3 7-9M15 6h5v5",
   plus: "M12 5v14M5 12h14",
   back: "M9 6h11v12H9l-6-6ZM12 10l4 4M16 10l-4 4",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M16 16l4 4",
@@ -5000,7 +5269,7 @@ function Icon({ d, size }) {
     )
   );
 }
-const CAT_ICON = { rent: "home", gro: "cart", trans: "car", util: "bolt", ins: "shield", dine: "cup", vac: "plane", emg: "tuck", bills: "bill", gen: "bag" };
+const CAT_ICON = { rent: "home", gro: "cart", trans: "car", util: "bolt", ins: "shield", dine: "cup", vac: "plane", emg: "tuck", inv: "grow", bills: "bill", gen: "bag" };
 const PART_ICON = { free: "tuck", held: "bill", floor: "shield", _stash: "tuck", _un: "tag" };
 const catIcon = (id) => CAT_ICON[id] || PART_ICON[id] || "tag";
 // Category chip: line icon on a tint of its money color.
@@ -7032,7 +7301,10 @@ function Main({
   runSync,
   bootUnlocked,
 }) {
-  const { categories, settings, overrides, sinkingFunds } = data;
+  const { settings, overrides, sinkingFunds } = data;
+  // Investments is added here and not saved, so an older copy of the app on
+  // another device can never sync it away.
+  const categories = useMemo(() => PL.withInvest(data.categories), [data.categories]);
   const lockRec = settings.lock;
   const [locked, setLocked] = useState(() => !bootUnlocked && !!(lockRec && lockRec.enabled));
   useEffect(() => {
@@ -7076,7 +7348,7 @@ function Main({
   // and deposits come from the bank feed only — plan materializers and
   // current-month plan entries stand down so nothing double-counts
   const bankTruth = !!(data.sfMap && Object.keys(data.sfMap).length);
-  const income = useMemo(() => {
+  const plainIncome = useMemo(() => {
     // Derive, don't store (§4.2): the CURRENT month's plan deposit is computed
     // live from the Income setting on every render. The stored recinc entry
     // still exists for history/sync, but whatever stale amount it carries is
@@ -7138,7 +7410,7 @@ function Main({
     return out;
   }, [incomeRaw, txnsRaw, settings.monthlyIncome, settings.planTs, data.deleted, data.sfMap]);
   const merchantMap = data.merchantMap || {};
-  const txns = useMemo(() => {
+  const plainTxns = useMemo(() => {
     // Derive, don't store — OUT side (mirror of the income fix): the current
     // month's plan savings and bill instances are computed live from Settings
     // on every render. Stored entries remain for history/sync; whatever stale
@@ -7186,6 +7458,11 @@ function Main({
     }
     return out;
   }, [txnsRaw, settings.monthlySavings, settings.planTs, data.deleted, categories, data.sfMap]);
+  // What every screen reads: transfers to a savings place shown as stashed.
+  const { txns, income } = useMemo(
+    () => PL.view({ txns: plainTxns, income: plainIncome, places: settings.savePlaces, xferMap: data.xferMap, categories }),
+    [plainTxns, plainIncome, settings.savePlaces, data.xferMap, categories],
+  );
   const simpleMode = true;
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetKind, setSheetKind] = useState(null);
@@ -8007,6 +8284,7 @@ function Main({
       bankTs = 0,
       haveBank = false;
     let save = 0,
+      saveInv = 0, // the invested part
       saveTs = 0,
       haveSave = false;
     sfBal.forEach((b) => {
@@ -8023,6 +8301,7 @@ function Main({
       if (roles[b.account] === "save") {
         haveSave = true;
         save += cents;
+        if (cents > 0 && PL.investAccount(b.account)) saveInv += cents;
         saveTs = Math.max(saveTs, ts);
       }
     });
@@ -8036,7 +8315,7 @@ function Main({
     // update on a newer reading OR when the live total changed (e.g. a
     // disconnect lowered it) — so the balance never stays stuck high.
     const upB = haveBank && (bankTs > (curB._ts || 0) || bank !== curB.cents);
-    const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents);
+    const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents || saveInv !== (curS.inv || 0));
     if (!upB && !upS) return;
     setData((d) => ({
       ...d,
@@ -8055,6 +8334,7 @@ function Main({
           ? {
               savingsAnchor: {
                 cents: save,
+                inv: saveInv,
                 asOf: iso(saveTs || Date.now()),
                 _ts: Math.max(saveTs, curS._ts || 0),
               },
@@ -9100,37 +9380,29 @@ function Main({
     [txns, categories, statsMonths, asOf],
   );
   const avgIncome = useMemo(() => C.trailingAverage(deposits, 3), [deposits]);
-  const savingIds = useMemo(() => {
-    const m = {};
-    categories.forEach((c) => {
-      if (c.class === "SAVING") m[c.id] = 1;
-    });
-    return m;
-  }, [categories]);
-  const savedTotal = useMemo(() => {
-    // source-of-truth mode: when a savings anchor exists (auto-set from
-    // mapped bank balances, e.g. Fidelity), Saved up = that truth plus any
-    // set-asides logged AFTER it — mirroring how availableNow treats the
-    // bank anchor. Without one, the original savedStart math applies.
-    const anch = settings.savingsAnchor;
-    if (anch && anch.cents != null) {
-      const after = (t) =>
-        !String(t.id || "").startsWith("rec") &&
-        !String(t.id || "").startsWith("sf-") &&
-        (createdAt(t) > (anch._ts || 0) || t.date > anch.asOf);
-      return (
-        anch.cents +
-        txns.reduce(
-          (sum, t) => (!t.isTransfer && savingIds[t.categoryId] && after(t) ? sum + t.amount : sum),
-          0,
-        )
-      );
-    }
-    return (
-      (settings.savedStart || 0) +
-      txns.reduce((sum, t) => (!t.isTransfer && savingIds[t.categoryId] ? sum + t.amount : sum), 0)
-    );
-  }, [txns, savingIds, settings.savedStart, settings.savingsAnchor]);
+  // What is set aside: a synced savings balance when there is one (plus what
+  // was logged after it), else the starting amount plus every entry. The
+  // invested part counts as saved but not as money to live on.
+  const { total: savedTotal, ready: savedReady, invested } = useMemo(
+    () =>
+      PL.saved({
+        txns,
+        categories,
+        settings,
+        places: settings.savePlaces,
+        connected: PL.connected(settings.bankLinks, data.sfMap),
+        // plan and bank rows are already inside a synced balance
+        after: (t) =>
+          !String(t.id || "").startsWith("rec") &&
+          !String(t.id || "").startsWith("sf-") &&
+          (createdAt(t) > (settings.savingsAnchor._ts || 0) || t.date > settings.savingsAnchor.asOf),
+      }),
+    [txns, categories, settings.savedStart, settings.savingsAnchor, settings.savePlaces, settings.bankLinks, data.sfMap],
+  );
+  const placeAsk = useMemo(
+    () => PL.ask({ txns: txnsRaw, income: incomeRaw, places: settings.savePlaces, xferMap: data.xferMap, categories, since: I.addDays(TODAY, -120) }),
+    [txnsRaw, incomeRaw, settings.savePlaces, data.xferMap, categories],
+  );
   const anchor = settings.bankAnchor;
   const availableNow = useMemo(() => {
     if (!anchor) return null;
@@ -9148,7 +9420,7 @@ function Main({
     const outflow = txns.reduce((sum, t) => (!t.isTransfer && affects(t) ? sum + t.amount : sum), 0);
     return anchor.cents + inflow - outflow;
   }, [anchor, income, txns]);
-  const totalCushion = (availableNow != null ? availableNow : settings.liquidCushion) + savedTotal;
+  const totalCushion = (availableNow != null ? availableNow : settings.liquidCushion) + savedReady;
   // "Safety net — if income stopped": how many months your cushion (bank +
   // savings) would cover real spending. Honest cushion ÷ average monthly spend
   // — nothing else. (The old safetyNetMonths shrank this by your current income
@@ -9158,8 +9430,8 @@ function Main({
   const runway = burn > 0 ? totalCushion / burn : totalCushion > 0 ? Infinity : 0;
   // The one set of numbers Home, the ask sheet and the Map all read.
   const src = useMemo(
-    () => ({ today: TODAY, txns, income, settings, categories, availableNow, savedTotal, totalCushion, burn }),
-    [txns, income, settings, categories, availableNow, savedTotal, totalCushion, burn],
+    () => ({ today: TODAY, txns, income, settings, categories, availableNow, savedTotal, savedReady, invested, totalCushion, burn }),
+    [txns, income, settings, categories, availableNow, savedTotal, savedReady, invested, totalCushion, burn],
   );
   const now = useMemo(() => I.now(src), [src]);
   const suggestions = useMemo(() => {
@@ -9320,7 +9592,10 @@ function Main({
   // them; stamped ones (all new deletes) are honored forever.
   const stone = (id) => id + "@" + Date.now();
   const deleteTxn = (txnId, quiet) => {
-    const entry = txns.find((t) => t.id === txnId) || txnsRaw.find((t) => t.id === txnId);
+    const shown = txns.find((t) => t.id === txnId);
+    if (shown && shown.back) return deleteIncome(txnId); // a deposit shown as money taken back out
+    // undo must bring back the entry as saved, not as shown
+    const entry = txnsRaw.find((t) => t.id === txnId) || shown;
     const tomb = stone(txnId);
     if (entry && !quiet) {
       setBulkPrompt(null);
@@ -9684,6 +9959,9 @@ function Main({
     month: effMonth,
     setMonth,
     savedTotal,
+    savedReady,
+    invested,
+    placeAsk,
     totalCushion,
     availableNow,
     allMonths,
@@ -10326,8 +10604,9 @@ function Beads({ n }) {
   );
 }
 function SimpleHome(p) {
-  const { now: n, src, settings, savedTotal, burn, setSetting, setTab, catById, stashIt, openAsk, find, openRepeats } = p;
+  const { now: n, src, settings, savedTotal, savedReady, invested, placeAsk, burn, setSetting, setTab, catById, stashIt, openAsk, find, openRepeats } = p;
   const act = useRepeatActions(p);
+  const placeAct = usePlaceActions(p);
   const tip = useMemo(() => (n.empty ? null : I.tips(src, n)[0]), [src, n]);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
@@ -10487,7 +10766,7 @@ function SimpleHome(p) {
       );
     }
     // what the stash would cover
-    const days = I.covers(savedTotal, burn);
+    const days = I.covers(savedReady, burn);
     if (days != null) {
       const net = Math.floor((src.totalCushion / burn) * 10) / 10;
       const netMonths = net >= 0 ? net + (net === 1 ? " month" : " months") : null;
@@ -10496,11 +10775,12 @@ function SimpleHome(p) {
       list.push(["covers", "bill", "shield", "Stash covers", days >= 60 ? (days / 30).toFixed(1) + " mo" : span]);
       views.covers = (
         React.createElement('div', null
-          , React.createElement('h2', null, savedTotal > 0 ? "Your stash covers " + span : "Your stash is ready for its first dollars")
+          , React.createElement('h2', null, savedReady > 0 ? "Your stash covers " + span : invested > 0 ? "Your stash is all invested" : "Your stash is ready for its first dollars")
           , React.createElement('p', { className: "dim",}
             , netMonths != null && savedTotal > 0
               ? "Your bank and stash together cover " + netMonths + " of your " + settings.targetRunway + "-month goal."
               : "Even a little each payday adds up."
+            , invested > 0 && " Your " + fmt0(invested) + " in investments is not counted here."
           )
           , more >= 500 ? stashBtn(more, "Stash " + fmt0(more) + (savedTotal > 0 ? " more" : "")) : React.createElement('p', null, "Nothing extra fits before "    , end, ".")
         )
@@ -10579,7 +10859,7 @@ function SimpleHome(p) {
           , views[shown]
         )
       )
-      , tip && React.createElement(TipCard, { key: tip.type + tip.id, ...{ tip, act, stashIt, openRepeats }, safe: n.safe,} )
+      , placeAsk ? React.createElement(PlaceCard, { key: placeAsk.key, ask: placeAsk, act: placeAct, start: settings.savingsAnchor ? 0 : settings.savedStart || 0,} ) : tip && React.createElement(TipCard, { key: tip.type + tip.id, ...{ tip, act, stashIt, openRepeats }, safe: n.safe,} )
       , React.createElement('div', null
         , !settings.checklistHidden && steps.length > 0 && (
           React.createElement('section', { 'aria-labelledby': "ck-h",}
@@ -11127,6 +11407,70 @@ function MoneyMap(p) {
     )
   );
 }
+/* ---- Savings places: "is money sent to Fidelity savings?" The rules live in
+   BudgetPlaces; what the person said lives in settings.savePlaces ---- */
+function usePlaceActions({ settings, setSetting, say }) {
+  const old = settings.savePlaces || {};
+  const save = (map, msg) => {
+    setSetting("savePlaces", map);
+    say(msg, () => setSetting("savePlaces", old));
+  };
+  const set = (k, as, more) =>
+    save({ ...old, [k.key]: { as, name: k.name, at: TODAY, ...more } }, k.one ? "That one counts as savings now." : k.name + " counts as savings now.");
+  return {
+    set,
+    // From an entry: a known place or a named label covers all of its entries.
+    mark: (r, isInc, as) => {
+      const label = (isInc ? r.source : r.merchant) || "";
+      const k = PL.keyOf(label, r.id);
+      set({ ...k, name: k.name || I.cleanName(label) || "This" }, as || (k.known ? PL.INVEST.id : "emg"));
+    },
+    move: (key, as) => save({ ...old, [key]: { ...old[key], as } }, (old[key].name || "It") + " goes to the new category now."),
+    no: (key, name) =>
+      save(/^[lr]:/.test(key) ? without(old, key) : { ...old, [key]: { as: "no", name, at: TODAY } }, (name || "It") + " no longer counts as savings."),
+  };
+}
+// Asked once per place. With a starting amount we also have to know if the
+// transfers are part of it or they would be counted twice.
+function PlaceCard({ ask: g, act, start }) {
+  const [step, setStep] = useState(0);
+  const yes = (more) => act.set(g, PL.INVEST.id, more);
+  return (
+    React.createElement('section', { className: "g tip swap"  , key: step, 'aria-label': "Is this savings?"  ,}
+      , React.createElement(IconChip, { kind: "stash", icon: "grow",} )
+      , step === 0 ? (
+        React.createElement('div', null
+          , React.createElement('h2', null, "You sent "  , fmt0(g.cents), " to "  , g.name)
+          , React.createElement('p', { className: "dim",}, "Is that money you are saving?"     )
+        )
+      ) : (
+        React.createElement('div', null
+          , React.createElement('h2', null, "Is it already in your "     , fmt0(start), "?")
+          , React.createElement('p', { className: "dim",}, "That is the starting amount you gave us."       )
+        )
+      )
+      , step === 0 ? (
+        React.createElement('div', { className: "btn-row",}
+          , React.createElement('button', { className: "act", onClick: () => (start > 0 ? setStep(1) : yes()),}, "Yes it's savings"
+
+          )
+          , React.createElement('button', { className: "act soft" , onClick: () => act.no(g.key, g.name),}, "No"
+
+          )
+        )
+      ) : (
+        React.createElement('div', { className: "btn-row",}
+          , React.createElement('button', { className: "act", onClick: () => yes({ from: I.addDays(g.end, 1) }),}, "Yes it's in there"
+
+          )
+          , React.createElement('button', { className: "act soft" , onClick: () => yes(),}, "Add it on top"
+
+          )
+        )
+      )
+    )
+  );
+}
 /* ---- Repeats: everything that keeps charging, in three groups, and the ways
    to save that come out of it. All of it is worked out by BudgetInsights
    (repeating / tips); what the person chose lives in settings:
@@ -11506,6 +11850,7 @@ function Activity(p) {
   // (category, "it's a transfer", count-it-after-all, delete). Swipe-left
   // still deletes as a shortcut; this makes every action reachable by tap,
   // mouse and keyboard too.
+  const placeAct = usePlaceActions(p);
   const [edit, setEdit] = useState(null); // { r, kind: "spend"|"income"|"save"|"xfer-spend"|"xfer-income" }
   const closeEdit = () => setEdit(null);
   const pickCategory = (t, cid) => {
@@ -11562,7 +11907,51 @@ function Activity(p) {
               )
             )
           )
+          , kind === "save" && r.amount > 0 && (
+            React.createElement('div', null
+              , React.createElement('div', { className: "es-h",}, "Goes to" )
+              , React.createElement('div', { className: "catgrid", role: "group", 'aria-label': "Savings category" ,}
+                , categories.filter((c) => savingIds[c.id]).map((c) => (
+                  React.createElement('button', {
+                    key: c.id,
+                    type: "button",
+                    className: "catopt" + (r.categoryId === c.id ? " on" : ""),
+                    'aria-pressed': r.categoryId === c.id,
+                    onClick: () => {
+                      if (r.categoryId !== c.id) r.place ? placeAct.move(r.place, c.id) : recategorize(r.id, c.id);
+                      closeEdit();
+                    },}
+
+                    , React.createElement(CatChip, { cat: c,} )
+                    , React.createElement('span', { className: "catopt-n",}, c.name)
+                  )
+                ))
+              )
+            )
+          )
           , React.createElement('div', { className: "es-actions",}
+            , r.account && kind !== "save" && (
+              React.createElement('button', {
+                className: "btn quiet" ,
+                onClick: () => {
+                  placeAct.mark(r, isInc);
+                  closeEdit();
+                },}
+
+                , isInc ? "This came from savings" : "This is savings"
+              )
+            )
+            , r.place && (
+              React.createElement('button', {
+                className: "btn quiet" ,
+                onClick: () => {
+                  placeAct.no(r.place, title);
+                  closeEdit();
+                },}
+, "This is not savings"
+
+              )
+            )
             , kind === "spend" && (
               React.createElement('button', {
                 className: "btn quiet" ,
@@ -11641,7 +12030,7 @@ function Activity(p) {
     const subBits = [];
     if (!byDate) subBits.push(shortDate(r.date));
     if (xfer) subBits.push("transfer · not counted");
-    else if (kind === "save") subBits.push(r.amount < 0 ? "taken back out" : "stashed");
+    else if (kind === "save") subBits.push(r.amount < 0 ? "taken back out" : r.categoryId === PL.INVEST.id ? "invested" : "stashed");
     else if (r.amount < 0) subBits.push("refund");
     const amt =
       kind === "save"
@@ -12512,6 +12901,8 @@ function Settings(p) {
     setSfRole,
     disconnectBank,
     savedTotal,
+    savedReady,
+    invested,
     burn,
     now,
     stashIt,
@@ -12559,6 +12950,7 @@ function Settings(p) {
       window.runReceiptTests && window.runReceiptTests(window.BudgetReceipt, seed.categories),
       window.runSyncTests && window.BudgetSync && window.runSyncTests(window.BudgetSync),
       window.runInsightTests && window.runInsightTests(I, C),
+      window.runPlaceTests && window.runPlaceTests(PL, I),
     ].filter(Boolean);
     setCheck({
       pass: runs.reduce((n, x) => n + x.pass, 0),
@@ -12695,7 +13087,9 @@ function Settings(p) {
   // ---- front page: the stash itself ----
   const goal = settings.savingsGoal || 0,
     left = Math.max(0, goal - savedTotal);
-  const days = I.covers(savedTotal, burn);
+  const placeAct = usePlaceActions(p);
+  const savePlaces = Object.entries(settings.savePlaces || {}).filter(([k, v]) => v && v.as !== "no" && k.indexOf("r:") !== 0);
+  const days = I.covers(savedReady, burn);
   const more = Math.min(2500, now.safe);
   const front = (
     React.createElement('div', null
@@ -12708,7 +13102,7 @@ function Settings(p) {
           , React.createElement('span', { className: "hero-note",}, goal > 0 ? (left > 0 ? "of your " + fmt0(goal) + " goal" : "and past your " + fmt0(goal) + " goal") : "Tap to set a goal")
         )
       )
-      , React.createElement('div', { className: "kpis", role: "group", 'aria-label': "Your stash numbers"  ,}
+      , React.createElement('div', { className: "kpis" + (invested > 0 ? " odd" : ""), role: "group", 'aria-label': "Your stash numbers"  ,}
         , React.createElement(Kpi, {
           kind: "need",
           icon: "star",
@@ -12723,6 +13117,7 @@ function Settings(p) {
           value: days == null ? "—" : days >= 60 ? (days / 30).toFixed(1) + " mo" : days + (days === 1 ? " day" : " days"),
           onClick: () => setPage("safety"),}
         )
+        , invested > 0 && React.createElement(Kpi, { kind: "stash", icon: "grow", label: "Invested", value: fmt0(invested), onClick: () => setPage("savings"),} )
       )
       , more >= 500 ? (
         React.createElement('button', { type: "button", className: "ask", onClick: () => stashIt(more),}
@@ -12895,6 +13290,17 @@ function Settings(p) {
               onBlur: setMoney("savingsGoal"),}
             )
           )
+          , savePlaces.map(([k, v]) => (
+            React.createElement('div', { className: "field", key: k,}
+              , React.createElement('label', null
+                , v.name
+                , React.createElement('span', { className: "f-sub",}, "Transfers here go to "    , ((p.categories || []).find((c) => c.id === v.as) || PL.INVEST).name, ".")
+              )
+              , React.createElement('button', { className: "btn quiet" , onClick: () => placeAct.no(k, v.name), 'aria-label': "Stop counting " + v.name + " as savings",}, "Remove"
+
+              )
+            )
+          ))
         )
       )
       , page === "safety" && (
