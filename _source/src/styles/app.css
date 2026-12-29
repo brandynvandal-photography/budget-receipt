@@ -413,6 +413,7 @@ details.hint-more summary{cursor:pointer;font-size:var(--t-footnote);font-weight
 .scanbtn{display:flex;align-items:center;justify-content:center;min-height:52px;margin-bottom:12px;padding:8px 16px;border-radius:20px;border:1.5px dashed var(--accent);color:var(--accent);font-weight:600;text-align:center;cursor:pointer}
 .scanbtn.busy{border-color:var(--edge);color:var(--ink2);font-weight:500}
 .scanlist{max-height:44vh;overflow:auto}
+.startover{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
 .scanrow{display:flex;align-items:center;gap:12px;padding:12px 0}
 .scanrow+.scanrow{border-top:1px solid var(--line)}
 .s-main{flex:1;min-width:0}

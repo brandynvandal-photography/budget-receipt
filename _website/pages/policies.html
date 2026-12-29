@@ -13,8 +13,8 @@ description: The security rules In My Stash holds itself to.
   <!-- ============ 1. INFORMATION SECURITY POLICY ============ -->
   <h2 id="isp">1. Information Security Policy</h2>
   <div class="docctl"><table>
-    <tr><th>Document ID</th><td>STASH-ISP-001</td><th>Version</th><td>1.0</td></tr>
-    <tr><th>Classification</th><td>Public</td><th>Effective</th><td>2026-07-15</td></tr>
+    <tr><th>Document ID</th><td>STASH-ISP-001</td><th>Version</th><td>1.1</td></tr>
+    <tr><th>Classification</th><td>Public</td><th>Effective</th><td>2026-12-29</td></tr>
     <tr><th>Owner / Approver</th><td>Founder / Security Lead</td><th>Next review</th><td>2027-07-15 (min. annually)</td></tr>
   </table></div>
 
@@ -31,7 +31,7 @@ description: The security rules In My Stash holds itself to.
   <ul>
     <li><strong>In transit:</strong> TLS 1.2+ for all traffic (Cloudflare, GitHub, Plaid, SimpleFIN).</li>
     <li><strong>At rest:</strong> every relay KV record is AES-256-GCM encrypted under a master key held as a platform secret; there is no plaintext at rest. Each user's read-only bank token carries an additional device-key envelope, so the relay cannot read finances without the user present. On-device data is AES-GCM encrypted when the app lock is enabled.</li>
-    <li><strong>Data minimization:</strong> the relay never stores transactions or balances; it retains only an encrypted read-only token. No consumer PII is collected server-side.</li>
+    <li><strong>Data minimization:</strong> the relay never stores transactions or balances in readable form; it retains an encrypted read-only token, a Plaid Pass record, and an encrypted sync copy of the app data that it cannot read. No consumer PII is collected server-side.</li>
   </ul>
 
   <h3>1.5 Access control</h3>
@@ -44,7 +44,7 @@ description: The security rules In My Stash holds itself to.
   <p>Secrets (relay master key, aggregator credentials, deployment tokens) are stored only as platform secrets, never in source. Deployment tokens are least-privilege and time-limited. Any secret suspected of exposure is rotated immediately.</p>
 
   <h3>1.8 Incident response</h3>
-  <p>On suspected compromise: (1) rotate affected secrets; (2) revoke affected tokens/connections; (3) assess scope from logs; (4) notify affected users where their data may be affected; and (5) meet applicable state breach-notification duties. By design, a relay compromise exposes no financial data and no usable token.</p>
+  <p>On suspected compromise: (1) rotate affected secrets; (2) revoke affected tokens/connections; (3) assess scope from logs; (4) notify affected users where their data may be affected; and (5) meet applicable state breach-notification duties. By design, the data stored on the relay exposes no readable financial data and no usable token.</p>
 
   <h3>1.9 Change management &amp; review</h3>
   <p>Changes are deployed from source, and the deployed build is verified byte-identical to the reviewed source. This policy and its companions are reviewed at least annually and after any material change.</p>
@@ -54,8 +54,8 @@ description: The security rules In My Stash holds itself to.
   <!-- ============ 2. ACCESS CONTROL POLICY ============ -->
   <h2 id="acp">2. Access Control Policy</h2>
   <div class="docctl"><table>
-    <tr><th>Document ID</th><td>STASH-ACP-001</td><th>Version</th><td>1.0</td></tr>
-    <tr><th>Classification</th><td>Public</td><th>Effective</th><td>2026-07-15</td></tr>
+    <tr><th>Document ID</th><td>STASH-ACP-001</td><th>Version</th><td>1.1</td></tr>
+    <tr><th>Classification</th><td>Public</td><th>Effective</th><td>2026-12-29</td></tr>
     <tr><th>Owner / Approver</th><td>Founder / Security Lead</td><th>Next review</th><td>2027-07-15 (min. annually)</td></tr>
   </table></div>
 
@@ -77,7 +77,7 @@ description: The security rules In My Stash holds itself to.
   </ul>
 
   <h3>2.4 Production data access</h3>
-  <p>The relay master key exists only as a platform secret; no human reads it. There is no standing human access to consumer financial data, because that data is never stored server-side.</p>
+  <p>The relay master key exists only as a platform secret; no human reads it. There is no standing human access to consumer financial data, because that data is never stored server-side in readable form.</p>
 
   <h3>2.5 Provisioning &amp; de-provisioning</h3>
   <p>Access is granted per least privilege. If personnel are added, access is granted to the minimum required and removed immediately on offboarding, and this policy is updated accordingly.</p>
@@ -121,8 +121,8 @@ description: The security rules In My Stash holds itself to.
   <!-- ============ 4. DATA RETENTION ============ -->
   <h2 id="drp">4. Data Retention &amp; Deletion Policy</h2>
   <div class="docctl"><table>
-    <tr><th>Document ID</th><td>STASH-DRP-001</td><th>Version</th><td>1.0</td></tr>
-    <tr><th>Classification</th><td>Public</td><th>Effective</th><td>2026-07-15</td></tr>
+    <tr><th>Document ID</th><td>STASH-DRP-001</td><th>Version</th><td>1.1</td></tr>
+    <tr><th>Classification</th><td>Public</td><th>Effective</th><td>2026-12-29</td></tr>
     <tr><th>Owner / Approver</th><td>Founder / Security Lead</td><th>Next review</th><td>2027-07-15 (min. annually)</td></tr>
   </table></div>
 
@@ -132,7 +132,9 @@ description: The security rules In My Stash holds itself to.
   <h3>4.2 Retention schedule</h3>
   <table>
     <tr><th>Data</th><th>Location</th><th>Retention</th></tr>
-    <tr><td>Transactions &amp; balances</td><td>User's device only (encrypted)</td><td>Until the user deletes it. Never stored on our servers.</td></tr>
+    <tr><td>Transactions &amp; balances</td><td>User's device (encrypted)</td><td>Until the user deletes it.</td></tr>
+    <tr><td>Sync copy of the app data</td><td>Relay KV (encrypted on the device, unreadable to us)</td><td>Until "Erase everything", or 180 days without a new save.</td></tr>
+    <tr><td>Plaid Pass record</td><td>Relay KV (encrypted)</td><td>Until "Erase everything".</td></tr>
     <tr><td>Read-only bank access token</td><td>Relay KV (encrypted)</td><td>While the connection is active; deleted on disconnect.</td></tr>
     <tr><td>Connection metadata (bank name, masked account)</td><td>Relay KV (encrypted)</td><td>Same as the token; deleted on disconnect.</td></tr>
     <tr><td>Consumer PII / identity</td><td>Not collected</td><td>&mdash;</td></tr>
@@ -141,8 +143,8 @@ description: The security rules In My Stash holds itself to.
 
   <h3>4.3 Deletion</h3>
   <ul>
-    <li><strong>In-app:</strong> the user can erase all on-device data at any time; immediate and irreversible.</li>
-    <li><strong>Disconnect:</strong> removing a bank connection revokes the read-only token and deletes its encrypted record from the relay.</li>
+    <li><strong>In-app:</strong> "Erase everything" deletes all on-device data and every relay record for that account; immediate and irreversible. App versions before December 2026 erase only the device.</li>
+    <li><strong>Disconnect:</strong> removing a bank connection deletes its encrypted record from the relay. For Plaid it also revokes the read-only token. SimpleFIN access is ended from the user's SimpleFIN Bridge account.</li>
     <li><strong>On request:</strong> deletion requests to the security contact are honored promptly, consistent with applicable law.</li>
   </ul>
 

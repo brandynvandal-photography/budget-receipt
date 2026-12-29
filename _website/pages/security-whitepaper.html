@@ -6,8 +6,8 @@ description: How In My Stash moves and encrypts your data.
   <p class="lead">How In My Stash connects to banks read-only, encrypts everything, and is designed so that no party — including us — holds more of your financial data than strictly necessary.</p>
 
   <div class="docctl"><table>
-    <tr><th>Document</th><td>Security Whitepaper</td><th>Version</th><td>1.0</td></tr>
-    <tr><th>Published</th><td>2026-07-15</td><th>Next review</th><td>2027-07-15 (at least annually)</td></tr>
+    <tr><th>Document</th><td>Security Whitepaper</td><th>Version</th><td>1.1</td></tr>
+    <tr><th>Published</th><td>2026-12-29</td><th>Next review</th><td>2027-07-15 (at least annually)</td></tr>
     <tr><th>Owner</th><td>Founder / Security Lead</td><th>Contact</th><td>security@inmystash.com</td></tr>
   </table></div>
 
@@ -15,7 +15,7 @@ description: How In My Stash moves and encrypts your data.
   <p>In My Stash answers one question — "stash it, or spend it?" — from your real bank balance. To do that it needs to <em>read</em> your balances and transactions. Everything in the design flows from three principles:</p>
   <ul>
     <li><strong>Read-only.</strong> In My Stash never has the ability to move money.</li>
-    <li><strong>Data minimization.</strong> We store the least possible, for the shortest time. Financial data is never persisted on our servers.</li>
+    <li><strong>Data minimization.</strong> We store the least possible, for the shortest time. Financial data is never kept on our servers in a form we can read.</li>
     <li><strong>Encryption by default.</strong> In transit and at rest, with the most sensitive secret (the bank access token) protected so that we cannot use it unattended.</li>
   </ul>
 
@@ -23,7 +23,7 @@ description: How In My Stash moves and encrypts your data.
   <table>
     <tr><th>Component</th><th>What it is</th><th>What it holds</th></tr>
     <tr><td>In My Stash app</td><td>A single-file web/mobile app running on the user's device</td><td>All budget data — <strong>encrypted on-device</strong> when the app lock is enabled</td></tr>
-    <tr><td>Relay</td><td>A stateless Cloudflare Worker + KV store</td><td><strong>Only</strong> an encrypted, read-only bank access token + minimal metadata — never transactions or balances</td></tr>
+    <tr><td>Relay</td><td>A stateless Cloudflare Worker + KV store</td><td>An encrypted, read-only bank access token, minimal metadata, a Plaid Pass record, and an <strong>encrypted sync copy</strong> of the app data that the relay cannot read</td></tr>
     <tr><td>Aggregators</td><td>Plaid and SimpleFIN</td><td>Read-only access to the user's bank, established via the bank's own login</td></tr>
   </table>
 
@@ -61,13 +61,14 @@ description: How In My Stash moves and encrypts your data.
   <p>Because the inner layer requires the device's key, the relay is <strong>on-demand</strong>: it can read a user's finances only while that user is actively using the app, and never unattended.</p>
 
   <h3>4.3 At rest — the device</h3>
-  <p>Financial data lives on the user's device. With the app lock enabled, the on-device store is encrypted with <strong>AES-GCM</strong>. Optional encrypted backup is end-to-end encrypted before it leaves the device; In My Stash cannot read it and does not hold the key.</p>
+  <p>Financial data lives on the user's device. With the app lock enabled, the on-device store is encrypted with <strong>AES-GCM</strong>. Once bank sync is set up, the app also saves a sync copy of its data on the relay. The copy is encrypted with the device vault key before it leaves the device, and the relay wraps it again with its master key. The vault key is never sent with the copy, and the relay does not store it.</p>
 
   <h2>5. Data minimization &amp; retention</h2>
   <ul>
-    <li><strong>No financial data on our servers.</strong> Transactions and balances are relayed once to the device and never persisted server-side.</li>
+    <li><strong>No readable financial data on our servers.</strong> Transactions and balances fetched from a bank are relayed once to the device and not stored. The sync copy is stored only as ciphertext.</li>
     <li><strong>No consumer PII collected.</strong> Identity is a random on-device capability secret — no name, email, or account required to use the app.</li>
     <li><strong>Token retention.</strong> The relay keeps only the encrypted read-only token while the connection is active; <strong>disconnecting deletes it</strong>.</li>
+    <li><strong>Sync copy retention.</strong> "Erase everything" in the app deletes the sync copy and every other record for that account. A copy with no new save for 180 days expires automatically.</li>
     <li><strong>Logs</strong> contain request metadata only — never financial data.</li>
   </ul>
 
@@ -88,7 +89,7 @@ description: How In My Stash moves and encrypts your data.
   <p>Detailed internal policies are summarized on the <a href="/policies">Security Policies</a> page and available to partners and auditors on request.</p>
 
   <h2>8. Incident response</h2>
-  <p>On suspected compromise we (1) rotate affected secrets, (2) revoke affected tokens/connections, (3) assess scope from logs, (4) notify affected users where their data may be affected, and (5) meet applicable breach-notification duties. By design, a relay compromise exposes no financial data and no usable token.</p>
+  <p>On suspected compromise we (1) rotate affected secrets, (2) revoke affected tokens/connections, (3) assess scope from logs, (4) notify affected users where their data may be affected, and (5) meet applicable breach-notification duties. By design, the data stored on the relay exposes no readable financial data and no usable token.</p>
 
   <hr />
   <p class="muted">Contact <a href="mailto:security@inmystash.com">security@inmystash.com</a> for security questions, partner due-diligence, or vulnerability reports.</p>

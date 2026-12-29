@@ -2703,12 +2703,7 @@ function Main({
       <LockGate
         lockRec={lockRec}
         onUnlock={() => setLocked(false)}
-        onForgot={() => {
-          try {
-            localStorage.removeItem("budget:sync:v1");
-          } catch (e) {}
-          STORE.wipe().finally(() => location.reload());
-        }}
+        onForgot={eraseDevice}
       />
     );
   if (!settings.onboarded) return <Onboarding settings={settings} setSetting={setSetting} setTab={setTab} />;

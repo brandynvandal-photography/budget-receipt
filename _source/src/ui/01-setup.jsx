@@ -209,7 +209,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.50";
+const BUILD_ID = "2026-12-29.51";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -260,7 +260,7 @@ const STRINGS = {
     ob_getstarted: "Get started",
     ob_privacy_eyebrow: "Your privacy",
     ob_privacy_h: "Your money stays yours",
-    ob_priv1: "Your data stays on your device and off our servers.",
+    ob_priv1: "Your data is encrypted before it ever syncs.",
     ob_priv2: "Backups are end-to-end encrypted and we can't read them.",
     ob_priv3: "Nothing is ever sold or shared and it's yours to export or erase anytime.",
     ob_priv4: "In My Stash is a decision tool and is not licensed financial advice.",
@@ -323,7 +323,7 @@ const STRINGS = {
     ob_getstarted: "Empezar",
     ob_privacy_eyebrow: "Tu privacidad",
     ob_privacy_h: "Tu dinero es solo tuyo",
-    ob_priv1: "Tus datos viven en tu dispositivo, no en nuestros servidores.",
+    ob_priv1: "Tus datos se cifran antes de sincronizarse.",
     ob_priv2: "Las copias están cifradas de extremo a extremo. No podemos leerlas.",
     ob_priv3: "Nada se vende ni se comparte. Exporta o borra todo cuando quieras.",
     ob_priv4: "In My Stash es una herramienta de decisión, no asesoría financiera.",
@@ -364,7 +364,7 @@ const STRINGS = {
     ob_getstarted: "开始",
     ob_privacy_eyebrow: "你的隐私",
     ob_privacy_h: "你的钱只属于你",
-    ob_priv1: "你的数据存在你的设备上，不在我们的服务器。",
+    ob_priv1: "你的数据在同步前就已加密。",
     ob_priv2: "备份采用端到端加密，我们无法读取。",
     ob_priv3: "绝不出售或分享。随时可导出或全部清除。",
     ob_priv4: "In My Stash 是决策工具，并非持牌理财建议。",
@@ -406,7 +406,7 @@ const STRINGS = {
     ob_getstarted: "Bắt đầu",
     ob_privacy_eyebrow: "Quyền riêng tư",
     ob_privacy_h: "Tiền của bạn là của bạn",
-    ob_priv1: "Dữ liệu nằm trên thiết bị của bạn, không phải máy chủ của chúng tôi.",
+    ob_priv1: "Dữ liệu của bạn được mã hóa trước khi đồng bộ.",
     ob_priv2: "Bản sao lưu được mã hóa đầu-cuối. Chúng tôi không đọc được.",
     ob_priv3: "Không bán hay chia sẻ. Xuất hoặc xóa hết bất cứ lúc nào.",
     ob_priv4: "In My Stash là công cụ hỗ trợ quyết định, không phải tư vấn tài chính.",
@@ -448,7 +448,7 @@ const STRINGS = {
     ob_getstarted: "Magsimula",
     ob_privacy_eyebrow: "Iyong privacy",
     ob_privacy_h: "Sa iyo lang ang pera mo",
-    ob_priv1: "Nasa device mo ang data, hindi sa aming server.",
+    ob_priv1: "Naka-encrypt ang data mo bago ito mag-sync.",
     ob_priv2: "Naka-end-to-end encrypt ang backup. Hindi namin ito mababasa.",
     ob_priv3: "Walang ibinebenta o ibinabahagi. Puwedeng i-export o burahin anumang oras.",
     ob_priv4: "Ang In My Stash ay tool sa pagdedesisyon, hindi lisensyadong payo sa pera.",
@@ -490,7 +490,7 @@ const STRINGS = {
     ob_getstarted: "시작하기",
     ob_privacy_eyebrow: "개인정보",
     ob_privacy_h: "당신의 돈은 당신 것",
-    ob_priv1: "데이터는 우리 서버가 아니라 당신 기기에 있어요.",
+    ob_priv1: "데이터는 동기화되기 전에 암호화돼요.",
     ob_priv2: "백업은 종단 간 암호화돼요. 우리도 못 읽어요.",
     ob_priv3: "판매하거나 공유하지 않아요. 언제든 내보내거나 전부 지울 수 있어요.",
     ob_priv4: "In My Stash는 결정 도구예요 — 공인 금융 자문이 아니에요.",
@@ -569,6 +569,16 @@ function deviceSyncStatus() {
   } catch (e) {}
   const on = !!(window.__stashHasRelayId && window.__stashHasRelayId());
   return { on, at: st.at || 0, err: on ? st.err || "" : "" };
+}
+// Wipe this device and restart. The relay keys go too: left behind, the next
+// launch would sync the erased data straight back.
+function eraseDevice() {
+  try {
+    ["budget:sync:v1", "stash.relay.userSecret", "stash.relay.vaultKey", "stash.snap.status"].forEach((k) =>
+      localStorage.removeItem(k),
+    );
+  } catch (e) {}
+  STORE.wipe().finally(() => location.reload());
 }
 function shortDate(iso) {
   const d = new Date(iso + "T12:00");

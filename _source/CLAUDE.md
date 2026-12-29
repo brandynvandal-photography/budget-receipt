@@ -123,7 +123,7 @@ the page loads them in template order. Keep that order.
 - **Cloudflare relay** `https://stash-relay.inmystash.workers.dev` (source not
   here). Endpoints used by the client: `POST /link/start`,
   `POST /plaid/link-token`, `GET|POST /connections`,
-  `POST|DELETE /connections/:id`, `GET|PUT /snapshot`, `POST /entitlement`.
+  `POST|DELETE /connections/:id`, `GET|PUT /snapshot`, `DELETE /account`, `POST /entitlement`.
   Auth is `Bearer <userSecret>`; a per-device `vaultKey` encrypts everything
   client-side, so the relay only stores ciphertext.
 - **Bank data:** Plaid (Link via relay) and SimpleFIN (redirect flow). Bank
@@ -153,6 +153,16 @@ when the app is hidden with a change pending.
 - Tests: `src/tests/cloud-tests.js` (node only) simulates several devices.
 - The relay lists zero banks -> the app purges bank rows. Never point it at an
   empty relay.
+
+## Erasing
+
+`eraseDevice()` (01-setup.jsx) is the only way to wipe a device. It drops the relay
+keys too, or the next launch would sync the erased data back. "Erase everything"
+first calls `BankProviderRelay.eraseAccount()` (`DELETE /account`), which removes the
+sync copy, every bank connection and the pass record, and erases nothing if that
+fails. "This device only" leaves the relay alone for people with a second device. The
+relay expires a sync copy after 180 days without a save. Privacy wording in
+`public/privacy.html` and `_website/pages/` describes this. Keep them in step.
 
 ## Known problem: devices can't be paired (fix next)
 

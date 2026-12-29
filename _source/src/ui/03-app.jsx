@@ -250,12 +250,7 @@ function App() {
           runSync();
           return true;
         }}
-        onForgot={() => {
-          try {
-            localStorage.removeItem("budget:sync:v1");
-          } catch (e) {}
-          STORE.wipe().finally(() => location.reload());
-        }}
+        onForgot={eraseDevice}
       />
     );
   if (data === null)
