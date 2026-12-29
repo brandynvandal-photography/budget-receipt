@@ -359,7 +359,7 @@
   // Services people hold more than one of without meaning to. `many` is how
   // many before it is worth a mention.
   var SERVICES = [
-    { id: "video", many: 3, word: "streaming apps", re: /netflix|hulu|disney ?(plus|\+)|\bhbo\b|\bmax\.com|paramount ?(plus|\+)|peacock|apple ?tv|youtube ?(tv|premium)|prime ?video|crunchyroll|starz|showtime|\bsling\b|fubo/i },
+    { id: "video", many: 3, word: "streaming apps", re: /netflix|hulu|disney ?(plus|\+)|\bhbo|\bmax\.com|paramount ?(plus|\+)|peacock|apple ?tv|youtube ?(tv|premium)|prime ?video|crunchyroll|starz|showtime|\bsling\b|fubo/i },
     { id: "music", many: 2, word: "music apps", re: /spotify|apple ?music|\btidal\b|pandora|youtube ?music|amazon ?music|deezer|sirius/i },
     { id: "cloud", many: 2, word: "storage plans", re: /icloud|google ?one|dropbox|onedrive/i },
   ];

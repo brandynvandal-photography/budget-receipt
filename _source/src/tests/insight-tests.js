@@ -186,6 +186,7 @@
     eq("an old price rise is not", run(monthly("Tunebox", [9.99, 11.99, 11.99, 11.99, 11.99, 11.99], 22)).tips, []);
     eq("not for me hides it", run(monthly("Tunebox", [9.99, 9.99, 9.99, 11.99], 22), { tipsOff: { "up:tunebox@999:1199": "9999" } }).tips, []);
     var vids = monthly("Netflix", [15.49, 15.49, 15.49], "23").concat(monthly("Hulu", [7.99, 7.99, 7.99], "25"));
+    eq("bank names for a service still count", run(vids.concat(monthly("Help.Hbomax.com", [11.69, 11.69, 11.69], "27"))).tips.map(function (t) { return [t.type, t.count]; }), [["same", 3]]);
     eq("two streaming apps are normal", run(vids).tips, []);
     eq("three are worth a look", run(vids.concat(monthly("Peacock", [5.99, 5.99, 5.99], "27"))).tips.map(function (t) { return [t.type, t.count, t.cents]; }), [["same", 3, 2947]]);
     var often = function (cat, name) { return [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(function (d) { return tx("2026-11-" + (d < 10 ? "0" : "") + d, 6, cat, name); }); };

@@ -3291,7 +3291,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   // Services people hold more than one of without meaning to. `many` is how
   // many before it is worth a mention.
   var SERVICES = [
-    { id: "video", many: 3, word: "streaming apps", re: /netflix|hulu|disney ?(plus|\+)|\bhbo\b|\bmax\.com|paramount ?(plus|\+)|peacock|apple ?tv|youtube ?(tv|premium)|prime ?video|crunchyroll|starz|showtime|\bsling\b|fubo/i },
+    { id: "video", many: 3, word: "streaming apps", re: /netflix|hulu|disney ?(plus|\+)|\bhbo|\bmax\.com|paramount ?(plus|\+)|peacock|apple ?tv|youtube ?(tv|premium)|prime ?video|crunchyroll|starz|showtime|\bsling\b|fubo/i },
     { id: "music", many: 2, word: "music apps", re: /spotify|apple ?music|\btidal\b|pandora|youtube ?music|amazon ?music|deezer|sirius/i },
     { id: "cloud", many: 2, word: "storage plans", re: /icloud|google ?one|dropbox|onedrive/i },
   ];
@@ -3733,6 +3733,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     eq("an old price rise is not", run(monthly("Tunebox", [9.99, 11.99, 11.99, 11.99, 11.99, 11.99], 22)).tips, []);
     eq("not for me hides it", run(monthly("Tunebox", [9.99, 9.99, 9.99, 11.99], 22), { tipsOff: { "up:tunebox@999:1199": "9999" } }).tips, []);
     var vids = monthly("Netflix", [15.49, 15.49, 15.49], "23").concat(monthly("Hulu", [7.99, 7.99, 7.99], "25"));
+    eq("bank names for a service still count", run(vids.concat(monthly("Help.Hbomax.com", [11.69, 11.69, 11.69], "27"))).tips.map(function (t) { return [t.type, t.count]; }), [["same", 3]]);
     eq("two streaming apps are normal", run(vids).tips, []);
     eq("three are worth a look", run(vids.concat(monthly("Peacock", [5.99, 5.99, 5.99], "27"))).tips.map(function (t) { return [t.type, t.count, t.cents]; }), [["same", 3, 2947]]);
     var often = function (cat, name) { return [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(function (d) { return tx("2026-11-" + (d < 10 ? "0" : "") + d, 6, cat, name); }); };
@@ -3963,7 +3964,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.51";
+const BUILD_ID = "2026-12-29.52";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -7404,6 +7405,10 @@ function Main({
   // (bubble Swiper, row swipe-to-delete, pickers) are ignored. Fires only on
   // a quick, clearly-horizontal flick — scrolling wins every tie.
   const goTabRef = useRef(null);
+  // Every screen opens at its top, however it was reached (tab, swipe, shortcut).
+  React.useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [tab, mapView]);
   const swipeTabRef = useRef(tab);
   useEffect(() => {
     swipeTabRef.current = tab;
