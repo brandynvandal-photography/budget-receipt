@@ -114,6 +114,98 @@
     return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
 
+  /* ---------- bills nobody typed in ---------- */
+  // "Not due" on Home hides one charge on one date. The next one comes back.
+  function skipped(settings, id, date) { return !!(settings.notDue || {})[id + "@" + date]; }
+  // Bills that landed around the same day in at least two of the last three
+  // months are expected again. A bill seen once is not. Each one has a name and
+  // a date, so a wrong one can be dismissed by itself.
+  function expected(p, all, until) {
+    var today = p.today, month = today.slice(0, 7), next = addMonths(month, 1), settings = p.settings || {};
+    var byId = indexCats(p.categories), off = {}, groups = {}, rows = [], open = [], used = {}, ids = {}, out = [];
+    all.forEach(function (c) { if (c.off) c.charges.forEach(function (t) { off[t.id] = 1; }); });
+    var months = C.monthsWithData(p.income || [], p.txns || []).filter(function (m) { return m < month; });
+    var day = function (t) { return +t.date.slice(8, 10); };
+    var apart = function (a, b) { var d = Math.abs(a - b); return Math.min(d, Math.abs(30 - d)); };
+    var oldest = addMonths(month, -4) + "-01", early = addDays(month + "-01", -6);
+    (p.txns || []).forEach(function (t) {
+      if (!counts(t) || !(t.amount > 0) || t.date > today || t.date < oldest || off[t.id] || String(t.id || "").indexOf("rec") === 0) return;
+      if (kindOf(byId[t.categoryId]) !== "bill") return;
+      var key = t.categoryId + ":" + placeKey(t.merchant);
+      rows.push(t);
+      (groups[key] || (groups[key] = [])).push(t);
+    });
+    // Charges that belong together: one a month, close in day (and in amount
+    // when the bank gives the place a new name each time).
+    var chains = function (list, span, same) {
+      var c = [];
+      list.filter(function (t) { return span.indexOf(t.date.slice(0, 7)) >= 0; }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }).forEach(function (t) {
+        var best = null, gap = same ? 5 : 9;
+        c.forEach(function (x) {
+          var g = apart(day(x[0]), day(t));
+          if (g < gap && !x.some(function (y) { return y.date.slice(0, 7) === t.date.slice(0, 7); }) && (!same || near(x[0].amount, t.amount))) { best = x; gap = g; }
+        });
+        if (best) best.push(t); else c.push([t]);
+      });
+      return c.filter(function (x) { return x.length > 1; });
+    };
+    var typed = (settings.commitments || []).slice();
+    var look = function (key, list, same) {
+      var found = false;
+      [[month, months.slice(-3), 12], [next, months.concat(month).slice(-3), 6]].forEach(function (w) {
+        chains(list, w[1], same).map(function (x) {
+          var d = Math.min(day(x[0]), C.daysInMonth(w[0]));
+          return { x: x, date: w[0] + "-" + (d < 10 ? "0" : "") + d };
+        }).sort(function (a, b) { return a.date < b.date ? -1 : 1; }).forEach(function (e) {
+          found = true;
+          var last = e.x[0], cents = near(last.amount, e.x[1].amount) ? last.amount : Math.round((last.amount + e.x[1].amount) / 2);
+          // paid already, a little early or late
+          var paid = null, gap = w[2] + 1;
+          list.forEach(function (t) {
+            var g = Math.abs(dayDiff(t.date, e.date));
+            if (t.date >= early && !used[t.id] && g < gap && (!same || near(t.amount, cents))) { paid = t; gap = g; }
+          });
+          if (paid) { used[paid.id] = 1; return; }
+          open.push({ key: key, same: same, date: e.date, last: last, cents: cents });
+        });
+      });
+      return found;
+    };
+    var settle = function (e) {
+      var last = e.last, cents = e.cents, key = e.key, same = e.same;
+      // the same bill under a new name this month
+      var other = rows.filter(function (t) {
+        return !used[t.id] && t.date >= early && t.categoryId === last.categoryId && Math.abs(dayDiff(t.date, e.date)) <= 6 && Math.abs(t.amount - cents) <= Math.max(500, cents * 0.2);
+      })[0];
+      if (other) { used[other.id] = 1; return; }
+      if (e.date >= until || e.date < addDays(today, -7)) return;
+      // a bill typed in by hand is already held
+      var name = placeKey(last.merchant), mine = typed.filter(function (c) {
+        var n = placeKey(c.name);
+        return (n && name && (name.indexOf(n) >= 0 || n.indexOf(name) >= 0)) || (apart(c.dueDay || 1, day(last)) <= 5 && Math.abs(c.amount - cents) <= Math.max(500, cents * 0.2));
+      })[0];
+      if (mine) return;
+      var id = "exp:" + key + (same ? cents : ""), at = e.date;
+      while (ids[id + "@" + at]) id += "+";
+      ids[id + "@" + at] = 1;
+      if (skipped(settings, id, at)) return;
+      out.push({
+        id: id, name: cleanName(last.merchant) || (byId[last.categoryId] || {}).name || "Bill", cents: cents,
+        date: at < today ? today : at, late: at < today, guess: true, skip: id + "@" + at,
+      });
+    };
+    var rest = {};
+    Object.keys(groups).forEach(function (key) {
+      if (/:$/.test(key) || !look(key, groups[key], false)) {
+        var cat = key.split(":")[0];
+        rest[cat] = (rest[cat] || []).concat(groups[key]);
+      }
+    });
+    Object.keys(rest).forEach(function (cat) { look(cat + ":", rest[cat], true); });
+    open.forEach(settle);
+    return out;
+  }
+
   /* ---------- the one basis ---------- */
   function now(p) {
     var today = p.today, month = today.slice(0, 7), txns = p.txns || [], income = p.income || [];
@@ -135,7 +227,7 @@
     var paceDays = horizon === "pay" ? toPay : dim - dayNum;
 
     // Bills: dated ones still to come this month or before payday, plus the
-    // rent, utilities and other fixed costs recent months say are still coming.
+    // rent, utilities and other bills recent months say are still coming.
     var until = horizon === "pay" && payEnd > nextMonth ? payEnd : nextMonth;
     // Subscriptions with a known next charge are held like a bill, and leave the
     // daily pace so the same charge is never counted twice.
@@ -145,41 +237,15 @@
       if (!c.ended) c.charges.forEach(function (t) { subIds[t.id] = 1; });
       if (c.ended) return;
       for (var i = 1, d = c.next; d < until; d = step(c.last, c.every, ++i))
-        due.push({ id: c.id, name: c.name, cents: c.cents, date: d < today ? today : d, sub: true });
+        if (!skipped(settings, c.id, d)) due.push({ id: c.id, name: c.name, cents: c.cents, date: d < today ? today : d, sub: true, skip: c.id + "@" + d });
     });
+    due = due.concat(expected(p, all, until));
     due.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     var cents = function (list) { return list.reduce(function (s, d) { return s + d.cents; }, 0); };
-    var isFixed = function (t) { return !t.isTransfer && kindOf(byId[t.categoryId]) === "bill"; };
     var monthsAll = C.monthsWithData(income, txns).filter(function (m) { return m < month; });
     var recent = monthsAll.slice(-3);
     var between = function (m, test) { return sumBetween(txns, m + "-01", addMonths(m, 1) + "-01", test); };
-    // average fixed spending on days [a, b) of the given months, for one
-    // category or all of them
-    var usualFixed = function (months, a, b, cat) {
-      return months.length ? Math.round(months.reduce(function (s, m) {
-        return s + between(m, function (t) {
-          var d = +t.date.slice(8, 10);
-          return d >= a && d < b && isFixed(t) && (!cat || t.categoryId === cat);
-        });
-      }, 0) / months.length) : 0;
-    };
-    // This month: a kind of bill that is mostly paid is done (a power bill $5
-    // under its average is not "still coming"). Otherwise the rest of it is, but
-    // no more than usually lands from about now on. Bills typed in by hand are
-    // in `due` or already past and never count twice.
-    var autoBills = 0, paid = between(month, isFixed);
-    (p.categories || []).forEach(function (c) {
-      if (kindOf(c) !== "bill") return;
-      var usual = usualFixed(recent, 1, 32, c.id), got = between(month, function (t) { return isFixed(t) && t.categoryId === c.id; });
-      if (usual > 0 && got < usual * 0.75) autoBills += Math.min(usual - got, usualFixed(recent, dayNum - 7, 32, c.id));
-    });
-    autoBills = Math.max(0, autoBills - cents(dues(settings.commitments, today, nextMonth))
-      - Math.max(0, cents(dues(settings.commitments, month + "-01", today)) - paid));
-    // The first days of next month, when payday is past them.
-    if (until > nextMonth)
-      autoBills += Math.max(0, usualFixed(recent.concat(month).slice(-3), 1, +payEnd.slice(8, 10))
-        - cents(dues(settings.commitments, nextMonth, until)));
-    var held = cents(due) + autoBills;
+    var held = cents(due);
 
     // Pace: everyday spending per day, steadied by past months early on.
     var everyday = function (t) { return isEveryday(t, byId) && !subIds[t.id]; };
@@ -217,7 +283,7 @@
       bank: bank, floor: floor, monthIn: monthIn, monthOut: monthOut, net: net,
       nextPay: nextPay, payEnd: payEnd, payAmount: pay.amount || 0,
       series: all, subIds: subIds,
-      days: days, due: due, autoBills: autoBills, held: held,
+      days: days, due: due, held: held,
       free: free, perDay: days > 0 ? Math.floor(Math.max(0, free) / days) : 0,
       pace: pace, end: end, lasts: lasts, makesIt: free >= 0 && end >= 0,
       runsOut: free >= 0 && end >= 0 ? null : addDays(today, Math.floor(lasts)),
@@ -278,7 +344,7 @@
       var have = n.horizon === "month" ? Math.max(0, n.net) : Math.max(0, n.bank);
       if (n.free > 0) parts.push({ key: "free", kind: "free", name: "Free to spend", cents: n.free });
       var held = Math.min(n.held, have);
-      if (held > 0) parts.push({ key: "held", kind: "bill", name: "Held for bills", cents: held });
+      if (held > 0) parts.push({ key: "held", kind: "bill", name: "Bills coming up", cents: held });
       var floor = n.horizon === "month" ? 0 : Math.min(n.floor, have - held);
       if (floor > 0) parts.push({ key: "floor", kind: "floor", name: "Your floor", cents: floor });
       short = Math.max(0, -n.free);

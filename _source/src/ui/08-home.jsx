@@ -381,6 +381,10 @@ function Beads({ n }) {
     </div>
   );
 }
+const showComing = () => {
+  const el = document.getElementById("cu-h");
+  if (el) el.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+};
 function SimpleHome(p) {
   const { now: n, src, settings, savedTotal, savedReady, invested, placeAsk, burn, setSetting, setTab, catById, stashIt, openAsk, find, openRepeats } = p;
   const act = useRepeatActions(p);
@@ -388,6 +392,8 @@ function SimpleHome(p) {
   const tip = useMemo(() => (n.empty ? null : I.tips(src, n)[0]), [src, n]);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
+  // The list below has a "Not due" button on each expected charge.
+  const checkBills = () => (n.due.length ? showComing() : goSet("bills"));
   const end = horizonEnd(n);
   const until = n.horizon === "pay" ? n.payEnd : n.period.end;
   const setCap = (key, cents) => {
@@ -444,7 +450,7 @@ function SimpleHome(p) {
             : "Free is your bank minus " + (n.held > 0 ? "bills due" + (n.floor > 0 ? " and your floor." : ".") : n.floor > 0 ? "your floor." : "nothing yet.")}
         </p>
         {n.free < 0 ? (
-          <button className="act soft" onClick={() => goSet("bills")}>
+          <button className="act soft" onClick={checkBills}>
             Check your bills
           </button>
         ) : (
@@ -484,7 +490,7 @@ function SimpleHome(p) {
               Hold {whole(n.perDay)} a day
             </button>
           ) : (
-            <button className="act soft" onClick={() => goSet("bills")}>
+            <button className="act soft" onClick={checkBills}>
               Check your bills
             </button>
           )}
@@ -577,10 +583,9 @@ function SimpleHome(p) {
   if (!(settings.lock && settings.lock.enabled)) steps.push(["privacy", "lock", "Turn on a PIN", "Your balances stay private."]);
 
   /* coming up: what is being held back, in date order */
-  const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents, loop: d.sub }));
+  const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents, loop: d.sub, due: d.skip ? d : null, sub: d.late ? "Any day now" : "" }));
   if (n.nextPay) coming.push({ key: "pay", date: n.nextPay, name: "Payday", cents: n.payAmount || null, pay: true });
   coming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  if (n.autoBills > 0) coming.push({ key: "auto", name: "Usual bills", sub: "Based on your last few months", cents: n.autoBills });
 
   const recent = []
     .concat(
@@ -680,7 +685,14 @@ function SimpleHome(p) {
                     <div className="row-t">{u.name}</div>
                     <div className="row-s">{u.sub || relDate(u.date)}</div>
                   </span>
-                  <span className={"row-a" + (u.pay ? " pos" : "")}>{u.cents == null ? "" : (u.pay ? "+" : "") + money(u.cents)}</span>
+                  <span className={"row-a" + (u.pay ? " pos" : "")}>
+                    {u.cents == null ? "" : (u.pay ? "+" : "") + money(u.cents)}
+                    {u.due && (
+                      <button className="notdue" onClick={() => act.notDue(u.due)} aria-label={u.name + " is not due"}>
+                        Not due
+                      </button>
+                    )}
+                  </span>
                 </div>
               ))}
             </div>

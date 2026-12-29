@@ -497,7 +497,7 @@ function Activity(p) {
           </span>
           {outBills > 0 && (
             <span>
-              <b>{fmt0(outBills)}</b> bills held
+              <b>{fmt0(outBills)}</b> planned bills
             </span>
           )}
           {outSaved > 0 && (
