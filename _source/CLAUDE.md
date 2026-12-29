@@ -41,7 +41,7 @@ Node 18+.
     vendor/                   React 18 + ReactDOM UMD and two OFL fonts (inlined so the app works offline)
     src/core.js               BudgetCore — integer-cents money math, verdicts, projections
     src/insights.js           BudgetInsights — pure functions behind Home, the ask sheet and the Map:
-                              pay cycles, now(), map, days, above-usual, repeats, covers, caps
+                              pay cycles, now(), map, days, above-usual, series, repeating, tips, covers, caps
     src/storage-web.js        BudgetStorage — localStorage "budget:v2:data" (+ .bak, PIN encryption)
     src/seed-hosted.js        empty boot data + synthetic test fixtures (NO real data)
     src/sync.js               BudgetSync — mergeData (union by id, tombstones, per-record _m,
@@ -58,7 +58,8 @@ Node 18+.
                                 04-lock 05-banks 06-onboarding (+ CommitmentsSetup)
                                 07-main       Main: derived money state, mutations, tab routing, toasts
                                 08-home       SimpleHome, AskSheet (the "Stash or spend?" answer), Kpi
-                                09-map        MoneyMap: Blocks, Flow, DayGrid, NetChart
+                                09-map        MapTab, MoneyMap: Blocks, Flow, DayGrid, NetChart
+                                09-repeats    Repeats screen, TipCard, what the person chose about them
                                 10-activity   Activity      11-add-sheet  AddSheet (+ OCR)
                                 12-settings   the Stash tab: stash front page + Settings pages
                                 13-boot       mount
@@ -100,6 +101,14 @@ the page loads them in template order. Keep that order.
   only, so rent and utilities don't inflate it.
 - **Caps** live in `settings.caps[categoryId | "_all"] = {cents, until}` and lapse
   at the end of the pay cycle.
+- **Subscriptions** are found, never stored (`BudgetInsights.series`). A run needs the
+  same place, about the same amount and the same day of the month (±4). Ones in
+  need/want categories are held in `now()` like a bill and leave the daily pace;
+  bill categories are already covered by the held-bills rule. Prefer missing one to
+  inventing one: a false hit takes money out of free to spend.
+- **Tips** (`BudgetInsights.tips`) use only the person's own charges, name a dollar
+  amount and give one action. Never tell anyone to spend less on needs, food
+  shopping or health (`canTrim`). Home shows one at a time.
 - **"Stash $X" only records.** The app cannot move money, and the toast says so.
 - **Copy style:** one short sentence, no commas, no dashes, no filler.
 - **Design tokens** live at the top of `app.css` as RGB channels, used as
@@ -123,7 +132,7 @@ the page loads them in template order. Keep that order.
 - **Cloudflare relay** `https://stash-relay.inmystash.workers.dev` (source not
   here). Endpoints used by the client: `POST /link/start`,
   `POST /plaid/link-token`, `GET|POST /connections`,
-  `POST|DELETE /connections/:id`, `GET|PUT /snapshot`, `POST /entitlement`.
+  `POST|DELETE /connections/:id`, `GET|PUT /snapshot`, `DELETE /account`, `POST /entitlement`.
   Auth is `Bearer <userSecret>`; a per-device `vaultKey` encrypts everything
   client-side, so the relay only stores ciphertext.
 - **Bank data:** Plaid (Link via relay) and SimpleFIN (redirect flow). Bank
@@ -153,6 +162,16 @@ when the app is hidden with a change pending.
 - Tests: `src/tests/cloud-tests.js` (node only) simulates several devices.
 - The relay lists zero banks -> the app purges bank rows. Never point it at an
   empty relay.
+
+## Erasing
+
+`eraseDevice()` (01-setup.jsx) is the only way to wipe a device. It drops the relay
+keys too, or the next launch would sync the erased data back. "Erase everything"
+first calls `BankProviderRelay.eraseAccount()` (`DELETE /account`), which removes the
+sync copy, every bank connection and the pass record, and erases nothing if that
+fails. "This device only" leaves the relay alone for people with a second device. The
+relay expires a sync copy after 180 days without a save. Privacy wording in
+`public/privacy.html` and `_website/pages/` describes this. Keep them in step.
 
 ## Known problem: devices can't be paired (fix next)
 

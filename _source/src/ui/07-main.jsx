@@ -176,6 +176,7 @@ function Main({
   const [asking, setAsking] = useState(false); // the "Stash or spend?" sheet
   const [note, setNote] = useState(null); // { msg, undo? } a short confirmation
   // what Activity opens on when another screen sends you there
+  const [mapView, setMapView] = useState("map"); // or "repeats"
   const [actFind, setActFind] = useState({ q: "", all: false });
   const [stashKey, setStashKey] = useState(0);
   const say = (msg, undo) => setNote({ msg, undo });
@@ -2642,6 +2643,7 @@ function Main({
     if (actFind.back) setMonth(actFind.back); // the search from the map ends here
     if (id === "activity" || actFind.back) setActFind({ q: "", all: false });
     if (id === tab) window.scrollTo({ top: 0, behavior: prefersReduced() ? "auto" : "smooth" });
+    if (id === "trends" && tab === "trends") setMapView("map");
     if (id === "settings" && tab === "settings") setStashKey((k) => k + 1); // back to its front page
     setTab(id);
   };
@@ -2681,6 +2683,12 @@ function Main({
     find,
     stashIt,
     say,
+    mapView,
+    setMapView,
+    openRepeats: () => {
+      setMapView("repeats");
+      goTab("trends");
+    },
     openAsk: () => setAsking(true),
   };
   // Tab ids are older than their labels: "trends" is Map, "settings" is Stash.
@@ -2703,12 +2711,7 @@ function Main({
       <LockGate
         lockRec={lockRec}
         onUnlock={() => setLocked(false)}
-        onForgot={() => {
-          try {
-            localStorage.removeItem("budget:sync:v1");
-          } catch (e) {}
-          STORE.wipe().finally(() => location.reload());
-        }}
+        onForgot={eraseDevice}
       />
     );
   if (!settings.onboarded) return <Onboarding settings={settings} setSetting={setSetting} setTab={setTab} />;
@@ -2769,7 +2772,7 @@ function Main({
             find={actFind}
           />
         )}
-        {effTab === "trends" && <MoneyMap {...shared} />}
+        {effTab === "trends" && <MapTab {...shared} setSetting={setSetting} />}
         {effTab === "settings" && (
           <Settings
             key={stashKey}

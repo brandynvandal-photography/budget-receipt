@@ -14,7 +14,7 @@
   // installed after PIN unlock from settings.relayKeys inside the encrypted
   // store — so no plaintext copy sits on disk next to the encrypted ledger.
   // Without a lock they persist in localStorage as before.
-  var memKeys = {};
+  var memKeys = {}, erasing = false, saving = Promise.resolve();
   function keep(name, gen) {
     if (memKeys[name]) return memKeys[name];
     var v = null;
@@ -84,15 +84,25 @@
     // snapPut(text, ifTs) -> { conflict, ts }. ifTs is the version the text was
     // merged from; the relay refuses (409) if the cloud copy has moved on.
     snapPut: function (plain, ifTs) {
-      return importVaultAes().then(function (k) {
+      return saving = importVaultAes().then(function (k) {
         var iv = rnd(12);
         return crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, k, new TextEncoder().encode(plain)).then(function (ct) {
+          if (erasing) throw new Error("erasing");
           return callApi("PUT", "/snapshot", { blob: b64(iv) + "." + b64(new Uint8Array(ct)), ifTs: ifTs || 0 });
         });
       }).then(function (r) { snapMark(true); return { conflict: false, ts: r.ts || 0 }; }, function (e) {
         if (/^(conflict|http_409)$/.test(String((e && e.message) || e))) return { conflict: true };
         snapMark(false, e); throw e;
       });
+    },
+    // Erase everything the relay holds for this account: the sync copy, every
+    // bank connection and the pass record. Waits for a save already on its way
+    // and blocks new ones, so nothing lands after the erase.
+    eraseAccount: function () {
+      erasing = true;
+      return saving.catch(function () {}).then(function () {
+        return callApi("DELETE", "/account", { vaultKey: vaultKey() });
+      }).catch(function (e) { erasing = false; throw e; });
     },
   };
   // Device-sync status for Settings › Sync across devices (and the

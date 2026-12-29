@@ -71,7 +71,7 @@ function Settings(p) {
   } = p;
   const [check, setCheck] = useState(null);
   const [importErr, setImportErr] = useState(false);
-  const [resetArmed, setResetArmed] = useState(false);
+  const [startOver, setStartOver] = useState(false);
   const [sc, setSc] = useState(
     () =>
       syncCfg || {
@@ -625,24 +625,13 @@ function Settings(p) {
             >
               Copies and downloads this month’s full ledger and it stays on your device unless you share it.
             </div>
-            <button
-              className="btn danger-quiet"
-              onClick={() => {
-                if (resetArmed) {
-                  setResetArmed(false);
-                  try {
-                    localStorage.removeItem("budget:sync:v1");
-                  } catch (e) {}
-                  STORE.wipe().finally(() => location.reload());
-                } else {
-                  setResetArmed(true);
-                  setTimeout(() => setResetArmed(false), 3e3);
-                }
-              }}
-            >
-              {resetArmed ? "Tap again to erase everything" : "Start over"}
-            </button>
+            {!startOver && (
+              <button className="btn danger-quiet" onClick={() => setStartOver(true)}>
+                Start over
+              </button>
+            )}
           </div>
+          {startOver && <StartOver onCancel={() => setStartOver(false)} />}
           {importErr && (
             <div
               className="verdict red"
@@ -816,6 +805,54 @@ function Settings(p) {
         </div>
       )}
       {storageWarning}
+    </div>
+  );
+}
+// "Start over": this device only, or everything including what the relay holds.
+function StartOver({ onCancel }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const online = !!(window.__stashHasRelayId && window.__stashHasRelayId());
+  const all = () => {
+    if (!online) return eraseDevice();
+    setBusy(true);
+    setErr("");
+    window.BankProviderRelay.eraseAccount().then(eraseDevice, (e) => {
+      setBusy(false);
+      setErr(
+        /^offline$/.test(e && e.message)
+          ? "You're offline so nothing was erased."
+          : "We couldn't reach our server so nothing was erased.",
+      );
+    });
+  };
+  return (
+    <div className="startover" role="group" aria-label="Start over">
+      <h3>Erase everything?</h3>
+      <p className="hint">
+        {online
+          ? "This erases this device and our encrypted copy and disconnects your banks."
+          : "This erases everything on this device."}
+      </p>
+      {online && <p className="hint">Pick “This device only” if you still use the app on another one.</p>}
+      {err && (
+        <p className="hint err" role="alert">
+          {err}
+        </p>
+      )}
+      <div className="btn-row">
+        <button className="btn danger" onClick={all} disabled={busy}>
+          {busy ? "Erasing…" : "Erase everything"}
+        </button>
+        {online && (
+          <button className="btn quiet" onClick={eraseDevice} disabled={busy}>
+            This device only
+          </button>
+        )}
+        <button className="btn quiet" onClick={onCancel} disabled={busy}>
+          Cancel
+        </button>
+      </div>
     </div>
   );
 }

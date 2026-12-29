@@ -559,6 +559,7 @@ const ICON_PATHS = {
   car: "M5 16H3v-3l3-1 2.5-4H15l3 4 3 1v3h-2M9 16h6M7 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4",
   bill: "M6 3h12v18l-3-2-3 2-3-2-3 2ZM9 8h6M9 12h6",
   star: "m12 4 2.4 5 5.6.7-4 3.8 1 5.5-5-2.7L7 19l1-5.5-4-3.8L9.6 9Z",
+  loop: "M4 11a8 8 0 0 1 14-5l2 2M20 4v4h-4M20 13a8 8 0 0 1-14 5l-2-2M4 20v-4h4",
   bolt: "M13 3 5 14h6l-1 7 8-11h-6Z",
   shield: "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6Z",
   plane: "M10 14 4 12l1-2 6 1 4-6 2 1-2 6 5 3-1 2-6-1-3 4-2-1Z",
@@ -628,12 +629,12 @@ function BigMoney({ cents }) {
   const s = whole(v);
   return <span className={"big" + (whole(cents).length > 7 ? " long" : "")}>{s}</span>;
 }
-function Split({ parts }) {
+function Split({ parts, min }) {
   const total = parts.reduce((s, p) => s + p[1], 0);
   return (
     <div className="split">
       {parts.map(([label, cents, kind]) => (
-        <div key={label} className={"k-" + kind} style={{ flexGrow: Math.max(cents, total * 0.24) }}>
+        <div key={label} className={"k-" + kind} style={{ flexGrow: Math.max(cents, total * (min || 0.24)) }}>
           <span>{label}</span>
           <span className="n">{whole(cents)}</span>
         </div>
