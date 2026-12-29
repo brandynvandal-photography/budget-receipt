@@ -461,7 +461,6 @@ function SimpleHome(p) {
   if (!n.empty) {
     // free: the arithmetic behind the big number
     const basicsPart = n.basics > 0 ? [["Basics", n.basics, "need"]] : [];
-    const takes = [n.held > 0 && "bills due", n.basics > 0 && "basics"].filter(Boolean);
     views.free = (
       <div>
         <h2>
@@ -498,12 +497,6 @@ function SimpleHome(p) {
             </p>
           );
         })}
-        <p className="dim">
-          {n.horizon === "month"
-            ? "Free is what came in minus what went out" + (takes.length ? " and " + takes.join(" and ") : "") + "."
-            : "Free is your bank minus " + (takes.concat(n.floor > 0 ? ["your floor"] : []).join(" and ") || "nothing yet") + "."}
-          {n.basics > 0 && " We hold back " + basicsLike(n) + "."}
-        </p>
         {n.basicsShort > 0 && <p>Your usual basics cost about {wholeUp(n.basics + n.basicsShort)}.</p>}
         {n.slow > 0 && n.free >= 100 && <p>Try to keep {whole(Math.min(n.slow, n.free))} back in case your next stretch is slow.</p>}
         {n.free < 0 ? (
