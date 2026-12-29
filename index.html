@@ -79,6 +79,8 @@ b,strong{font-weight:600}
 .sky i:nth-child(1){--c:var(--floor);left:-15vmax;top:-25vmax}
 .sky i:nth-child(2){--c:var(--stash);opacity:calc(var(--sky-a)*.6);right:-40vmax;top:25vmax;animation-duration:33s}
 .sky i:nth-child(3){--c:var(--spend);opacity:calc(var(--sky-a)*.5);left:-25vmax;bottom:-40vmax;animation-duration:39s}
+/* the washes fade to the plain color at both ends so they meet a browser's own bars without a line */
+.sky::after{content:"";position:absolute;inset:0;background:linear-gradient(var(--bg),transparent 140px,transparent calc(100% - 140px),var(--bg))}
 @keyframes drift{to{transform:translate(9vmax,7vmax) scale(3.5)}}
 
 /* keeps the clock and battery readable over scrolled text; no height where there is no status bar */
@@ -5232,7 +5234,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
      readStub(text, today)      pay before tax, what they put in, what the job
                                 put in and take-home, read from pay stub text
      view(p)                    everything the For later card shows
-   settings.later = { gross, mine, job, pay, on, upTo, rate, status, bal, accts, seen }
+   settings.later = { gross, mine, job, pay, on, upTo, safe, rate, status, bal, accts, seen }
    pay is the usual deposit when the stub was read. A raise moves gross, mine
    and job with it, so a new stub is only needed once in a while.
    Money is per check in cents. Nothing here is advice: the rules of a plan
@@ -5263,9 +5265,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return out;
   }
   // 401(k) is easy to misread: 4O1(k), 40l(k), 401{k)
-  var PLAN = /\b4\s?[0o]\s?[1il|!3]\s?[({\[]?\s?[kb]\b|\b4[0o][1il|3][({\[][^\s]{0,2}|\b401\s?k|\b403\s?b|\b457\s?\(?b|\btsp\b|thrift sav|retirement|\bdef(?:erred)? comp|\bret(?:ire)? ?plan|\broth\b/i;
+  var PLAN = /\b4\s?[0o]\s?[1il|!3]\s?[({\[]?\s?[kb]\b|\b4[0o][1il|3][({\[][^\s]{0,2}|\b401\s?k|\b403\s?b|\b457\s?\(?b|\btsp\b|thrift sav|retirement|safe.?harbor|\bdef(?:erred)? comp|\bret(?:ire)? ?plan|\broth\b/i;
   var NOT = /\bloan|\blimit|\bwages|\btaxable|\bmed(?:icare|ical)|\bimputed|\bgtl\b|\bfund\b/i;
-  var JOB = /\bemployer\b|\bemplr\b|\ber\b|\bmatch(?:ing)?\b|\bcompany\b|\bco\.? (?:match|contrib|paid)|\bnon.?elective|\bprofit shar/i;
+  var JOB = /\bemployer\b|\bemplr\b|\ber\b|\bmatch(?:ing)?\b|\bcompany\b|\bco\.? (?:match|contrib|paid)|\bnon.?elective|safe.?harbor|\bprofit shar/i;
   var JOB_HEAD = /\b(?:employer|company)[ -]*(?:paid|contrib\w*|benefits?|match\w*|provided)|\bother benefits/i;
   var OWN_HEAD = /\b(?:employee )?(?:deductions?|before.?tax|pre.?tax|after.?tax|earnings|taxes|statutory)\b/i;
   function date(y, m, d) { y = +y < 100 ? 2000 + +y : +y; return m >= 1 && m <= 12 && d >= 1 && d <= 31 ? y + "-" + ("0" + +m).slice(-2) + "-" + ("0" + +d).slice(-2) : null; }
@@ -5317,6 +5319,9 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   }
   // What is left of an early withdrawal after the 10% tax and income tax.
   function early(cents, r) { return Math.round(cents * (1 - 0.1 - r)); }
+  // The usual safe harbor match: all of the first 3% and half of the next 2%.
+  // Someone who puts in 5% gets 4%. (26 CFR 1.401(k)-3)
+  function safeHarbor(pct) { return Math.min(pct, 3) + Math.max(0, Math.min(pct, 5) - 3) / 2; }
   var pct1 = function (part, whole) { return whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0; };
 
   // p = { today, settings, monthsPay }
@@ -5346,14 +5351,15 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       var per1 = out.job > 0 && base > 0 ? Math.min(1, Math.round((out.jobPct / base) * 20) / 20) : L.rate;
       if (L.upTo === -1) out.match = { state: "unsure" };
       else if (L.upTo === 0 || per1 === 0) out.match = { state: "none" };
-      else if (per1 == null) out.match = { state: "ask-rate" };
+      else if (per1 == null && !L.safe) out.match = { state: "ask-rate" };
       else if (!(L.upTo > 0)) out.match = { state: "ask-top" };
       else {
         var gap = Math.round((L.upTo - out.pct) * 10) / 10;
         if (gap < 0.3) out.match = { state: "full", upTo: L.upTo };
         else {
-          var more = Math.round(gross * gap / 100);
-          out.match = { state: "gap", upTo: L.upTo, gap: gap, more: more, cost: Math.round(more * (1 - r)), adds: Math.round(more * per1), year: Math.round(more * per1) * checks };
+          var more = Math.round(gross * gap / 100), adds = L.safe ? Math.round(gross * (safeHarbor(L.upTo) - safeHarbor(out.pct)) / 100) : Math.round(more * per1);
+          out.match = { state: "gap", upTo: L.upTo, gap: gap, more: more, cost: Math.round(more * (1 - r)), adds: adds, year: adds * checks };
+          if (L.safe) out.match.safe = true;
         }
       }
       if (L.status && checks) out.savers = savers(year, out.mine * checks, L.status);
@@ -5402,6 +5408,12 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     eq("nothing without a stub or a balance", view(undefined), { has: false, checks: 26 });
     eq("asks for the top of the match", [view(base).pct, view(base).match], [3, { state: "ask-top" }]);
     eq("one percent more", view(Object.assign({ upTo: 4 }, base)).match, { state: "gap", upTo: 4, gap: 1, more: 2100, cost: 1848, adds: 2100, year: 54600 });
+    var sh = view(Object.assign({}, base, { gross: 200000, mine: 4000, job: 4000, upTo: 5, safe: 1 })).match;
+    eq("safe harbor from 2% to 5% adds 2% more", [sh.gap, sh.more, sh.adds, sh.year, sh.safe], [3, 6000, 4000, 104000, true]);
+    eq("safe harbor from 4% adds the last half", view(Object.assign({}, base, { gross: 200000, mine: 8000, job: 7000, upTo: 5, safe: 1 })).match.adds, 1000);
+    eq("safe harbor from nothing", view(Object.assign({}, base, { gross: 200000, mine: 0, job: 0, upTo: 5, safe: 1 })).match.adds, 8000);
+    eq("safe harbor at 5% is all of it", view(Object.assign({}, base, { gross: 200000, mine: 10000, job: 8000, upTo: 5, safe: 1 })).match.state, "full");
+    eq("a stub can call it safe harbor", stub("Gross Pay 2,000.00\n401k 40.00 880.00\nSafe Harbor Match 40.00 880.00\nNet Pay 1,600.00").job, 4000);
     eq("half matches are seen on the stub", view(Object.assign({}, base, { job: 3150, upTo: 6 })).match.adds, 3150);
     eq("the whole match", view(Object.assign({ upTo: 3 }, base)).match, { state: "full", upTo: 3 });
     eq("past the match keeps its rate", view(Object.assign({}, base, { mine: 12600, job: 6300, upTo: 3 })).match.state, "full");
@@ -5641,7 +5653,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.60";
+const BUILD_ID = "2026-12-29.61";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -12535,6 +12547,7 @@ function LaterMoved({ cents, act }) {
 }
 const matchLines = (v) => [
   v.pct > 0 ? "You put in " + pctText(v.pct) + " and your job matches up to " + pctText(v.match.upTo) + "." : "Your job matches up to " + pctText(v.match.upTo) + " of your pay.",
+  ...(v.match.safe ? ["The usual safe harbor match is all of the first 3% and half of the next 2%."] : []),
   "Going to " + pctText(v.match.upTo) + " takes about " + fmt0(v.match.cost) + " from your check.",
 ];
 function MatchTip({ v, act, hide }) {
@@ -12714,8 +12727,8 @@ function LaterPage({ p }) {
           , m.state === "ask-top" && (
             React.createElement(React.Fragment, null
               , React.createElement('h2', { className: "later-h",}, "What is the most your job matches?"      )
-              , React.createElement('p', { className: "dim",}, "It's a percent of your pay and your plan's website shows it."           )
-              , React.createElement(Pick, { options: [2, 3, 4, 5, 6, 8, 10].map((x) => [x + "%", x]).concat([["Not sure", -1]]), onPick: (x) => act.put({ upTo: x }),} )
+              , React.createElement('p', { className: "dim",}, "It's a percent of your pay and your plan's website shows it. Pick safe harbor if your plan uses those words."                    )
+              , React.createElement(Pick, { options: [2, 3, 4, 5, 6, 8, 10].map((x) => [x + "%", x]).concat([["Safe harbor", "safe"], ["Not sure", -1]]), onPick: (x) => act.put(x === "safe" ? { upTo: 5, safe: 1 } : { upTo: x, safe: 0 }),} )
             )
           )
           , m.state === "unsure" && (
@@ -12747,10 +12760,10 @@ function LaterPage({ p }) {
               , React.createElement('p', { className: "dim",}, "What you put in is still yours for later."        )
             )
           )
-          , /^(gap|full|none)$/.test(m.state) && React.createElement(Pick, { options: [["Change my answer", null]], onPick: () => act.put({ upTo: null, rate: null }),} )
+          , /^(gap|full|none)$/.test(m.state) && React.createElement(Pick, { options: [["Change my answer", null]], onPick: () => act.put({ upTo: null, rate: null, safe: 0 }),} )
         )
       )
-      , v.gross > 0 && !form && v.checks > 0 && (
+      , v.gross > 0 && !form && v.checks > 0 && !(L.status && !v.savers) && (
         React.createElement('section', { className: "card setpage" , 'aria-label': "Saver's Match" ,}
           , !L.status ? (
             React.createElement(React.Fragment, null
@@ -12760,16 +12773,10 @@ function LaterPage({ p }) {
             )
           ) : (
             React.createElement(React.Fragment, null
-              , React.createElement('h2', { className: "later-h",}, v.savers ? (v.savers.now >= 500 ? "The government may add about " + fmt0(v.savers.now) + " a year" : "The government may add money too") : "Your pay is above the limit for the Saver's Match")
-              , v.savers ? (
-                React.createElement(React.Fragment, null
-                  , v.savers.now < v.savers.most && React.createElement('p', { className: "dim",}, "Putting in $2,000 a year could get you "        , fmt0(v.savers.most), ".")
-                  , L.status === "couple" && React.createElement('p', { className: "dim",}, "This counts only your pay so a partner's pay can lower it."           )
-                  , React.createElement('p', { className: "dim",}, "You claim it on your 2027 tax return. Students and dependents can't get it."             )
-                )
-              ) : (
-                React.createElement('p', { className: "dim",}, "It ends at "   , fmt0(SL.SAVERS[L.status][1] * 100), " a year in 2027."    )
-              )
+              , React.createElement('h2', { className: "later-h",}, v.savers.now >= 500 ? "The government may add about " + fmt0(v.savers.now) + " a year" : "The government may add money too")
+              , v.savers.now < v.savers.most && React.createElement('p', { className: "dim",}, "Putting in $2,000 a year could get you "        , fmt0(v.savers.most), ".")
+              , L.status === "couple" && React.createElement('p', { className: "dim",}, "This counts only your pay so a partner's pay can lower it."           )
+              , React.createElement('p', { className: "dim",}, "You claim it on your 2027 tax return. Students and dependents can't get it."             )
               , React.createElement('div', { className: "btn-row picks" ,}
                 , React.createElement('a', { className: "act soft" , href: "https://www.irs.gov/newsroom/planning-to-save-for-retirement-in-2027-what-to-know-about-the-savers-match", target: "_blank", rel: "noopener noreferrer" ,}, "Read the rules"
 
@@ -12824,6 +12831,14 @@ function LaterPage({ p }) {
           , React.createElement('p', { className: "dim",}, "Some plans allow one $1,000 emergency withdrawal a year without it."          )
           , React.createElement('p', { className: "dim",}, "Some plans also lend you up to half of what is yours. You usually pay it back within five years."                   )
           , React.createElement('p', { className: "dim",}, "Ask your plan first because each one is different."        )
+        )
+      )
+      , L.status && v.gross > 0 && v.checks > 0 && !v.savers && !form && (
+        React.createElement('p', { className: "fine",}, "Your pay is above the limit for the Saver's Match."
+                   , " "
+          , React.createElement('button', { className: "linklike", onClick: () => act.put({ status: null }),}, "Change how I file"
+
+          )
         )
       )
       , React.createElement('p', { className: "fine",}, "These are estimates and not financial advice."      )

@@ -47,6 +47,8 @@ b,strong{font-weight:600}
 .sky i:nth-child(1){--c:var(--floor);left:-15vmax;top:-25vmax}
 .sky i:nth-child(2){--c:var(--stash);opacity:calc(var(--sky-a)*.6);right:-40vmax;top:25vmax;animation-duration:33s}
 .sky i:nth-child(3){--c:var(--spend);opacity:calc(var(--sky-a)*.5);left:-25vmax;bottom:-40vmax;animation-duration:39s}
+/* the washes fade to the plain color at both ends so they meet a browser's own bars without a line */
+.sky::after{content:"";position:absolute;inset:0;background:linear-gradient(var(--bg),transparent 140px,transparent calc(100% - 140px),var(--bg))}
 @keyframes drift{to{transform:translate(9vmax,7vmax) scale(3.5)}}
 
 /* keeps the clock and battery readable over scrolled text; no height where there is no status bar */

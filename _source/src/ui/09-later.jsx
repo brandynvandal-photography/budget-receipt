@@ -51,6 +51,7 @@ function LaterMoved({ cents, act }) {
 }
 const matchLines = (v) => [
   v.pct > 0 ? "You put in " + pctText(v.pct) + " and your job matches up to " + pctText(v.match.upTo) + "." : "Your job matches up to " + pctText(v.match.upTo) + " of your pay.",
+  ...(v.match.safe ? ["The usual safe harbor match is all of the first 3% and half of the next 2%."] : []),
   "Going to " + pctText(v.match.upTo) + " takes about " + fmt0(v.match.cost) + " from your check.",
 ];
 function MatchTip({ v, act, hide }) {
@@ -230,8 +231,8 @@ function LaterPage({ p }) {
           {m.state === "ask-top" && (
             <>
               <h2 className="later-h">What is the most your job matches?</h2>
-              <p className="dim">It's a percent of your pay and your plan's website shows it.</p>
-              <Pick options={[2, 3, 4, 5, 6, 8, 10].map((x) => [x + "%", x]).concat([["Not sure", -1]])} onPick={(x) => act.put({ upTo: x })} />
+              <p className="dim">It's a percent of your pay and your plan's website shows it. Pick safe harbor if your plan uses those words.</p>
+              <Pick options={[2, 3, 4, 5, 6, 8, 10].map((x) => [x + "%", x]).concat([["Safe harbor", "safe"], ["Not sure", -1]])} onPick={(x) => act.put(x === "safe" ? { upTo: 5, safe: 1 } : { upTo: x, safe: 0 })} />
             </>
           )}
           {m.state === "unsure" && (
@@ -263,10 +264,10 @@ function LaterPage({ p }) {
               <p className="dim">What you put in is still yours for later.</p>
             </>
           )}
-          {/^(gap|full|none)$/.test(m.state) && <Pick options={[["Change my answer", null]]} onPick={() => act.put({ upTo: null, rate: null })} />}
+          {/^(gap|full|none)$/.test(m.state) && <Pick options={[["Change my answer", null]]} onPick={() => act.put({ upTo: null, rate: null, safe: 0 })} />}
         </section>
       )}
-      {v.gross > 0 && !form && v.checks > 0 && (
+      {v.gross > 0 && !form && v.checks > 0 && !(L.status && !v.savers) && (
         <section className="card setpage" aria-label="Saver's Match">
           {!L.status ? (
             <>
@@ -276,16 +277,10 @@ function LaterPage({ p }) {
             </>
           ) : (
             <>
-              <h2 className="later-h">{v.savers ? (v.savers.now >= 500 ? "The government may add about " + fmt0(v.savers.now) + " a year" : "The government may add money too") : "Your pay is above the limit for the Saver's Match"}</h2>
-              {v.savers ? (
-                <>
-                  {v.savers.now < v.savers.most && <p className="dim">Putting in $2,000 a year could get you {fmt0(v.savers.most)}.</p>}
-                  {L.status === "couple" && <p className="dim">This counts only your pay so a partner's pay can lower it.</p>}
-                  <p className="dim">You claim it on your 2027 tax return. Students and dependents can't get it.</p>
-                </>
-              ) : (
-                <p className="dim">It ends at {fmt0(SL.SAVERS[L.status][1] * 100)} a year in 2027.</p>
-              )}
+              <h2 className="later-h">{v.savers.now >= 500 ? "The government may add about " + fmt0(v.savers.now) + " a year" : "The government may add money too"}</h2>
+              {v.savers.now < v.savers.most && <p className="dim">Putting in $2,000 a year could get you {fmt0(v.savers.most)}.</p>}
+              {L.status === "couple" && <p className="dim">This counts only your pay so a partner's pay can lower it.</p>}
+              <p className="dim">You claim it on your 2027 tax return. Students and dependents can't get it.</p>
               <div className="btn-row picks">
                 <a className="act soft" href="https://www.irs.gov/newsroom/planning-to-save-for-retirement-in-2027-what-to-know-about-the-savers-match" target="_blank" rel="noopener noreferrer">
                   Read the rules
@@ -341,6 +336,14 @@ function LaterPage({ p }) {
           <p className="dim">Some plans also lend you up to half of what is yours. You usually pay it back within five years.</p>
           <p className="dim">Ask your plan first because each one is different.</p>
         </details>
+      )}
+      {L.status && v.gross > 0 && v.checks > 0 && !v.savers && !form && (
+        <p className="fine">
+          Your pay is above the limit for the Saver's Match.{" "}
+          <button className="linklike" onClick={() => act.put({ status: null })}>
+            Change how I file
+          </button>
+        </p>
       )}
       <p className="fine">These are estimates and not financial advice.</p>
     </div>
