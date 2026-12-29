@@ -49,6 +49,12 @@ b,strong{font-weight:600}
 .sky i:nth-child(3){--c:var(--spend);opacity:calc(var(--sky-a)*.5);left:-25vmax;bottom:-40vmax;animation-duration:39s}
 @keyframes drift{to{transform:translate(9vmax,7vmax) scale(3.5)}}
 
+/* keeps the clock and battery readable over scrolled text; no height where there is no status bar */
+.topfade{position:fixed;left:0;right:0;top:0;height:calc(env(safe-area-inset-top,0px)*1.2);z-index:31;pointer-events:none;
+  -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);-webkit-mask-image:linear-gradient(#000 72%,transparent);mask-image:linear-gradient(#000 72%,transparent)}
+.topfade::before{content:"";position:absolute;inset:0;background:var(--bg);opacity:0;transition:opacity .25s}
+[data-scrolled] .topfade::before{opacity:.72}
+
 /* ---------- page ---------- */
 .shell{max-width:460px;margin:0 auto;min-height:calc(100vh/var(--ui,1));padding:env(safe-area-inset-top,0px) 18px calc(132px + env(safe-area-inset-bottom,0px))}
 .boot{padding:48px 16px;text-align:center;color:var(--ink2)}
@@ -399,6 +405,7 @@ details.hint-more summary{cursor:pointer;font-size:var(--t-footnote);font-weight
 .planline{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;padding:14px 20px;border-radius:24px;background:rgb(var(--stash)/.26);box-shadow:inset 0 0 0 1px var(--rim)}
 .pl-amt{font:500 21px var(--display);font-variant-numeric:tabular-nums}
 .pl-amt small{font:400 var(--t-footnote) var(--body);color:var(--ink2);margin-left:3px}
+.es-raw{margin:-6px 0 14px;font-size:var(--t-footnote);color:var(--ink2);overflow-wrap:anywhere}
 .es-meta{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;margin:-6px 0 16px;color:var(--ink2);font-size:var(--t-footnote)}
 .es-amt{font:500 30px var(--display);letter-spacing:-.03em;color:var(--ink);font-variant-numeric:tabular-nums}
 .es-amt.pos{color:var(--good-text)}
@@ -541,7 +548,8 @@ details.hint-more summary{cursor:pointer;font-size:var(--t-footnote);font-weight
 @media (min-width:700px){.sheet{border-radius:40px;bottom:24px}}
 @media (prefers-reduced-transparency:reduce){
   :root:root:root{--glass:var(--sheet);--solid:var(--sheet);--nav:var(--sheet);--field:var(--sheet);--sky-a:0}
-  .tabbar,.sheet,.over,.sheet-bg{-webkit-backdrop-filter:none;backdrop-filter:none}
+  .tabbar,.sheet,.over,.sheet-bg,.topfade{-webkit-backdrop-filter:none;backdrop-filter:none}
+  [data-scrolled] .topfade::before{opacity:1}
 }
 @media (prefers-contrast:more){
   :root:root:root{--ink2:var(--ink);--line:var(--ink2);--edge:var(--ink);--rim:var(--ink);--glass:var(--sheet);--field:var(--sheet)}

@@ -186,6 +186,13 @@
     eq("an old price rise is not", run(monthly("Tunebox", [9.99, 11.99, 11.99, 11.99, 11.99, 11.99], 22)).tips, []);
     eq("not for me hides it", run(monthly("Tunebox", [9.99, 9.99, 9.99, 11.99], 22), { tipsOff: { "up:tunebox@999:1199": "9999" } }).tips, []);
     var vids = monthly("Netflix", [15.49, 15.49, 15.49], "23").concat(monthly("Hulu", [7.99, 7.99, 7.99], "25"));
+    [["Sqsp* Worksp", "Squarespace Workspace"], ["Pst*Plaid Inc.", "Plaid"], ["Help.Hbomax.com", "HBO Max"], ["Apple.com/Bill", "Apple Services"],
+      ["SQ *Blue Door Cafe", "Blue Door Cafe"], ["TST* Pho House", "Pho House"], ["Amzn Mktp US*2K4AB1", "Amazon"], ["PayPal *Spotify", "Spotify"], ["Google *YouTube Premium", "YouTube Premium"],
+      ["Uber *Eats", "Uber Eats"], ["Serato *Dj Suite Sub", "Serato Dj Suite Sub"], ["Corner Market #0423", "Corner Market"], ["City Power 800-555-0100 CA", "City Power"], ["PayPal *Uber *Trip", "Uber"],
+      // names that are already fine stay exactly as they are
+      ["Forever 21", "Forever 21"], ["Lunch #2", "Lunch #2"], ["7-Eleven", "7-Eleven"], ["Amazon Prime", "Amazon Prime"], ["Class of 2026", "Class of 2026"], ["Booking.com", "Booking.com"], ["H&M", "H&M"], ["Café Olé", "Café Olé"],
+      ["Asked · Fun", "Asked · Fun"], ["Coffee (est.)", "Coffee (est.)"], ["7*7", "7*7"], ["", ""], [null, ""],
+    ].forEach(function (x) { eq("name " + x[0], I.cleanName(x[0]), x[1]); eq("name twice " + x[0], I.cleanName(I.cleanName(x[0])), x[1]); });
     eq("bank names for a service still count", run(vids.concat(monthly("Help.Hbomax.com", [11.69, 11.69, 11.69], "27"))).tips.map(function (t) { return [t.type, t.count]; }), [["same", 3]]);
     eq("two streaming apps are normal", run(vids).tips, []);
     eq("three are worth a look", run(vids.concat(monthly("Peacock", [5.99, 5.99, 5.99], "27"))).tips.map(function (t) { return [t.type, t.count, t.cents]; }), [["same", 3, 2947]]);

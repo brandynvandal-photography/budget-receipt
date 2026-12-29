@@ -81,6 +81,12 @@ b,strong{font-weight:600}
 .sky i:nth-child(3){--c:var(--spend);opacity:calc(var(--sky-a)*.5);left:-25vmax;bottom:-40vmax;animation-duration:39s}
 @keyframes drift{to{transform:translate(9vmax,7vmax) scale(3.5)}}
 
+/* keeps the clock and battery readable over scrolled text; no height where there is no status bar */
+.topfade{position:fixed;left:0;right:0;top:0;height:calc(env(safe-area-inset-top,0px)*1.2);z-index:31;pointer-events:none;
+  -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);-webkit-mask-image:linear-gradient(#000 72%,transparent);mask-image:linear-gradient(#000 72%,transparent)}
+.topfade::before{content:"";position:absolute;inset:0;background:var(--bg);opacity:0;transition:opacity .25s}
+[data-scrolled] .topfade::before{opacity:.72}
+
 /* ---------- page ---------- */
 .shell{max-width:460px;margin:0 auto;min-height:calc(100vh/var(--ui,1));padding:env(safe-area-inset-top,0px) 18px calc(132px + env(safe-area-inset-bottom,0px))}
 .boot{padding:48px 16px;text-align:center;color:var(--ink2)}
@@ -431,6 +437,7 @@ details.hint-more summary{cursor:pointer;font-size:var(--t-footnote);font-weight
 .planline{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;padding:14px 20px;border-radius:24px;background:rgb(var(--stash)/.26);box-shadow:inset 0 0 0 1px var(--rim)}
 .pl-amt{font:500 21px var(--display);font-variant-numeric:tabular-nums}
 .pl-amt small{font:400 var(--t-footnote) var(--body);color:var(--ink2);margin-left:3px}
+.es-raw{margin:-6px 0 14px;font-size:var(--t-footnote);color:var(--ink2);overflow-wrap:anywhere}
 .es-meta{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;margin:-6px 0 16px;color:var(--ink2);font-size:var(--t-footnote)}
 .es-amt{font:500 30px var(--display);letter-spacing:-.03em;color:var(--ink);font-variant-numeric:tabular-nums}
 .es-amt.pos{color:var(--good-text)}
@@ -573,7 +580,8 @@ details.hint-more summary{cursor:pointer;font-size:var(--t-footnote);font-weight
 @media (min-width:700px){.sheet{border-radius:40px;bottom:24px}}
 @media (prefers-reduced-transparency:reduce){
   :root:root:root{--glass:var(--sheet);--solid:var(--sheet);--nav:var(--sheet);--field:var(--sheet);--sky-a:0}
-  .tabbar,.sheet,.over,.sheet-bg{-webkit-backdrop-filter:none;backdrop-filter:none}
+  .tabbar,.sheet,.over,.sheet-bg,.topfade{-webkit-backdrop-filter:none;backdrop-filter:none}
+  [data-scrolled] .topfade::before{opacity:1}
 }
 @media (prefers-contrast:more){
   :root:root:root{--ink2:var(--ink);--line:var(--ink2);--edge:var(--ink);--rim:var(--ink);--glass:var(--sheet);--field:var(--sheet)}
@@ -587,6 +595,7 @@ details.hint-more summary{cursor:pointer;font-size:var(--t-footnote);font-weight
 </head>
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="topfade" aria-hidden="true"></div>
 <div id="root"></div>
 <div id="boot-splash" aria-hidden="true"><svg width="88" height="88" viewBox="0 0 64 64" overflow="visible"><circle cx="32" cy="22" r="17" fill="#e2ad48"/><rect x="29.7" y="11" width="4.6" height="13" rx="2.3" fill="#5b3d12"/><path d="M5 26.5c0-2.6 2.3-4.2 4.7-3.3C17 26 21 32 32 32s15-6 22.3-8.8c2.4-.9 4.7.7 4.7 3.3V41c0 4.6-1.9 7.5-5.8 9.5l-16.7 8.6c-2.9 1.5-6.1 1.5-9 0L10.8 50.5C6.9 48.5 5 45.6 5 41Z" fill="var(--b-moss)" fill-opacity=".85"/></svg></div>
 <script>/* React 18 (UMD, inlined — fully offline) */
@@ -3037,7 +3046,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         if (!(c.amount > 0)) return;
         var d = Math.min(c.dueDay || 1, C.daysInMonth(m));
         var iso = m + "-" + (d < 10 ? "0" : "") + d;
-        if (iso >= from && iso < to) out.push({ id: c.id, name: c.name, cents: c.amount, date: iso });
+        if (iso >= from && iso < to) out.push({ id: c.id, name: cleanName(c.name), cents: c.amount, date: iso });
       });
     }
     return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
@@ -3274,8 +3283,35 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     var key = String(name || "").toLowerCase().replace(/[^a-z& ]+/g, " ").replace(/\s+/g, " ").trim();
     return key.length < 3 ? "" : key;
   }
-  // The start every name in a list shares: what to search Activity for.
+  // Banks send names like "Sqsp* Worksp". cleanName is for showing only: saved
+  // entries, placeKey and category guesses all keep the bank's own text.
+  var KNOWN = [
+    [/^sqsp\W*worksp/i, "Squarespace Workspace"], [/^sqsp\b/i, "Squarespace"],
+    [/^(help\.)?hbo ?max(\.com)?\b/i, "HBO Max"], [/^apple\.com\/bill\b/i, "Apple Services"],
+    [/^(amzn mktp|amazon mktpl?|amzn\.com|amazon\.com\s*\*)/i, "Amazon"], [/^netflix(\.com)?$/i, "Netflix"],
+    [/^disney ?plus$/i, "Disney+"], [/^openai\s*\*\s*chatgpt/i, "ChatGPT"],
+    [/^uber\s*\*\s*eats/i, "Uber Eats"], [/^uber\s*\*\s*one/i, "Uber One"], [/^uber\s*\*/i, "Uber"], [/^lyft\s*\*/i, "Lyft"],
+  ];
+  // Card processors that put their own tag in front of the store.
+  var VIA = /^(sq|gosq|tst|pst|py|sp|fs|in|bt|eb|pp|ic|wpy|zsk|cke|paypal|google)\s*\*\s*/i;
+  function cleanName(name) {
+    var raw = String(name || "").trim(), i;
+    for (i = 0; i < KNOWN.length; i++) if (KNOWN[i][0].test(raw)) return KNOWN[i][1];
+    var s = raw.replace(VIA, "");
+    for (i = 0; i < KNOWN.length; i++) if (KNOWN[i][0].test(s)) return KNOWN[i][1];
+    s = s.replace(/^(www|help)\.(?=[^\s.]+\.)/i, "")
+      .replace(/\s*\*\s*(?=[a-z]*\d)[a-z0-9]+$/i, "") // an order code
+      .replace(/\s+\(?\d{3}\)?[-. ]\d{3}[-. ]?\d{4}\b.*$/, "") // a phone number
+      .replace(/\s*\*\s*/g, " ")
+      .replace(/\s*#\s*\d{3,}$|\s+\d{5,}$/, "") // a store number
+      .replace(/[\s,]+(inc|llc|ltd|corp)\.?$/i, "")
+      .replace(/\s+/g, " ").trim();
+    return (s.match(/[a-z]/gi) || []).length < 2 ? raw : s;
+  }
+  // What to search Activity for: the name they share, else how they all start.
   function shared(list) {
+    var clean = cleanName(list[0].merchant);
+    if (clean.length > 2 && list.every(function (t) { return cleanName(t.merchant) === clean; })) return clean;
     var a = String(list[0].merchant || ""), i = a.length;
     list.forEach(function (t) {
       var b = String(t.merchant || "").toLowerCase(), j = 0;
@@ -3379,7 +3415,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         // power and water move with the weather, which is not a price rise
         var up = steady && moves && last.categoryId !== "util" && last.amount > amounts[at - 1] && dayDiff(r[at].date, today) <= 70 ? last.amount - amounts[at - 1] : 0;
         out.push({
-          id: id, name: last.merchant, q: shared(r), key: last.categoryId, kind: kind, every: every, service: service && service.id,
+          id: id, name: cleanName(last.merchant), q: shared(r), key: last.categoryId, kind: kind, every: every, service: service && service.id,
           group: kind === "bill" && !service ? "bill" : "sub", easy: !cat || canTrim(cat, last.merchant),
           cents: steady ? last.amount : Math.round(tail.reduce(function (a, b) { return a + b; }, 0) / tail.length), about: !steady,
           charges: r, first: r[0].date, last: last.date, next: next,
@@ -3405,7 +3441,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     var ask = function (c) { var o = Object.assign({}, c); o.monthly = perMonth(c); if (o.next < n.today) o.next = n.today; return o; };
     var bills = ((p.settings || {}).commitments || []).filter(function (c) { return c.amount > 0; }).map(function (c) {
       var d = dues([c], n.today, addMonths(n.month, 2) + "-01")[0];
-      return { id: c.id, name: c.name, cents: c.amount, monthly: c.amount, every: "month", next: d && d.date, typed: true, group: "bill" };
+      return { id: c.id, name: cleanName(c.name), cents: c.amount, monthly: c.amount, every: "month", next: d && d.date, typed: true, group: "bill" };
     }).concat(live.filter(function (c) { return c.group === "bill"; }).map(ask));
     var subs = live.filter(function (c) { return c.group === "sub"; }).map(ask);
     var hab = habits(p, n).map(function (h) { return Object.assign({ group: "habit", monthly: h.cents }, h); });
@@ -3438,13 +3474,13 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     var latest = (p.txns || []).reduce(function (m, t) { return t.date <= n.today && String(t.id || "").indexOf("rec") !== 0 && t.date > m ? t.date : m; }, "");
     Object.keys(set.cancels || {}).forEach(function (id) {
       var c = set.cancels[id], s = n.series.filter(function (x) { return x.id === id; })[0];
-      if (s && s.last > c.at) out.push({ type: "again", id: id, name: c.name, cents: s.charges[s.charges.length - 1].amount, date: s.last, item: s });
+      if (s && s.last > c.at) out.push({ type: "again", id: id, name: cleanName(c.name), cents: s.charges[s.charges.length - 1].amount, date: s.last, item: s });
       // Silence only means "cancelled" if other purchases kept arriving.
-      else if (n.today > addDays(c.next, 6) && latest > c.next) out.push({ type: "stopped", id: id, name: c.name, cents: c.cents, every: c.every });
+      else if (n.today > addDays(c.next, 6) && latest > c.next) out.push({ type: "stopped", id: id, name: cleanName(c.name), cents: c.cents, every: c.every });
     });
     Object.keys(set.habitCaps || {}).forEach(function (place) {
       var g = set.habitCaps[place], r = goalNow(p, n, place, g);
-      if (r.done) out.push({ type: "result", id: place, name: g.name, cents: Math.floor(r.kept / 100) * 100 });
+      if (r.done) out.push({ type: "result", id: place, name: cleanName(g.name), cents: Math.floor(r.kept / 100) * 100 });
     });
     rep.subs.concat(rep.bills).forEach(function (c) {
       var id = "up:" + c.id + ":" + c.cents;
@@ -3488,13 +3524,13 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       if (t.date < from || t.date > n.today || !isEveryday(t, byId) || !(t.amount > 0) || t.amount > 2500) return;
       var key = placeKey(t.merchant);
       if (!key || n.subIds[t.id] || off["habit:" + key]) return;
-      var g = groups[key] || (groups[key] = { id: "habit:" + key, place: key, name: t.merchant, key: t.categoryId, times: 0, cents: 0, charges: [] });
+      var g = groups[key] || (groups[key] = { id: "habit:" + key, place: key, name: cleanName(t.merchant), raw: t.merchant, key: t.categoryId, times: 0, cents: 0, charges: [] });
       g.times++; g.cents += t.amount; g.charges.push(t);
     });
     return Object.keys(groups).map(function (k) { return groups[k]; }).filter(function (g) { return g.times >= 3; })
       .map(function (g) {
         g.each = Math.round(g.cents / g.times); g.q = shared(g.charges);
-        g.easy = canTrim(byId[g.key], g.name);
+        g.easy = canTrim(byId[g.key], g.raw);
         return g;
       })
       .sort(function (a, b) { return b.cents - a.cents; });
@@ -3537,7 +3573,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   root.BudgetInsights = {
     addDays: addDays, dayDiff: dayDiff, addMonths: addMonths, kindOf: kindOf, lastPayday: lastPayday,
     periodAt: periodAt, earlier: earlier, dues: dues, now: now, byCategory: byCategory, map: map,
-    blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim,
+    blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim, cleanName: cleanName,
     covers: covers, stashLine: stashLine, cap: cap, spentToday: spentToday,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
@@ -3730,6 +3766,13 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     eq("an old price rise is not", run(monthly("Tunebox", [9.99, 11.99, 11.99, 11.99, 11.99, 11.99], 22)).tips, []);
     eq("not for me hides it", run(monthly("Tunebox", [9.99, 9.99, 9.99, 11.99], 22), { tipsOff: { "up:tunebox@999:1199": "9999" } }).tips, []);
     var vids = monthly("Netflix", [15.49, 15.49, 15.49], "23").concat(monthly("Hulu", [7.99, 7.99, 7.99], "25"));
+    [["Sqsp* Worksp", "Squarespace Workspace"], ["Pst*Plaid Inc.", "Plaid"], ["Help.Hbomax.com", "HBO Max"], ["Apple.com/Bill", "Apple Services"],
+      ["SQ *Blue Door Cafe", "Blue Door Cafe"], ["TST* Pho House", "Pho House"], ["Amzn Mktp US*2K4AB1", "Amazon"], ["PayPal *Spotify", "Spotify"], ["Google *YouTube Premium", "YouTube Premium"],
+      ["Uber *Eats", "Uber Eats"], ["Serato *Dj Suite Sub", "Serato Dj Suite Sub"], ["Corner Market #0423", "Corner Market"], ["City Power 800-555-0100 CA", "City Power"], ["PayPal *Uber *Trip", "Uber"],
+      // names that are already fine stay exactly as they are
+      ["Forever 21", "Forever 21"], ["Lunch #2", "Lunch #2"], ["7-Eleven", "7-Eleven"], ["Amazon Prime", "Amazon Prime"], ["Class of 2026", "Class of 2026"], ["Booking.com", "Booking.com"], ["H&M", "H&M"], ["Café Olé", "Café Olé"],
+      ["Asked · Fun", "Asked · Fun"], ["Coffee (est.)", "Coffee (est.)"], ["7*7", "7*7"], ["", ""], [null, ""],
+    ].forEach(function (x) { eq("name " + x[0], I.cleanName(x[0]), x[1]); eq("name twice " + x[0], I.cleanName(I.cleanName(x[0])), x[1]); });
     eq("bank names for a service still count", run(vids.concat(monthly("Help.Hbomax.com", [11.69, 11.69, 11.69], "27"))).tips.map(function (t) { return [t.type, t.count]; }), [["same", 3]]);
     eq("two streaming apps are normal", run(vids).tips, []);
     eq("three are worth a look", run(vids.concat(monthly("Peacock", [5.99, 5.99, 5.99], "27"))).tips.map(function (t) { return [t.type, t.count, t.cents]; }), [["same", 3, 2947]]);
@@ -3961,7 +4004,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.53";
+const BUILD_ID = "2026-12-29.54";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -9834,7 +9877,7 @@ function Main({
       )
       , undoItem && (
         React.createElement('div', { className: "undo-toast",}
-          , React.createElement('span', { className: "undo-msg",}, "Deleted “" , undoItem.label, "”")
+          , React.createElement('span', { className: "undo-msg",}, "Deleted “" , I.cleanName(undoItem.label), "”")
           , React.createElement('button', { className: "undo-btn", onClick: restoreUndo,}, "Undo"
 
           )
@@ -9846,7 +9889,7 @@ function Main({
             , "Apply to "
             , bulkPrompt.count
             , " more “"
-            , bulkPrompt.merchant, "”?"
+            , I.cleanName(bulkPrompt.merchant), "”?"
           )
           , React.createElement('button', { className: "undo-btn", onClick: applyBulk,}, "Apply all"
 
@@ -10600,7 +10643,7 @@ function SimpleHome(p) {
                   React.createElement('div', { key: (inc ? "i" : "t") + t.id, className: "row",}
                     , inc ? React.createElement(IconChip, { kind: "income", icon: "down",} ) : React.createElement(CatChip, { cat: cat,} )
                     , React.createElement('span', null
-                      , React.createElement('div', { className: "row-t",}, inc ? t.source || "Deposit" : t.merchant || (cat ? cat.name : "Spending"))
+                      , React.createElement('div', { className: "row-t",}, inc ? I.cleanName(t.source) || "Deposit" : I.cleanName(t.merchant) || (cat ? cat.name : "Spending"))
                       , React.createElement('div', { className: "row-s",}, relDate(t.date))
                     )
                     , React.createElement('span', { className: "row-a" + (inc || t.amount < 0 ? " pos" : ""),}
@@ -10880,7 +10923,7 @@ function DayGrid({ src, n, m, month }) {
             : list.length
               ? list
                   .slice(0, 4)
-                  .map((t) => (t.merchant || "Purchase") + " " + money(t.amount))
+                  .map((t) => (I.cleanName(t.merchant) || "Purchase") + " " + money(t.amount))
                   .join(" · ") + (list.length > 4 ? " · " + (list.length - 4) + " more" : "")
               : cur.future
                 ? "Nothing due"
@@ -11356,8 +11399,8 @@ function Activity(p) {
   };
   const q2 = q.trim().toLowerCase();
   const matchTx = (t) =>
-    !q2 || ((t.merchant || "") + " " + (catName(t.categoryId) || "uncategorized")).toLowerCase().indexOf(q2) !== -1;
-  const matchIn = (e) => !q2 || (e.source || "").toLowerCase().indexOf(q2) !== -1;
+    !q2 || ((t.merchant || "") + " " + I.cleanName(t.merchant) + " " + (catName(t.categoryId) || "uncategorized")).toLowerCase().indexOf(q2) !== -1;
+  const matchIn = (e) => !q2 || ((e.source || "") + " " + I.cleanName(e.source)).toLowerCase().indexOf(q2) !== -1;
   const sortFn =
     sortBy === "amount"
       ? (a, b) => Math.abs(b.amount) - Math.abs(a.amount)
@@ -11480,7 +11523,8 @@ function Activity(p) {
   const editSheet = edit && (() => {
     const { r, kind } = edit;
     const isInc = kind === "income" || kind === "xfer-income";
-    const title = (isInc ? r.source || "Deposit" : r.merchant || (kind === "save" ? "Savings" : "Unnamed")) || "Entry";
+    const bankName = (isInc ? r.source : r.merchant) || "";
+    const title = (isInc ? I.cleanName(bankName) || "Deposit" : I.cleanName(bankName) || (kind === "save" ? "Savings" : "Unnamed")) || "Entry";
     const del = () => {
       if (isInc) deleteIncome(r.id);
       else deleteTxn(r.id);
@@ -11498,6 +11542,7 @@ function Activity(p) {
             , React.createElement('span', null, shortDate(r.date))
             , r.account && React.createElement('span', null, "from your bank"  )
           )
+          , bankName && title !== bankName && React.createElement('p', { className: "es-raw",}, "Your bank calls it "    , bankName)
           , kind === "spend" && (
             React.createElement('div', null
               , React.createElement('div', { className: "es-h",}, "Category")
@@ -11592,7 +11637,7 @@ function Activity(p) {
     ) : (
       React.createElement(CatChip, { cat: cat,} )
     );
-    const name = (isInc ? r.source || "Deposit" : r.merchant || (kind === "save" ? "Savings" : "Unnamed")) || "Entry";
+    const name = (isInc ? I.cleanName(r.source) || "Deposit" : I.cleanName(r.merchant) || (kind === "save" ? "Savings" : "Unnamed")) || "Entry";
     const subBits = [];
     if (!byDate) subBits.push(shortDate(r.date));
     if (xfer) subBits.push("transfer · not counted");
@@ -11683,7 +11728,7 @@ function Activity(p) {
       )
       , billPrompt && (
         React.createElement('div', { className: "billprompt-bubble billprompt-inline" , role: "group", 'aria-label': "Is this a recurring bill?"    ,}
-          , React.createElement('div', { className: "bt-msg",}, "Is “" , billPrompt.merchant, "” a recurring bill?"   )
+          , React.createElement('div', { className: "bt-msg",}, "Is “" , I.cleanName(billPrompt.merchant), "” a recurring bill?"   )
           , React.createElement('div', { className: "bt-row",}
             , React.createElement('label', { className: "bt-day",}
               , "Comes out day "
@@ -13258,6 +13303,14 @@ function StartOver({ onCancel }) {
     )
   );
 }
+// Tint the strip behind the clock only once something has scrolled under it.
+addEventListener(
+  "scroll",
+  function () {
+    document.documentElement.toggleAttribute("data-scrolled", window.scrollY > 6);
+  },
+  { passive: true },
+);
 var __booted = false;
 function __bootMount() {
   if (__booted) return;

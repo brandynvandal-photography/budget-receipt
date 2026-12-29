@@ -2856,7 +2856,7 @@ function Main({
       )}
       {undoItem && (
         <div className="undo-toast">
-          <span className="undo-msg">Deleted “{undoItem.label}”</span>
+          <span className="undo-msg">Deleted “{I.cleanName(undoItem.label)}”</span>
           <button className="undo-btn" onClick={restoreUndo}>
             Undo
           </button>
@@ -2868,7 +2868,7 @@ function Main({
             {"Apply to "}
             {bulkPrompt.count}
             {" more “"}
-            {bulkPrompt.merchant}”?
+            {I.cleanName(bulkPrompt.merchant)}”?
           </span>
           <button className="undo-btn" onClick={applyBulk}>
             Apply all
