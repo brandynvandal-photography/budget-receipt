@@ -17,7 +17,9 @@ function useWidth(start) {
   }, []);
   return [ref, w];
 }
-const PART_SHORT = { free: "Free", held: "Bills held", floor: "Floor" };
+const PART_SHORT = { free: "Free", floor: "Floor" };
+// "Bills" next to "Bills coming up" has to say which one is already paid.
+const partName = (part) => (part.key === "bills" && part.name === "Bills" ? "Bills paid" : part.name);
 const partKind = (part) => (part.kind === "free" ? "stash" : part.kind);
 // How a part compares with the usual for the same days: "+$23", "−$12", "On track".
 function vsUsual(part) {
@@ -32,7 +34,8 @@ function Blocks({ m, usual, pick, setPick }) {
   const tiles = I.blocks(m.parts, W, H).map((t) => {
     const w = t.w - GAP,
       h = t.h - GAP,
-      name = (!m.past && PART_SHORT[t.part.key]) || t.part.name;
+      full = (!m.past && PART_SHORT[t.part.key]) || partName(t.part),
+      name = t.part.key === "held" && w <= full.length * 7.1 + 24 ? "Bills due" : full;
     return { ...t, iw: w, ih: h, name, big: w > name.length * 7.1 + 24 && w > whole(t.part.cents).length * 9.6 + 24 && h > 50 };
   });
   const chips = tiles.filter((t) => !t.big || (usual && t.part.usual != null && t.ih <= 68));
@@ -48,7 +51,7 @@ function Blocks({ m, usual, pick, setPick }) {
               className={"tile k-" + partKind(p) + (pick && pick !== p.key ? " off" : "")}
               style={{ left: t.x, top: t.y, width: t.w, height: t.h }}
               aria-pressed={pick === p.key}
-              aria-label={p.name + " " + whole(p.cents)}
+              aria-label={partName(p) + " " + whole(p.cents)}
               data-part={p.key}
               onClick={() => setPick(pick === p.key ? null : p.key)}
             >
@@ -72,7 +75,7 @@ function Blocks({ m, usual, pick, setPick }) {
           {chips.map(({ part: p }) => (
             <button key={p.key} type="button" className={"chip k-" + partKind(p) + (pick && pick !== p.key ? " off" : "")} onClick={() => setPick(pick === p.key ? null : p.key)}>
               <i />
-              {p.name} <b className="n">{whole(p.cents)}</b>
+              {partName(p)} <b className="n">{whole(p.cents)}</b>
               {usual && p.usual != null && <span className="dim">{vsUsual(p)}</span>}
             </button>
           ))}
@@ -117,7 +120,7 @@ function Flow({ m, usual, pick, setPick }) {
               role="button"
               tabIndex={0}
               aria-pressed={pick === p.key}
-              aria-label={p.name + " " + whole(p.cents)}
+              aria-label={partName(p) + " " + whole(p.cents)}
               data-part={p.key}
               onClick={toggle}
               onKeyDown={(e) => {
@@ -146,7 +149,7 @@ function Flow({ m, usual, pick, setPick }) {
               )}
               <rect x={x1} y={a + h / 2 - 22} width={W - x1} height={44} fill="transparent" />
               <text x={x1 + 22} y={a + h / 2 - 3}>
-                {p.name.length > fit ? p.name.slice(0, fit - 1) + "…" : p.name}
+                {partName(p).length > fit ? partName(p).slice(0, fit - 1) + "…" : partName(p)}
               </text>
               <text className="a" x={x1 + 22} y={a + h / 2 + 16}>
                 {whole(p.cents) + (was > 0 ? " / " + fmt0(p.usual) : "")}
@@ -168,13 +171,12 @@ function PartDetail({ part, m, n, panel, close, openAsk, find, setTab, month }) 
     line = m.past ? "This is what you kept in " + monthLabel(month) + "." : "That is " + whole(n.perDay) + " a day until " + horizonEnd(n) + ".";
     if (!m.past) act = ["Stash or spend?", openAsk];
   } else if (key === "held") {
-    line = !names.length
-      ? "This covers your usual bills still to come."
-      : n.autoBills > 0
-        ? "This covers " + (names.length === 1 ? names[0] : names.length + " dated charges") + " and your usual bills."
-      : (names.length === 1 ? names[0] + " comes" : names.length === 2 ? names[0] + " and " + names[1] + " come" : names[0] + " and " + (names.length - 1) + " more come") +
-        " out before " + (late ? "the month ends." : "payday.");
-    act = ["Edit bills", () => openSettings(setTab, "bills")];
+    line =
+      (names.length === 1 ? names[0] + " comes" : names.length === 2 ? names[0] + " and " + names[1] + " come" : names[0] + " and " + (names.length - 1) + " more come") +
+      " out before " + (late ? "the month ends." : "payday.");
+    act = n.due.some((d) => d.skip)
+      ? ["Check each one", () => (setTab("home"), setTimeout(showComing, 60))]
+      : ["Edit bills", () => openSettings(setTab, "bills")];
   } else if (key === "floor") {
     line = "This stays put so you never hit zero.";
     act = ["Change your floor", () => openSettings(setTab, "safety")];
@@ -195,7 +197,7 @@ function PartDetail({ part, m, n, panel, close, openAsk, find, setTab, month }) 
         <Icon d="x" size={18} />
       </button>
       <h2>
-        {part.name} {money(part.cents)}
+        {partName(part)} {money(part.cents)}
       </h2>
       <p>{line}</p>
       {act && (

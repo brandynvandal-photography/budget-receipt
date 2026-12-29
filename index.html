@@ -107,6 +107,7 @@ b,strong{font-weight:600}
 .head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:28px 2px 8px;min-height:44px}
 .head h2,.card-h2{font:500 22px/1.2 var(--display);letter-spacing:-.01em}
 .linklike{background:none;border:0;padding:0;color:var(--accent);font-size:inherit;font-weight:600}
+.head h2{scroll-margin-top:calc(env(safe-area-inset-top)*1.2 + 16px)}
 .head .linklike{min-height:44px;font-size:var(--t-footnote)}
 .n{font-variant-numeric:tabular-nums}
 .dim{color:var(--ink2)}
@@ -180,7 +181,9 @@ button.hero:active{transform:scale(.98)}
 .row+.row{border-top:1px solid var(--line)}
 .row-t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row-s{font-size:var(--t-footnote);color:var(--ink2)}
-.row-a{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row-a{text-align:right;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.notdue{display:block;position:relative;margin:5px 0 0 auto;padding:4px 11px;border:1px solid var(--line);border-radius:99px;background:none;color:var(--ink2);font-size:var(--t-footnote);font-weight:600}
+.notdue::after{content:"";position:absolute;inset:-9px -10px} /* a full-size touch target */
 .pos,.row-a.pos,.pos-amt,.s-amt.pos-amt,.s-amt.ref-amt{color:var(--good-text)}
 .neg{color:var(--crit)}
 
@@ -3053,6 +3056,98 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
 
+  /* ---------- bills nobody typed in ---------- */
+  // "Not due" on Home hides one charge on one date. The next one comes back.
+  function skipped(settings, id, date) { return !!(settings.notDue || {})[id + "@" + date]; }
+  // Bills that landed around the same day in at least two of the last three
+  // months are expected again. A bill seen once is not. Each one has a name and
+  // a date, so a wrong one can be dismissed by itself.
+  function expected(p, all, until) {
+    var today = p.today, month = today.slice(0, 7), next = addMonths(month, 1), settings = p.settings || {};
+    var byId = indexCats(p.categories), off = {}, groups = {}, rows = [], open = [], used = {}, ids = {}, out = [];
+    all.forEach(function (c) { if (c.off) c.charges.forEach(function (t) { off[t.id] = 1; }); });
+    var months = C.monthsWithData(p.income || [], p.txns || []).filter(function (m) { return m < month; });
+    var day = function (t) { return +t.date.slice(8, 10); };
+    var apart = function (a, b) { var d = Math.abs(a - b); return Math.min(d, Math.abs(30 - d)); };
+    var oldest = addMonths(month, -4) + "-01", early = addDays(month + "-01", -6);
+    (p.txns || []).forEach(function (t) {
+      if (!counts(t) || !(t.amount > 0) || t.date > today || t.date < oldest || off[t.id] || String(t.id || "").indexOf("rec") === 0) return;
+      if (kindOf(byId[t.categoryId]) !== "bill") return;
+      var key = t.categoryId + ":" + placeKey(t.merchant);
+      rows.push(t);
+      (groups[key] || (groups[key] = [])).push(t);
+    });
+    // Charges that belong together: one a month, close in day (and in amount
+    // when the bank gives the place a new name each time).
+    var chains = function (list, span, same) {
+      var c = [];
+      list.filter(function (t) { return span.indexOf(t.date.slice(0, 7)) >= 0; }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }).forEach(function (t) {
+        var best = null, gap = same ? 5 : 9;
+        c.forEach(function (x) {
+          var g = apart(day(x[0]), day(t));
+          if (g < gap && !x.some(function (y) { return y.date.slice(0, 7) === t.date.slice(0, 7); }) && (!same || near(x[0].amount, t.amount))) { best = x; gap = g; }
+        });
+        if (best) best.push(t); else c.push([t]);
+      });
+      return c.filter(function (x) { return x.length > 1; });
+    };
+    var typed = (settings.commitments || []).slice();
+    var look = function (key, list, same) {
+      var found = false;
+      [[month, months.slice(-3), 12], [next, months.concat(month).slice(-3), 6]].forEach(function (w) {
+        chains(list, w[1], same).map(function (x) {
+          var d = Math.min(day(x[0]), C.daysInMonth(w[0]));
+          return { x: x, date: w[0] + "-" + (d < 10 ? "0" : "") + d };
+        }).sort(function (a, b) { return a.date < b.date ? -1 : 1; }).forEach(function (e) {
+          found = true;
+          var last = e.x[0], cents = near(last.amount, e.x[1].amount) ? last.amount : Math.round((last.amount + e.x[1].amount) / 2);
+          // paid already, a little early or late
+          var paid = null, gap = w[2] + 1;
+          list.forEach(function (t) {
+            var g = Math.abs(dayDiff(t.date, e.date));
+            if (t.date >= early && !used[t.id] && g < gap && (!same || near(t.amount, cents))) { paid = t; gap = g; }
+          });
+          if (paid) { used[paid.id] = 1; return; }
+          open.push({ key: key, same: same, date: e.date, last: last, cents: cents });
+        });
+      });
+      return found;
+    };
+    var settle = function (e) {
+      var last = e.last, cents = e.cents, key = e.key, same = e.same;
+      // the same bill under a new name this month
+      var other = rows.filter(function (t) {
+        return !used[t.id] && t.date >= early && t.categoryId === last.categoryId && Math.abs(dayDiff(t.date, e.date)) <= 6 && Math.abs(t.amount - cents) <= Math.max(500, cents * 0.2);
+      })[0];
+      if (other) { used[other.id] = 1; return; }
+      if (e.date >= until || e.date < addDays(today, -7)) return;
+      // a bill typed in by hand is already held
+      var name = placeKey(last.merchant), mine = typed.filter(function (c) {
+        var n = placeKey(c.name);
+        return (n && name && (name.indexOf(n) >= 0 || n.indexOf(name) >= 0)) || (apart(c.dueDay || 1, day(last)) <= 5 && Math.abs(c.amount - cents) <= Math.max(500, cents * 0.2));
+      })[0];
+      if (mine) return;
+      var id = "exp:" + key + (same ? cents : ""), at = e.date;
+      while (ids[id + "@" + at]) id += "+";
+      ids[id + "@" + at] = 1;
+      if (skipped(settings, id, at)) return;
+      out.push({
+        id: id, name: cleanName(last.merchant) || (byId[last.categoryId] || {}).name || "Bill", cents: cents,
+        date: at < today ? today : at, late: at < today, guess: true, skip: id + "@" + at,
+      });
+    };
+    var rest = {};
+    Object.keys(groups).forEach(function (key) {
+      if (/:$/.test(key) || !look(key, groups[key], false)) {
+        var cat = key.split(":")[0];
+        rest[cat] = (rest[cat] || []).concat(groups[key]);
+      }
+    });
+    Object.keys(rest).forEach(function (cat) { look(cat + ":", rest[cat], true); });
+    open.forEach(settle);
+    return out;
+  }
+
   /* ---------- the one basis ---------- */
   function now(p) {
     var today = p.today, month = today.slice(0, 7), txns = p.txns || [], income = p.income || [];
@@ -3074,7 +3169,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     var paceDays = horizon === "pay" ? toPay : dim - dayNum;
 
     // Bills: dated ones still to come this month or before payday, plus the
-    // rent, utilities and other fixed costs recent months say are still coming.
+    // rent, utilities and other bills recent months say are still coming.
     var until = horizon === "pay" && payEnd > nextMonth ? payEnd : nextMonth;
     // Subscriptions with a known next charge are held like a bill, and leave the
     // daily pace so the same charge is never counted twice.
@@ -3084,41 +3179,15 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       if (!c.ended) c.charges.forEach(function (t) { subIds[t.id] = 1; });
       if (c.ended) return;
       for (var i = 1, d = c.next; d < until; d = step(c.last, c.every, ++i))
-        due.push({ id: c.id, name: c.name, cents: c.cents, date: d < today ? today : d, sub: true });
+        if (!skipped(settings, c.id, d)) due.push({ id: c.id, name: c.name, cents: c.cents, date: d < today ? today : d, sub: true, skip: c.id + "@" + d });
     });
+    due = due.concat(expected(p, all, until));
     due.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     var cents = function (list) { return list.reduce(function (s, d) { return s + d.cents; }, 0); };
-    var isFixed = function (t) { return !t.isTransfer && kindOf(byId[t.categoryId]) === "bill"; };
     var monthsAll = C.monthsWithData(income, txns).filter(function (m) { return m < month; });
     var recent = monthsAll.slice(-3);
     var between = function (m, test) { return sumBetween(txns, m + "-01", addMonths(m, 1) + "-01", test); };
-    // average fixed spending on days [a, b) of the given months, for one
-    // category or all of them
-    var usualFixed = function (months, a, b, cat) {
-      return months.length ? Math.round(months.reduce(function (s, m) {
-        return s + between(m, function (t) {
-          var d = +t.date.slice(8, 10);
-          return d >= a && d < b && isFixed(t) && (!cat || t.categoryId === cat);
-        });
-      }, 0) / months.length) : 0;
-    };
-    // This month: a kind of bill that is mostly paid is done (a power bill $5
-    // under its average is not "still coming"). Otherwise the rest of it is, but
-    // no more than usually lands from about now on. Bills typed in by hand are
-    // in `due` or already past and never count twice.
-    var autoBills = 0, paid = between(month, isFixed);
-    (p.categories || []).forEach(function (c) {
-      if (kindOf(c) !== "bill") return;
-      var usual = usualFixed(recent, 1, 32, c.id), got = between(month, function (t) { return isFixed(t) && t.categoryId === c.id; });
-      if (usual > 0 && got < usual * 0.75) autoBills += Math.min(usual - got, usualFixed(recent, dayNum - 7, 32, c.id));
-    });
-    autoBills = Math.max(0, autoBills - cents(dues(settings.commitments, today, nextMonth))
-      - Math.max(0, cents(dues(settings.commitments, month + "-01", today)) - paid));
-    // The first days of next month, when payday is past them.
-    if (until > nextMonth)
-      autoBills += Math.max(0, usualFixed(recent.concat(month).slice(-3), 1, +payEnd.slice(8, 10))
-        - cents(dues(settings.commitments, nextMonth, until)));
-    var held = cents(due) + autoBills;
+    var held = cents(due);
 
     // Pace: everyday spending per day, steadied by past months early on.
     var everyday = function (t) { return isEveryday(t, byId) && !subIds[t.id]; };
@@ -3156,7 +3225,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       bank: bank, floor: floor, monthIn: monthIn, monthOut: monthOut, net: net,
       nextPay: nextPay, payEnd: payEnd, payAmount: pay.amount || 0,
       series: all, subIds: subIds,
-      days: days, due: due, autoBills: autoBills, held: held,
+      days: days, due: due, held: held,
       free: free, perDay: days > 0 ? Math.floor(Math.max(0, free) / days) : 0,
       pace: pace, end: end, lasts: lasts, makesIt: free >= 0 && end >= 0,
       runsOut: free >= 0 && end >= 0 ? null : addDays(today, Math.floor(lasts)),
@@ -3217,7 +3286,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       var have = n.horizon === "month" ? Math.max(0, n.net) : Math.max(0, n.bank);
       if (n.free > 0) parts.push({ key: "free", kind: "free", name: "Free to spend", cents: n.free });
       var held = Math.min(n.held, have);
-      if (held > 0) parts.push({ key: "held", kind: "bill", name: "Held for bills", cents: held });
+      if (held > 0) parts.push({ key: "held", kind: "bill", name: "Bills coming up", cents: held });
       var floor = n.horizon === "month" ? 0 : Math.min(n.floor, have - held);
       if (floor > 0) parts.push({ key: "floor", kind: "floor", name: "Your floor", cents: floor });
       short = Math.max(0, -n.free);
@@ -3664,6 +3733,29 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     eq("late rent is held before it lands", h({ txns: rentAt("28", [tx("2026-11-09", 60, "bills")]) }), C.c(1500));
     eq("paid rent is not held again", h({ txns: rentAt("01", [tx("2026-11-01", 1500, "rent"), tx("2026-11-09", 55, "bills")]) }), 0);
     eq("rent on the 1st is held when payday is after it", h({ today: "2026-11-28", txns: rentAt("01", [tx("2026-11-01", 1500, "rent"), tx("2026-11-09", 60, "bills")]) }), C.c(1500));
+    /* bills nobody typed in */
+    var exp = function (o) { return I.now(base(Object.assign({ settings: Object.assign({}, plain, o.settings) }, { today: o.today || "2026-12-29", txns: o.txns }))); };
+    var due = function (o) { return exp(o).due.filter(function (d) { return d.guess; }).map(function (d) { return [d.name, d.cents / 100, d.date]; }); };
+    var pay6 = { paycheck: { payDate: "2027-01-06", schedule: "biweekly" } };
+    var on = function (day, amounts, name, cat, first) { return amounts.map(function (a, i) { var m = (first || 10) + i; return a == null ? null : tx("2026-" + (m < 10 ? "0" : "") + m + "-" + day, a, cat || "bills", name); }).filter(Boolean); };
+    eq("a bill seen once is not expected", due({ txns: on("02", [900], "Car Repair").concat(on("15", [40, 40, 40], "Shop", "gro")), settings: pay6 }), []);
+    eq("a bill seen twice is", due({ txns: on("02", [300, null, 300], "Lease"), settings: pay6 }), [["Lease", 300, "2027-01-02"]]);
+    eq("after payday is not held yet", due({ txns: on("08", [300, 300, 300], "Lease"), settings: pay6 }), []);
+    eq("a changing bill uses the last two", due({ txns: on("03", [80, 90, 120], "City Power"), settings: pay6 }), [["City Power", 105, "2027-01-03"]]);
+    eq("a new price is used once it lands twice", due({ txns: on("03", [80, 95, 95], "Net Co"), settings: pay6 }), [["Net Co", 95, "2027-01-03"]]);
+    eq("paid a few days early is done", due({ txns: on("01", [500, 500, 500], "Rent Co", "rent").concat(tx("2026-12-29", 500, "rent", "Rent Co")), settings: pay6 }), []);
+    eq("two bills at one place are two", due({ txns: on("02", [100, 100, 100], "Insure Co").concat(on("05", [60, 60, 60], "Insure Co")), settings: pay6 }).length, 2);
+    eq("a new name each month is still one bill", due({ txns: [tx("2026-10-02", 700, "rent", "Zelle Qx"), tx("2026-11-02", 700, "rent", "Zelle Bmt"), tx("2026-12-02", 700, "rent", "Zelle Hh")], settings: pay6 }), [["Zelle Hh", 700, "2027-01-02"]]);
+    eq("one-off bills on different days are not", due({ txns: [tx("2026-10-02", 700, "bills", "Dentist A"), tx("2026-11-03", 120, "bills", "Movers"), tx("2026-12-04", 45, "bills", "Permit")], settings: pay6 }), []);
+    eq("late this month is held for a week", [due({ today: "2026-12-10", txns: on("05", [80, 80], "Net Co") }), due({ today: "2026-12-14", txns: on("05", [80, 80], "Net Co") })], [[["Net Co", 80, "2026-12-10"]], []]);
+    eq("a card payment left out is not a bill", due({ txns: on("02", [300, 300, 300], "Card").map(function (t) { return Object.assign(t, { isTransfer: 1 }); }), settings: pay6 }), []);
+    var one = exp({ txns: on("02", [300, 300, 300], "Lease").concat(on("03", [80, 80, 80], "Net Co")), settings: pay6 });
+    var no = {}; no[one.due[0].skip] = 1;
+    var after = exp({ txns: on("02", [300, 300, 300], "Lease").concat(on("03", [80, 80, 80], "Net Co")), settings: Object.assign({ notDue: no }, pay6) });
+    eq("not due frees that one only", [after.free - one.free, after.due.map(function (d) { return d.name; })], [C.c(300), ["Net Co"]]);
+    eq("the next one comes back", due({ today: "2027-01-20", txns: on("02", [300, 300, 300], "Lease"), settings: { notDue: no, paycheck: { payDate: "2027-02-05", schedule: "monthly" } } }), [["Lease", 300, "2027-02-02"]]);
+    eq("not recurring stays away", due({ txns: on("02", [300, 300, 300], "Lease"), settings: Object.assign({ repeatsOff: { "lease@30000": 1 } }, pay6) }), []);
+    eq("typed under another name counts once", due({ txns: on("03", [95, 95, 95], "Pge Web Pmt"), settings: Object.assign({ commitments: [{ id: "p", name: "Power", amount: C.c(90), dueDay: 4 }] }, pay6) }), []);
     eq("rent typed in by hand counts once", h({ txns: rentAt("28", [tx("2026-11-09", 60, "bills")]), settings: Object.assign({ commitments: [{ id: "r", name: "Rent", amount: C.c(1500), dueDay: 28 }] }, plain) }), C.c(1500));
     ok("nothing logged reads as empty", I.now(base({ availableNow: null, income: [], txns: [] })).empty);
 
@@ -3772,6 +3864,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     var hid = run(monthly("Tunebox", [10, 10, 10], 18), { repeatsOff: { "tunebox@1000": 1 } });
     eq("not recurring stops the hold and the row", [plain.n.free - hid.n.free, names(hid.r.subs)], [0, []]);
     eq("coming up lists it in order", soon.n.due.map(function (d) { return d.name; }), ["Phone", "Tunebox"]);
+    var skipSub = {}; skipSub[soon.n.due.filter(function (d) { return d.sub; })[0].skip] = 1;
+    eq("not due works on a subscription", run(monthly("Tunebox", [10, 10, 10], 18), { notDue: skipSub }).n.free, plain.n.free);
 
     /* ways to save */
     var up = run(monthly("Tunebox", [9.99, 9.99, 9.99, 11.99], 22));
@@ -4288,7 +4382,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.56";
+const BUILD_ID = "2026-12-29.57";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -10619,6 +10713,10 @@ function Beads({ n }) {
     )
   );
 }
+const showComing = () => {
+  const el = document.getElementById("cu-h");
+  if (el) el.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+};
 function SimpleHome(p) {
   const { now: n, src, settings, savedTotal, savedReady, invested, placeAsk, burn, setSetting, setTab, catById, stashIt, openAsk, find, openRepeats } = p;
   const act = useRepeatActions(p);
@@ -10626,6 +10724,8 @@ function SimpleHome(p) {
   const tip = useMemo(() => (n.empty ? null : I.tips(src, n)[0]), [src, n]);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
+  // The list below has a "Not due" button on each expected charge.
+  const checkBills = () => (n.due.length ? showComing() : goSet("bills"));
   const end = horizonEnd(n);
   const until = n.horizon === "pay" ? n.payEnd : n.period.end;
   const setCap = (key, cents) => {
@@ -10682,7 +10782,7 @@ function SimpleHome(p) {
             : "Free is your bank minus " + (n.held > 0 ? "bills due" + (n.floor > 0 ? " and your floor." : ".") : n.floor > 0 ? "your floor." : "nothing yet.")
         )
         , n.free < 0 ? (
-          React.createElement('button', { className: "act soft" , onClick: () => goSet("bills"),}, "Check your bills"
+          React.createElement('button', { className: "act soft" , onClick: checkBills,}, "Check your bills"
 
           )
         ) : (
@@ -10722,7 +10822,7 @@ function SimpleHome(p) {
                , whole(n.perDay), " a day"
             )
           ) : (
-            React.createElement('button', { className: "act soft" , onClick: () => goSet("bills"),}, "Check your bills"
+            React.createElement('button', { className: "act soft" , onClick: checkBills,}, "Check your bills"
 
             )
           )
@@ -10815,10 +10915,9 @@ function SimpleHome(p) {
   if (!(settings.lock && settings.lock.enabled)) steps.push(["privacy", "lock", "Turn on a PIN", "Your balances stay private."]);
 
   /* coming up: what is being held back, in date order */
-  const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents, loop: d.sub }));
+  const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents, loop: d.sub, due: d.skip ? d : null, sub: d.late ? "Any day now" : "" }));
   if (n.nextPay) coming.push({ key: "pay", date: n.nextPay, name: "Payday", cents: n.payAmount || null, pay: true });
   coming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  if (n.autoBills > 0) coming.push({ key: "auto", name: "Usual bills", sub: "Based on your last few months", cents: n.autoBills });
 
   const recent = []
     .concat(
@@ -10918,7 +11017,14 @@ function SimpleHome(p) {
                     , React.createElement('div', { className: "row-t",}, u.name)
                     , React.createElement('div', { className: "row-s",}, u.sub || relDate(u.date))
                   )
-                  , React.createElement('span', { className: "row-a" + (u.pay ? " pos" : ""),}, u.cents == null ? "" : (u.pay ? "+" : "") + money(u.cents))
+                  , React.createElement('span', { className: "row-a" + (u.pay ? " pos" : ""),}
+                    , u.cents == null ? "" : (u.pay ? "+" : "") + money(u.cents)
+                    , u.due && (
+                      React.createElement('button', { className: "notdue", onClick: () => act.notDue(u.due), 'aria-label': u.name + " is not due",}, "Not due"
+
+                      )
+                    )
+                  )
                 )
               ))
             )
@@ -10974,7 +11080,9 @@ function useWidth(start) {
   }, []);
   return [ref, w];
 }
-const PART_SHORT = { free: "Free", held: "Bills held", floor: "Floor" };
+const PART_SHORT = { free: "Free", floor: "Floor" };
+// "Bills" next to "Bills coming up" has to say which one is already paid.
+const partName = (part) => (part.key === "bills" && part.name === "Bills" ? "Bills paid" : part.name);
 const partKind = (part) => (part.kind === "free" ? "stash" : part.kind);
 // How a part compares with the usual for the same days: "+$23", "−$12", "On track".
 function vsUsual(part) {
@@ -10989,7 +11097,8 @@ function Blocks({ m, usual, pick, setPick }) {
   const tiles = I.blocks(m.parts, W, H).map((t) => {
     const w = t.w - GAP,
       h = t.h - GAP,
-      name = (!m.past && PART_SHORT[t.part.key]) || t.part.name;
+      full = (!m.past && PART_SHORT[t.part.key]) || partName(t.part),
+      name = t.part.key === "held" && w <= full.length * 7.1 + 24 ? "Bills due" : full;
     return { ...t, iw: w, ih: h, name, big: w > name.length * 7.1 + 24 && w > whole(t.part.cents).length * 9.6 + 24 && h > 50 };
   });
   const chips = tiles.filter((t) => !t.big || (usual && t.part.usual != null && t.ih <= 68));
@@ -11005,7 +11114,7 @@ function Blocks({ m, usual, pick, setPick }) {
               className: "tile k-" + partKind(p) + (pick && pick !== p.key ? " off" : ""),
               style: { left: t.x, top: t.y, width: t.w, height: t.h },
               'aria-pressed': pick === p.key,
-              'aria-label': p.name + " " + whole(p.cents),
+              'aria-label': partName(p) + " " + whole(p.cents),
               'data-part': p.key,
               onClick: () => setPick(pick === p.key ? null : p.key),}
 
@@ -11029,7 +11138,7 @@ function Blocks({ m, usual, pick, setPick }) {
           , chips.map(({ part: p }) => (
             React.createElement('button', { key: p.key, type: "button", className: "chip k-" + partKind(p) + (pick && pick !== p.key ? " off" : ""), onClick: () => setPick(pick === p.key ? null : p.key),}
               , React.createElement('i', null )
-              , p.name, " " , React.createElement('b', { className: "n",}, whole(p.cents))
+              , partName(p), " " , React.createElement('b', { className: "n",}, whole(p.cents))
               , usual && p.usual != null && React.createElement('span', { className: "dim",}, vsUsual(p))
             )
           ))
@@ -11074,7 +11183,7 @@ function Flow({ m, usual, pick, setPick }) {
               role: "button",
               tabIndex: 0,
               'aria-pressed': pick === p.key,
-              'aria-label': p.name + " " + whole(p.cents),
+              'aria-label': partName(p) + " " + whole(p.cents),
               'data-part': p.key,
               onClick: toggle,
               onKeyDown: (e) => {
@@ -11103,7 +11212,7 @@ function Flow({ m, usual, pick, setPick }) {
               )
               , React.createElement('rect', { x: x1, y: a + h / 2 - 22, width: W - x1, height: 44, fill: "transparent",} )
               , React.createElement('text', { x: x1 + 22, y: a + h / 2 - 3,}
-                , p.name.length > fit ? p.name.slice(0, fit - 1) + "…" : p.name
+                , partName(p).length > fit ? partName(p).slice(0, fit - 1) + "…" : partName(p)
               )
               , React.createElement('text', { className: "a", x: x1 + 22, y: a + h / 2 + 16,}
                 , whole(p.cents) + (was > 0 ? " / " + fmt0(p.usual) : "")
@@ -11125,13 +11234,12 @@ function PartDetail({ part, m, n, panel, close, openAsk, find, setTab, month }) 
     line = m.past ? "This is what you kept in " + monthLabel(month) + "." : "That is " + whole(n.perDay) + " a day until " + horizonEnd(n) + ".";
     if (!m.past) act = ["Stash or spend?", openAsk];
   } else if (key === "held") {
-    line = !names.length
-      ? "This covers your usual bills still to come."
-      : n.autoBills > 0
-        ? "This covers " + (names.length === 1 ? names[0] : names.length + " dated charges") + " and your usual bills."
-      : (names.length === 1 ? names[0] + " comes" : names.length === 2 ? names[0] + " and " + names[1] + " come" : names[0] + " and " + (names.length - 1) + " more come") +
-        " out before " + (late ? "the month ends." : "payday.");
-    act = ["Edit bills", () => openSettings(setTab, "bills")];
+    line =
+      (names.length === 1 ? names[0] + " comes" : names.length === 2 ? names[0] + " and " + names[1] + " come" : names[0] + " and " + (names.length - 1) + " more come") +
+      " out before " + (late ? "the month ends." : "payday.");
+    act = n.due.some((d) => d.skip)
+      ? ["Check each one", () => (setTab("home"), setTimeout(showComing, 60))]
+      : ["Edit bills", () => openSettings(setTab, "bills")];
   } else if (key === "floor") {
     line = "This stays put so you never hit zero.";
     act = ["Change your floor", () => openSettings(setTab, "safety")];
@@ -11152,7 +11260,7 @@ function PartDetail({ part, m, n, panel, close, openAsk, find, setTab, month }) 
         , React.createElement(Icon, { d: "x", size: 18,} )
       )
       , React.createElement('h2', null
-        , part.name, " " , money(part.cents)
+        , partName(part), " " , money(part.cents)
       )
       , React.createElement('p', null, line)
       , act && (
@@ -11493,6 +11601,7 @@ function PlaceCard({ ask: g, act, start }) {
      repeatsOff  { id: 1 }                    "not recurring"
      cancels     { id: {name, cents, every, at, next} }   "I'm cancelling it"
      habitCaps   { place: {name, was, week, start, end} } a weekly cap, 4 weeks
+     notDue      { "id@date": 1 }             one expected charge that is not coming
      tipsOff     { tipId: ISO date }          hidden until then ("9999" = for good) ---- */
 const without = (map, key) => {
   const m = { ...(map || {}) };
@@ -11521,6 +11630,12 @@ function useRepeatActions({ settings, setSetting, say, find }) {
       say("Your cap is " + t.week + " a week for four weeks.", () => setSetting("habitCaps", settings.habitCaps || {}));
     },
     uncap: (place) => put("habitCaps", place, null),
+    notDue: (d) => {
+      const keep = {}; // dates long gone have nothing left to hide
+      Object.keys(settings.notDue || {}).forEach((k) => (k.slice(-10) >= I.addDays(TODAY, -60) ? (keep[k] = 1) : 0));
+      setSetting("notDue", { ...keep, [d.skip]: 1 });
+      say(d.name + " is not held this time.", () => setSetting("notDue", settings.notDue || {}));
+    },
     see: (c) => find({ key: c.key, name: c.q || c.name }, { start: c.charges[0].date, end: I.addDays(TODAY, 1) }),
   };
 }
@@ -12192,7 +12307,7 @@ function Activity(p) {
           )
           , outBills > 0 && (
             React.createElement('span', null
-              , React.createElement('b', null, fmt0(outBills)), " bills held"
+              , React.createElement('b', null, fmt0(outBills)), " planned bills"
             )
           )
           , outSaved > 0 && (

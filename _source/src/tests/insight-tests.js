@@ -69,6 +69,29 @@
     eq("late rent is held before it lands", h({ txns: rentAt("28", [tx("2026-11-09", 60, "bills")]) }), C.c(1500));
     eq("paid rent is not held again", h({ txns: rentAt("01", [tx("2026-11-01", 1500, "rent"), tx("2026-11-09", 55, "bills")]) }), 0);
     eq("rent on the 1st is held when payday is after it", h({ today: "2026-11-28", txns: rentAt("01", [tx("2026-11-01", 1500, "rent"), tx("2026-11-09", 60, "bills")]) }), C.c(1500));
+    /* bills nobody typed in */
+    var exp = function (o) { return I.now(base(Object.assign({ settings: Object.assign({}, plain, o.settings) }, { today: o.today || "2026-12-29", txns: o.txns }))); };
+    var due = function (o) { return exp(o).due.filter(function (d) { return d.guess; }).map(function (d) { return [d.name, d.cents / 100, d.date]; }); };
+    var pay6 = { paycheck: { payDate: "2027-01-06", schedule: "biweekly" } };
+    var on = function (day, amounts, name, cat, first) { return amounts.map(function (a, i) { var m = (first || 10) + i; return a == null ? null : tx("2026-" + (m < 10 ? "0" : "") + m + "-" + day, a, cat || "bills", name); }).filter(Boolean); };
+    eq("a bill seen once is not expected", due({ txns: on("02", [900], "Car Repair").concat(on("15", [40, 40, 40], "Shop", "gro")), settings: pay6 }), []);
+    eq("a bill seen twice is", due({ txns: on("02", [300, null, 300], "Lease"), settings: pay6 }), [["Lease", 300, "2027-01-02"]]);
+    eq("after payday is not held yet", due({ txns: on("08", [300, 300, 300], "Lease"), settings: pay6 }), []);
+    eq("a changing bill uses the last two", due({ txns: on("03", [80, 90, 120], "City Power"), settings: pay6 }), [["City Power", 105, "2027-01-03"]]);
+    eq("a new price is used once it lands twice", due({ txns: on("03", [80, 95, 95], "Net Co"), settings: pay6 }), [["Net Co", 95, "2027-01-03"]]);
+    eq("paid a few days early is done", due({ txns: on("01", [500, 500, 500], "Rent Co", "rent").concat(tx("2026-12-29", 500, "rent", "Rent Co")), settings: pay6 }), []);
+    eq("two bills at one place are two", due({ txns: on("02", [100, 100, 100], "Insure Co").concat(on("05", [60, 60, 60], "Insure Co")), settings: pay6 }).length, 2);
+    eq("a new name each month is still one bill", due({ txns: [tx("2026-10-02", 700, "rent", "Zelle Qx"), tx("2026-11-02", 700, "rent", "Zelle Bmt"), tx("2026-12-02", 700, "rent", "Zelle Hh")], settings: pay6 }), [["Zelle Hh", 700, "2027-01-02"]]);
+    eq("one-off bills on different days are not", due({ txns: [tx("2026-10-02", 700, "bills", "Dentist A"), tx("2026-11-03", 120, "bills", "Movers"), tx("2026-12-04", 45, "bills", "Permit")], settings: pay6 }), []);
+    eq("late this month is held for a week", [due({ today: "2026-12-10", txns: on("05", [80, 80], "Net Co") }), due({ today: "2026-12-14", txns: on("05", [80, 80], "Net Co") })], [[["Net Co", 80, "2026-12-10"]], []]);
+    eq("a card payment left out is not a bill", due({ txns: on("02", [300, 300, 300], "Card").map(function (t) { return Object.assign(t, { isTransfer: 1 }); }), settings: pay6 }), []);
+    var one = exp({ txns: on("02", [300, 300, 300], "Lease").concat(on("03", [80, 80, 80], "Net Co")), settings: pay6 });
+    var no = {}; no[one.due[0].skip] = 1;
+    var after = exp({ txns: on("02", [300, 300, 300], "Lease").concat(on("03", [80, 80, 80], "Net Co")), settings: Object.assign({ notDue: no }, pay6) });
+    eq("not due frees that one only", [after.free - one.free, after.due.map(function (d) { return d.name; })], [C.c(300), ["Net Co"]]);
+    eq("the next one comes back", due({ today: "2027-01-20", txns: on("02", [300, 300, 300], "Lease"), settings: { notDue: no, paycheck: { payDate: "2027-02-05", schedule: "monthly" } } }), [["Lease", 300, "2027-02-02"]]);
+    eq("not recurring stays away", due({ txns: on("02", [300, 300, 300], "Lease"), settings: Object.assign({ repeatsOff: { "lease@30000": 1 } }, pay6) }), []);
+    eq("typed under another name counts once", due({ txns: on("03", [95, 95, 95], "Pge Web Pmt"), settings: Object.assign({ commitments: [{ id: "p", name: "Power", amount: C.c(90), dueDay: 4 }] }, pay6) }), []);
     eq("rent typed in by hand counts once", h({ txns: rentAt("28", [tx("2026-11-09", 60, "bills")]), settings: Object.assign({ commitments: [{ id: "r", name: "Rent", amount: C.c(1500), dueDay: 28 }] }, plain) }), C.c(1500));
     ok("nothing logged reads as empty", I.now(base({ availableNow: null, income: [], txns: [] })).empty);
 
@@ -177,6 +200,8 @@
     var hid = run(monthly("Tunebox", [10, 10, 10], 18), { repeatsOff: { "tunebox@1000": 1 } });
     eq("not recurring stops the hold and the row", [plain.n.free - hid.n.free, names(hid.r.subs)], [0, []]);
     eq("coming up lists it in order", soon.n.due.map(function (d) { return d.name; }), ["Phone", "Tunebox"]);
+    var skipSub = {}; skipSub[soon.n.due.filter(function (d) { return d.sub; })[0].skip] = 1;
+    eq("not due works on a subscription", run(monthly("Tunebox", [10, 10, 10], 18), { notDue: skipSub }).n.free, plain.n.free);
 
     /* ways to save */
     var up = run(monthly("Tunebox", [9.99, 9.99, 9.99, 11.99], 22));

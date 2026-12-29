@@ -94,9 +94,8 @@ the page loads them in template order. Keep that order.
   `BudgetInsights.now(src)`; Home, the ask sheet and the Map all read it and must
   never compute their own. Whole dollars: amounts you have are floored,
   shortfalls rounded up.
-- **Bills held** = bills typed in by hand plus fixed costs (rent, utilities,
-  insurance, bills) that recent months say are still to come. A kind that is 75%
-  paid counts as done, and a typed-in bill never counts twice.
+- **Bills coming up** (`held`) = bills typed in by hand plus subscriptions and bills
+  that recent months say are still to come. Every one is a named row in `now().due`.
 - **The horizon** is the next payday, or month end when there is no payday. On
   payday itself it is the *following* payday. Daily pace counts everyday spending
   only, so rent and utilities don't inflate it.
@@ -105,7 +104,7 @@ the page loads them in template order. Keep that order.
 - **Subscriptions** are found, never stored (`BudgetInsights.series`). A run needs the
   same place, about the same amount and the same day of the month (±4). Ones in
   need/want categories are held in `now()` like a bill and leave the daily pace;
-  bill categories are already covered by the held-bills rule. Prefer missing one to
+  bill categories are covered by `expected` below. Prefer missing one to
   inventing one: a false hit takes money out of free to spend.
 - **Tips** (`BudgetInsights.tips`) use only the person's own charges, name a dollar
   amount and give one action. Never tell anyone to spend less on needs, food
@@ -192,6 +191,14 @@ source change. The service worker serves HTML network-first,
 so a deploy shows up on next launch.
 
 ## Store names
+### Bills nobody typed in (`BudgetInsights.expected`)
+A bill that landed around the same day in at least two of the last three months is expected again. It joins `now().due`
+with `guess: true`, so it has a name and a date and a wrong one can be dismissed. There is no average "usual bills" amount
+any more: one large one-off bill used to hold money for three months.
+- `settings.notDue = { "<id>@<date>": 1 }` hides one charge on one date (Home > Coming up > Not due). The next one returns.
+- "Not recurring" in Repeats hides a bill for good.
+- A charge paid early or late, or under a new name, settles the expected one. A typed bill is never held twice.
+
 ### Savings places (`src/places.js`, `ui/09-places.jsx`)
 Money sent to Fidelity, Vanguard and similar counts as stashed once the person says so.
 - The answer lives in `settings.savePlaces` and is applied when reading (`BudgetPlaces.view`). Stored entries never

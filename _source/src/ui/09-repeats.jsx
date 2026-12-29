@@ -4,6 +4,7 @@
      repeatsOff  { id: 1 }                    "not recurring"
      cancels     { id: {name, cents, every, at, next} }   "I'm cancelling it"
      habitCaps   { place: {name, was, week, start, end} } a weekly cap, 4 weeks
+     notDue      { "id@date": 1 }             one expected charge that is not coming
      tipsOff     { tipId: ISO date }          hidden until then ("9999" = for good) ---- */
 const without = (map, key) => {
   const m = { ...(map || {}) };
@@ -32,6 +33,12 @@ function useRepeatActions({ settings, setSetting, say, find }) {
       say("Your cap is " + t.week + " a week for four weeks.", () => setSetting("habitCaps", settings.habitCaps || {}));
     },
     uncap: (place) => put("habitCaps", place, null),
+    notDue: (d) => {
+      const keep = {}; // dates long gone have nothing left to hide
+      Object.keys(settings.notDue || {}).forEach((k) => (k.slice(-10) >= I.addDays(TODAY, -60) ? (keep[k] = 1) : 0));
+      setSetting("notDue", { ...keep, [d.skip]: 1 });
+      say(d.name + " is not held this time.", () => setSetting("notDue", settings.notDue || {}));
+    },
     see: (c) => find({ key: c.key, name: c.q || c.name }, { start: c.charges[0].date, end: I.addDays(TODAY, 1) }),
   };
 }
