@@ -699,7 +699,7 @@ function SimpleHome(p) {
                   <div key={(inc ? "i" : "t") + t.id} className="row">
                     {inc ? <IconChip kind="income" icon="down" /> : <CatChip cat={cat} />}
                     <span>
-                      <div className="row-t">{inc ? t.source || "Deposit" : t.merchant || (cat ? cat.name : "Spending")}</div>
+                      <div className="row-t">{inc ? I.cleanName(t.source) || "Deposit" : I.cleanName(t.merchant) || (cat ? cat.name : "Spending")}</div>
                       <div className="row-s">{relDate(t.date)}</div>
                     </span>
                     <span className={"row-a" + (inc || t.amount < 0 ? " pos" : "")}>

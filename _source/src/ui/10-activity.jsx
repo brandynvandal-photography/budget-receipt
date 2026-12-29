@@ -64,8 +64,8 @@ function Activity(p) {
   };
   const q2 = q.trim().toLowerCase();
   const matchTx = (t) =>
-    !q2 || ((t.merchant || "") + " " + (catName(t.categoryId) || "uncategorized")).toLowerCase().indexOf(q2) !== -1;
-  const matchIn = (e) => !q2 || (e.source || "").toLowerCase().indexOf(q2) !== -1;
+    !q2 || ((t.merchant || "") + " " + I.cleanName(t.merchant) + " " + (catName(t.categoryId) || "uncategorized")).toLowerCase().indexOf(q2) !== -1;
+  const matchIn = (e) => !q2 || ((e.source || "") + " " + I.cleanName(e.source)).toLowerCase().indexOf(q2) !== -1;
   const sortFn =
     sortBy === "amount"
       ? (a, b) => Math.abs(b.amount) - Math.abs(a.amount)
@@ -188,7 +188,8 @@ function Activity(p) {
   const editSheet = edit && (() => {
     const { r, kind } = edit;
     const isInc = kind === "income" || kind === "xfer-income";
-    const title = (isInc ? r.source || "Deposit" : r.merchant || (kind === "save" ? "Savings" : "Unnamed")) || "Entry";
+    const bankName = (isInc ? r.source : r.merchant) || "";
+    const title = (isInc ? I.cleanName(bankName) || "Deposit" : I.cleanName(bankName) || (kind === "save" ? "Savings" : "Unnamed")) || "Entry";
     const del = () => {
       if (isInc) deleteIncome(r.id);
       else deleteTxn(r.id);
@@ -206,6 +207,7 @@ function Activity(p) {
             <span>{shortDate(r.date)}</span>
             {r.account && <span>from your bank</span>}
           </div>
+          {bankName && title !== bankName && <p className="es-raw">Your bank calls it {bankName}</p>}
           {kind === "spend" && (
             <div>
               <div className="es-h">Category</div>
@@ -300,7 +302,7 @@ function Activity(p) {
     ) : (
       <CatChip cat={cat} />
     );
-    const name = (isInc ? r.source || "Deposit" : r.merchant || (kind === "save" ? "Savings" : "Unnamed")) || "Entry";
+    const name = (isInc ? I.cleanName(r.source) || "Deposit" : I.cleanName(r.merchant) || (kind === "save" ? "Savings" : "Unnamed")) || "Entry";
     const subBits = [];
     if (!byDate) subBits.push(shortDate(r.date));
     if (xfer) subBits.push("transfer · not counted");
@@ -391,7 +393,7 @@ function Activity(p) {
       </div>
       {billPrompt && (
         <div className="billprompt-bubble billprompt-inline" role="group" aria-label="Is this a recurring bill?">
-          <div className="bt-msg">Is “{billPrompt.merchant}” a recurring bill?</div>
+          <div className="bt-msg">Is “{I.cleanName(billPrompt.merchant)}” a recurring bill?</div>
           <div className="bt-row">
             <label className="bt-day">
               {"Comes out day "}

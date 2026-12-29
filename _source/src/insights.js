@@ -108,7 +108,7 @@
         if (!(c.amount > 0)) return;
         var d = Math.min(c.dueDay || 1, C.daysInMonth(m));
         var iso = m + "-" + (d < 10 ? "0" : "") + d;
-        if (iso >= from && iso < to) out.push({ id: c.id, name: c.name, cents: c.amount, date: iso });
+        if (iso >= from && iso < to) out.push({ id: c.id, name: cleanName(c.name), cents: c.amount, date: iso });
       });
     }
     return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
@@ -345,8 +345,35 @@
     var key = String(name || "").toLowerCase().replace(/[^a-z& ]+/g, " ").replace(/\s+/g, " ").trim();
     return key.length < 3 ? "" : key;
   }
-  // The start every name in a list shares: what to search Activity for.
+  // Banks send names like "Sqsp* Worksp". cleanName is for showing only: saved
+  // entries, placeKey and category guesses all keep the bank's own text.
+  var KNOWN = [
+    [/^sqsp\W*worksp/i, "Squarespace Workspace"], [/^sqsp\b/i, "Squarespace"],
+    [/^(help\.)?hbo ?max(\.com)?\b/i, "HBO Max"], [/^apple\.com\/bill\b/i, "Apple Services"],
+    [/^(amzn mktp|amazon mktpl?|amzn\.com|amazon\.com\s*\*)/i, "Amazon"], [/^netflix(\.com)?$/i, "Netflix"],
+    [/^disney ?plus$/i, "Disney+"], [/^openai\s*\*\s*chatgpt/i, "ChatGPT"],
+    [/^uber\s*\*\s*eats/i, "Uber Eats"], [/^uber\s*\*\s*one/i, "Uber One"], [/^uber\s*\*/i, "Uber"], [/^lyft\s*\*/i, "Lyft"],
+  ];
+  // Card processors that put their own tag in front of the store.
+  var VIA = /^(sq|gosq|tst|pst|py|sp|fs|in|bt|eb|pp|ic|wpy|zsk|cke|paypal|google)\s*\*\s*/i;
+  function cleanName(name) {
+    var raw = String(name || "").trim(), i;
+    for (i = 0; i < KNOWN.length; i++) if (KNOWN[i][0].test(raw)) return KNOWN[i][1];
+    var s = raw.replace(VIA, "");
+    for (i = 0; i < KNOWN.length; i++) if (KNOWN[i][0].test(s)) return KNOWN[i][1];
+    s = s.replace(/^(www|help)\.(?=[^\s.]+\.)/i, "")
+      .replace(/\s*\*\s*(?=[a-z]*\d)[a-z0-9]+$/i, "") // an order code
+      .replace(/\s+\(?\d{3}\)?[-. ]\d{3}[-. ]?\d{4}\b.*$/, "") // a phone number
+      .replace(/\s*\*\s*/g, " ")
+      .replace(/\s*#\s*\d{3,}$|\s+\d{5,}$/, "") // a store number
+      .replace(/[\s,]+(inc|llc|ltd|corp)\.?$/i, "")
+      .replace(/\s+/g, " ").trim();
+    return (s.match(/[a-z]/gi) || []).length < 2 ? raw : s;
+  }
+  // What to search Activity for: the name they share, else how they all start.
   function shared(list) {
+    var clean = cleanName(list[0].merchant);
+    if (clean.length > 2 && list.every(function (t) { return cleanName(t.merchant) === clean; })) return clean;
     var a = String(list[0].merchant || ""), i = a.length;
     list.forEach(function (t) {
       var b = String(t.merchant || "").toLowerCase(), j = 0;
@@ -450,7 +477,7 @@
         // power and water move with the weather, which is not a price rise
         var up = steady && moves && last.categoryId !== "util" && last.amount > amounts[at - 1] && dayDiff(r[at].date, today) <= 70 ? last.amount - amounts[at - 1] : 0;
         out.push({
-          id: id, name: last.merchant, q: shared(r), key: last.categoryId, kind: kind, every: every, service: service && service.id,
+          id: id, name: cleanName(last.merchant), q: shared(r), key: last.categoryId, kind: kind, every: every, service: service && service.id,
           group: kind === "bill" && !service ? "bill" : "sub", easy: !cat || canTrim(cat, last.merchant),
           cents: steady ? last.amount : Math.round(tail.reduce(function (a, b) { return a + b; }, 0) / tail.length), about: !steady,
           charges: r, first: r[0].date, last: last.date, next: next,
@@ -476,7 +503,7 @@
     var ask = function (c) { var o = Object.assign({}, c); o.monthly = perMonth(c); if (o.next < n.today) o.next = n.today; return o; };
     var bills = ((p.settings || {}).commitments || []).filter(function (c) { return c.amount > 0; }).map(function (c) {
       var d = dues([c], n.today, addMonths(n.month, 2) + "-01")[0];
-      return { id: c.id, name: c.name, cents: c.amount, monthly: c.amount, every: "month", next: d && d.date, typed: true, group: "bill" };
+      return { id: c.id, name: cleanName(c.name), cents: c.amount, monthly: c.amount, every: "month", next: d && d.date, typed: true, group: "bill" };
     }).concat(live.filter(function (c) { return c.group === "bill"; }).map(ask));
     var subs = live.filter(function (c) { return c.group === "sub"; }).map(ask);
     var hab = habits(p, n).map(function (h) { return Object.assign({ group: "habit", monthly: h.cents }, h); });
@@ -509,13 +536,13 @@
     var latest = (p.txns || []).reduce(function (m, t) { return t.date <= n.today && String(t.id || "").indexOf("rec") !== 0 && t.date > m ? t.date : m; }, "");
     Object.keys(set.cancels || {}).forEach(function (id) {
       var c = set.cancels[id], s = n.series.filter(function (x) { return x.id === id; })[0];
-      if (s && s.last > c.at) out.push({ type: "again", id: id, name: c.name, cents: s.charges[s.charges.length - 1].amount, date: s.last, item: s });
+      if (s && s.last > c.at) out.push({ type: "again", id: id, name: cleanName(c.name), cents: s.charges[s.charges.length - 1].amount, date: s.last, item: s });
       // Silence only means "cancelled" if other purchases kept arriving.
-      else if (n.today > addDays(c.next, 6) && latest > c.next) out.push({ type: "stopped", id: id, name: c.name, cents: c.cents, every: c.every });
+      else if (n.today > addDays(c.next, 6) && latest > c.next) out.push({ type: "stopped", id: id, name: cleanName(c.name), cents: c.cents, every: c.every });
     });
     Object.keys(set.habitCaps || {}).forEach(function (place) {
       var g = set.habitCaps[place], r = goalNow(p, n, place, g);
-      if (r.done) out.push({ type: "result", id: place, name: g.name, cents: Math.floor(r.kept / 100) * 100 });
+      if (r.done) out.push({ type: "result", id: place, name: cleanName(g.name), cents: Math.floor(r.kept / 100) * 100 });
     });
     rep.subs.concat(rep.bills).forEach(function (c) {
       var id = "up:" + c.id + ":" + c.cents;
@@ -559,13 +586,13 @@
       if (t.date < from || t.date > n.today || !isEveryday(t, byId) || !(t.amount > 0) || t.amount > 2500) return;
       var key = placeKey(t.merchant);
       if (!key || n.subIds[t.id] || off["habit:" + key]) return;
-      var g = groups[key] || (groups[key] = { id: "habit:" + key, place: key, name: t.merchant, key: t.categoryId, times: 0, cents: 0, charges: [] });
+      var g = groups[key] || (groups[key] = { id: "habit:" + key, place: key, name: cleanName(t.merchant), raw: t.merchant, key: t.categoryId, times: 0, cents: 0, charges: [] });
       g.times++; g.cents += t.amount; g.charges.push(t);
     });
     return Object.keys(groups).map(function (k) { return groups[k]; }).filter(function (g) { return g.times >= 3; })
       .map(function (g) {
         g.each = Math.round(g.cents / g.times); g.q = shared(g.charges);
-        g.easy = canTrim(byId[g.key], g.name);
+        g.easy = canTrim(byId[g.key], g.raw);
         return g;
       })
       .sort(function (a, b) { return b.cents - a.cents; });
@@ -608,7 +635,7 @@
   root.BudgetInsights = {
     addDays: addDays, dayDiff: dayDiff, addMonths: addMonths, kindOf: kindOf, lastPayday: lastPayday,
     periodAt: periodAt, earlier: earlier, dues: dues, now: now, byCategory: byCategory, map: map,
-    blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim,
+    blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim, cleanName: cleanName,
     covers: covers, stashLine: stashLine, cap: cap, spentToday: spentToday,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

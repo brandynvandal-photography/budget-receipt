@@ -262,7 +262,7 @@ function DayGrid({ src, n, m, month }) {
             : list.length
               ? list
                   .slice(0, 4)
-                  .map((t) => (t.merchant || "Purchase") + " " + money(t.amount))
+                  .map((t) => (I.cleanName(t.merchant) || "Purchase") + " " + money(t.amount))
                   .join(" · ") + (list.length > 4 ? " · " + (list.length - 4) + " more" : "")
               : cur.future
                 ? "Nothing due"

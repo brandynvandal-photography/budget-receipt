@@ -189,3 +189,7 @@ relay expires a sync copy after 180 days without a save. Privacy wording in
 domain via `CNAME` → app.inmystash.com). Commit the root files with the
 source change. The service worker serves HTML network-first,
 so a deploy shows up on next launch.
+
+## Store names
+`BudgetInsights.cleanName` tidies bank text such as `Sqsp* Worksp` for display only. Never save its result into a
+transaction or use it for matching: `placeKey`, category guesses and the saved Repeats choices all depend on the bank's own text.

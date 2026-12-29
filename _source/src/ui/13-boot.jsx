@@ -1,3 +1,11 @@
+// Tint the strip behind the clock only once something has scrolled under it.
+addEventListener(
+  "scroll",
+  function () {
+    document.documentElement.toggleAttribute("data-scrolled", window.scrollY > 6);
+  },
+  { passive: true },
+);
 var __booted = false;
 function __bootMount() {
   if (__booted) return;
