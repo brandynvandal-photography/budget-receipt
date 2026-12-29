@@ -71,16 +71,14 @@ function Onboarding({ settings, setSetting, setTab }) {
   if (step === 0) {
     body = (
       <div className="ob-card ob-welcome">
-        <div className="ob-jar">
-          <PocketMark size={52} />
-        </div>
+        <PocketMark size={92} animate={true} />
         {(() => {
           const _w = tr("ob_welcome_h").split("In My Stash");
           return (
             <h1 className="ob-h">
               {_w[0]}
               <span className="ob-wm">
-                inmy<span className="logo-accent">stash.</span>
+                inmystash
               </span>
               {_w.slice(1).join("In My Stash")}
             </h1>
@@ -308,16 +306,18 @@ function Onboarding({ settings, setSetting, setTab }) {
     const hasBank = (settings.bankLinks || []).length > 0;
     body = (
       <div className="ob-card">
-        <div className="ob-check">✓</div>
+        <div className="ob-check"><PocketMark size={76} animate={true} /></div>
         <h1 className="ob-h">{tr("ob_ready_h")}</h1>
         <p className="ob-p">Finish these in Settings when you're ready:</p>
         <div className="ob-note">
-          <div>{"🔒  Turn on a PIN lock to keep balances private."}</div>
-          {hasBank ? (
-            <div>{"🏦  Your bank is connected and spending tracks itself."}</div>
-          ) : (
-            <div>{"🏦  Connect a bank anytime so spending tracks itself."}</div>
-          )}
+          <div>
+            <Icon d="lock" />
+            Turn on a PIN to keep balances private.
+          </div>
+          <div>
+            <Icon d="bank" />
+            {hasBank ? "Your bank is connected and spending tracks itself." : "Connect a bank anytime so spending tracks itself."}
+          </div>
         </div>
         <div className="ob-actions">
           <button className="btn primary" onClick={() => finish(false)}>

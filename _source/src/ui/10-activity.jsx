@@ -31,8 +31,8 @@ function Activity(p) {
     setMonth,
     dataMonths,
   } = p;
-  const [showAll, setShowAll] = useState(false);
-  const [q, setQ] = useState("");
+  const [showAll, setShowAll] = useState(p.find.all);
+  const [q, setQ] = useState(p.find.q);
   const [sortBy, setSortBy] = useState("date");
   const [billPrompt, setBillPrompt] = useState(null);
   const addRecurringBill = () => {
@@ -64,7 +64,7 @@ function Activity(p) {
   };
   const q2 = q.trim().toLowerCase();
   const matchTx = (t) =>
-    !q2 || ((t.merchant || "") + " " + catName(t.categoryId)).toLowerCase().indexOf(q2) !== -1;
+    !q2 || ((t.merchant || "") + " " + (catName(t.categoryId) || "uncategorized")).toLowerCase().indexOf(q2) !== -1;
   const matchIn = (e) => !q2 || (e.source || "").toLowerCase().indexOf(q2) !== -1;
   const sortFn =
     sortBy === "amount"
@@ -141,7 +141,7 @@ function Activity(p) {
         return {
           bad: true,
           msg: nativePlaidBridge()
-            ? "Plaid Pass ended (see Settings › Banks & sync)"
+            ? "Plaid Pass ended (see your bank settings)"
             : "Renew your Plaid Pass at inmystash.com/pass and redeem it in Settings",
         };
       if (needsRelogin) return { bad: true, msg: "Your bank needs a quick re-login" };
@@ -218,9 +218,7 @@ function Activity(p) {
                     aria-pressed={r.categoryId === c.id}
                     onClick={() => pickCategory(r, c.id)}
                   >
-                    <span className="catopt-ic" aria-hidden="true">
-                      {c.icon}
-                    </span>
+                    <CatChip cat={c} />
                     <span className="catopt-n">{c.name}</span>
                   </button>
                 ))}
@@ -236,7 +234,7 @@ function Activity(p) {
                   closeEdit();
                 }}
               >
-                {"⇄ Transfer (don't count it)"}
+                This is a transfer
               </button>
             )}
             {kind === "income" && r.account && (
@@ -247,7 +245,7 @@ function Activity(p) {
                   closeEdit();
                 }}
               >
-                {"⇄ Transfer (not income)"}
+                This is a transfer
               </button>
             )}
             {(kind === "xfer-spend" || kind === "xfer-income") && (
@@ -293,12 +291,20 @@ function Activity(p) {
     const cat = kind === "spend" || kind === "save" ? catById[r.categoryId] : null;
     const un = kind === "spend" && r.categoryId == null;
     const isBill = String(r.id || "").startsWith("recbill");
-    const icon = xfer ? "⇄" : isInc ? "\u{1F4B5}" : isBill ? "\u{1F9FE}" : cat ? cat.icon : "❓";
+    const chip = xfer ? (
+      <IconChip kind="floor" icon="swap" />
+    ) : isInc ? (
+      <IconChip kind="income" icon="down" />
+    ) : isBill ? (
+      <IconChip kind="bill" icon="bill" />
+    ) : (
+      <CatChip cat={cat} />
+    );
     const name = (isInc ? r.source || "Deposit" : r.merchant || (kind === "save" ? "Savings" : "Unnamed")) || "Entry";
     const subBits = [];
     if (!byDate) subBits.push(shortDate(r.date));
     if (xfer) subBits.push("transfer · not counted");
-    else if (kind === "save") subBits.push(r.amount < 0 ? "taken back out" : "set aside");
+    else if (kind === "save") subBits.push(r.amount < 0 ? "taken back out" : "stashed");
     else if (r.amount < 0) subBits.push("refund");
     const amt =
       kind === "save"
@@ -311,9 +317,7 @@ function Activity(p) {
     const open = () => setEdit({ r, kind });
     const body = (
       <div className={"actrow" + (un ? " uncat" : "") + (xfer ? " muted" : "")}>
-        <span className="ar-ic" aria-hidden="true">
-          {icon}
-        </span>
+        {chip}
         <span className="ar-main">
           <span className="ar-name">{name}</span>
           <span className="ar-sub">
@@ -334,45 +338,44 @@ function Activity(p) {
       </SwipeRow>
     );
   };
-  const listCard = (groups, kind, empty, extra) =>
-    groups.length === 0 || (groups.length === 1 && groups[0].rows.length === 0) ? (
-      <section className="card actlist">
-        {empty}
-        {extra}
-      </section>
-    ) : (
-      <section className="card actlist">
-        {groups.map((g) => (
-          <div key={g.key} className="daygroup">
-            {g.label && (
-              <div className="dayhead">
-                <span>{g.label}</span>
-                <span className="dh-total">
-                  {kind === "spend"
-                    ? (g.total < 0 ? "+" : "") + money(Math.abs(g.total))
-                    : (g.total < 0 ? "\u2212" : "+") + money(Math.abs(g.total))}
-                </span>
-              </div>
-            )}
-            {g.rows.map((r) => row(r, kind))}
-          </div>
-        ))}
-        {extra}
-      </section>
-    );
-  const xferSection = (list, label, kind) =>
-    list.length > 0 && (
-      <div className="daygroup">
+  // Each day is its own panel with the total beside its name.
+  const dayPanel = (key, label, total, rows, kind) => (
+    <div key={key} className="daygroup">
+      {label && (
         <div className="dayhead">
-          <span>{"⇄ " + label}</span>
-          <span className="dh-total">{money(list.reduce((s, r) => s + Math.abs(r.amount), 0))}</span>
+          <span>{label}</span>
+          <span className="dh-total">{total}</span>
         </div>
-        {list.map((r) => row(r, kind))}
-      </div>
-    );
+      )}
+      <div className="g actlist">{rows.map((r) => row(r, kind))}</div>
+    </div>
+  );
+  const listCard = (groups, kind, empty, extra) => (
+    <div>
+      {groups.length === 0 || (groups.length === 1 && groups[0].rows.length === 0)
+        ? empty && <section className="g">{empty}</section>
+        : groups.map((g) =>
+            dayPanel(
+              g.key,
+              g.label,
+              g.label &&
+                (kind === "spend"
+                  ? (g.total < 0 ? "+" : "") + money(Math.abs(g.total))
+                  : (g.total < 0 ? "\u2212" : "+") + money(Math.abs(g.total))),
+              g.rows,
+              kind,
+            ),
+          )}
+      {extra}
+    </div>
+  );
+  const xferSection = (list, label, kind) =>
+    list.length > 0 && dayPanel("xfer", label, money(list.reduce((s, r) => s + Math.abs(r.amount), 0)), list, kind);
   const emptyMsg = (ic, a, b) => (
     <div className="empty">
-      <span className="e-ic">{ic}</span>
+      <span className="e-ic">
+        <Icon d={ic} />
+      </span>
       {a}
       <br />
       {b}
@@ -382,7 +385,10 @@ function Activity(p) {
 
   return (
     <div>
-      <h2 className="screen-title">Activity</h2>
+      <div className="titlebar">
+        <h1 className="screen-title">Activity</h1>
+        <AddCash openSheet={p.openAdd} />
+      </div>
       {billPrompt && (
         <div className="billprompt-bubble billprompt-inline" role="group" aria-label="Is this a recurring bill?">
           <div className="bt-msg">Is “{billPrompt.merchant}” a recurring bill?</div>
@@ -413,11 +419,11 @@ function Activity(p) {
           </div>
           <div className="bt-sub">
             {money(billPrompt.amount)}
-            {" is held back each month until you remove it in Settings → Bills & upcoming."}
+            {" is held back each month until you remove it in Bills."}
           </div>
         </div>
       )}
-      <section className="card actsum" aria-label="Your money">
+      <section className="g actsum" aria-label="Your money">
         <div className="statrow">
           <div className="stat">
             <div className="stat-l">In the bank</div>
@@ -430,15 +436,12 @@ function Activity(p) {
             )}
           </div>
           <div className="stat">
-            <div className="stat-l">Saved up</div>
+            <div className="stat-l">Your stash</div>
             <div className="stat-v">{fmt0(p.savedTotal)}</div>
-          </div>
-          <div className="stat">
-            <div className="stat-l">Safety net</div>
-            <div className="stat-v">{p.runway === Infinity || !(p.runway > 0) ? "—" : p.runway.toFixed(1) + " mo"}</div>
           </div>
         </div>
         <div className="sumline">
+          <span>{monthLabel(month)}</span>
           <span>
             <b>{fmt0(monthIncomeC)}</b> in
           </span>
@@ -452,10 +455,9 @@ function Activity(p) {
           )}
           {outSaved > 0 && (
             <span>
-              <b>{fmt0(outSaved)}</b> set aside
+              <b>{fmt0(outSaved)}</b> stashed
             </span>
           )}
-          <span className="sum-when">{monthLabel(month)}</span>
         </div>
         {hasBankFeed && (
           <div className={"syncline" + (bankStatus.bad ? " bad" : "")} role="status">
@@ -480,11 +482,11 @@ function Activity(p) {
           </div>
         )}
       </section>
-      <div className="seg" role="group" aria-label="Show">
+      <div className="seg wide" role="group" aria-label="Show">
         {[
           ["spend", "Spending"],
           ["income", "Income"],
-          ["save", "Savings"],
+          ["save", "Stashed"],
         ].map(([k, l]) => (
           <button key={k} className={view === k ? "on" : ""} aria-pressed={view === k} onClick={() => setView(k)}>
             {l}
@@ -492,6 +494,15 @@ function Activity(p) {
         ))}
       </div>
       <div className="actbar">
+        <input
+          className="actsearch"
+          type="search"
+          inputMode="search"
+          placeholder="Search coffee or groceries"
+          aria-label="Search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
         <select
           className="actsort actmonth"
           value={showAll ? "all" : month}
@@ -512,15 +523,6 @@ function Activity(p) {
             </option>
           ))}
         </select>
-        <input
-          className="actsearch"
-          type="search"
-          inputMode="search"
-          placeholder="Search"
-          aria-label="Search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
         <select className="actsort" value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="Sort">
           <option value="date">Newest</option>
           <option value="amount">Largest</option>
@@ -530,8 +532,8 @@ function Activity(p) {
         listCard(
           dayGroups(spendList, (t) => t.amount),
           "spend",
-          !excludedSpend.length && emptyMsg("\u{1F9FE}", "Nothing spent" + inMonth + " yet.", q2 ? "Try a different search." : "Card spending shows up here once your bank syncs."),
-          xferSection(excludedSpend, "Transfers (not spending)", "xfer-spend"),
+          !excludedSpend.length && emptyMsg("cart", q2 ? "Nothing matches that search." : "Nothing spent" + inMonth + " yet.", q2 ? "Try a different search." : "Card spending shows up here once your bank syncs."),
+          xferSection(excludedSpend, "Transfers left out", "xfer-spend"),
         )}
       {view === "income" && (
         <div>
@@ -547,29 +549,28 @@ function Activity(p) {
           {listCard(
             dayGroups(incomeList, (e) => e.amount),
             "income",
-            !excludedIncome.length && emptyMsg("\u{1F4B5}", "No deposits" + inMonth + ".", "Tap + to log cash because card deposits sync from your bank."),
-            xferSection(excludedIncome, "Transfers (not income)", "xfer-income"),
+            !excludedIncome.length && emptyMsg("down", "No deposits" + inMonth + ".", "Tap Cash to log money you were handed."),
+            xferSection(excludedIncome, "Transfers left out", "xfer-income"),
           )}
         </div>
       )}
       {view === "save" && (
         <div>
           <div className="planline">
-            <span className="pl-name">In savings now</span>
+            <span className="pl-name">Your stash</span>
             <span className="pl-amt">{fmt0(p.savedTotal)}</span>
           </div>
           {(p.savingsFeed || []).some((r) => showAll || C.monthOf(r.date) === month) && (
-            <section className="card actlist">
+            <section>
               <div className="dayhead">
                 <span>From your bank</span>
               </div>
+              <div className="g actlist">
               {(p.savingsFeed || [])
                 .filter((r) => showAll || C.monthOf(r.date) === month)
                 .map((r) => (
                   <div key={"sfr-" + r.id} className="actrow">
-                    <span className="ar-ic" aria-hidden="true">
-                      {"⬆"}
-                    </span>
+                    <IconChip kind="stash" icon="tuck" />
                     <span className="ar-main">
                       <span className="ar-name">{r.label}</span>
                       <span className="ar-sub">{shortDate(r.date)}</span>
@@ -577,13 +578,14 @@ function Activity(p) {
                     <span className="ar-amt pos">+{money(r.cents)}</span>
                   </div>
                 ))}
+              </div>
             </section>
           )}
           {listCard(
             dayGroups(saveList, (t) => t.amount),
             "save",
             !(p.savingsFeed || []).some((r) => showAll || C.monthOf(r.date) === month) &&
-              emptyMsg("\u{1F9EF}", "Nothing set aside" + inMonth + ".", "Savings from your connected accounts show up here."),
+              emptyMsg("tuck", "Nothing stashed" + inMonth + ".", "Savings from your connected accounts show up here."),
           )}
         </div>
       )}

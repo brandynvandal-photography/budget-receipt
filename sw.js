@@ -2,7 +2,7 @@
  * HTML is network-first (deploys land immediately when online, cache when
  * offline); static assets are cache-first. Cross-origin requests (the GitHub
  * sync) are never intercepted. */
-const VERSION = "stash-v1";
+const VERSION = "stash-v2";
 const ASSETS = [
   "./",
   "./index.html",

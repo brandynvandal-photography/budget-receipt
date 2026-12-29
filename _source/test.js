@@ -17,6 +17,8 @@ const load = (rel) => vm.runInThisContext(fs.readFileSync(path.join(__dirname, r
   "src/receipt.js",
   "src/tests/receipt-tests.js",
   "src/tests/browsertests.js",
+  "src/insights.js",
+  "src/tests/insight-tests.js",
   "src/tests/cloud-tests.js", // async, node only (not part of the in-app self-check)
 ].forEach(load);
 
@@ -27,6 +29,7 @@ const suites = [
   ["money math", G.runBudgetTests(G.BudgetCore, seed)],
   ["receipt parser", G.runReceiptTests(G.BudgetReceipt, seed.categories)],
   ["sync merge", G.runSyncTests(G.BudgetSync)],
+  ["insights", G.runInsightTests(G.BudgetInsights, G.BudgetCore)],
   ["device sync", await G.runCloudTests(G.BudgetSync)],
 ];
 

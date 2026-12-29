@@ -37,7 +37,18 @@ function Main({
     if (!root) return;
     const s = Math.min(1.3, Math.max(1, +settings.uiScale || 1));
     root.style.zoom = s === 1 ? "" : String(s);
+    root.style.setProperty("--ui", s);
+    // media queries can't see zoom, so the CSS reads the room that is left:
+    // data-fit is "" / "s" under 360px / "s xs" under 310px
+    const fit = () => {
+      const w = window.innerWidth / s;
+      root.dataset.fit = w < 310 ? "s xs" : w < 360 ? "s" : "";
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
   }, [settings.uiScale]);
+  useEffect(() => applyTheme(settings.theme), [settings.theme]);
   const incomeRaw = data.income;
   const txnsRaw = data.txns;
   // bank-truth mode: once accounts are connected (sfMap exists), spending
@@ -162,6 +173,17 @@ function Main({
   const [sfBal, setSfBal] = useState(null);
   const [actView, setActView] = useState("spend");
   const [undoItem, setUndoItem] = useState(null);
+  const [asking, setAsking] = useState(false); // the "Stash or spend?" sheet
+  const [note, setNote] = useState(null); // { msg, undo? } a short confirmation
+  // what Activity opens on when another screen sends you there
+  const [actFind, setActFind] = useState({ q: "", all: false });
+  const [stashKey, setStashKey] = useState(0);
+  const say = (msg, undo) => setNote({ msg, undo });
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), note.undo ? 5000 : 2800);
+    return () => clearTimeout(t);
+  }, [note]);
   const [bulkPrompt, setBulkPrompt] = useState(null);
   useEffect(() => {
     if (!undoItem) return;
@@ -394,20 +416,21 @@ function Main({
       .catch(done);
   }, []);
   // Swipe side-to-side anywhere on a screen to move between the four tabs
-  // (Home ⇄ Activity ⇄ Trends ⇄ Settings). Deliberately conservative so it
+  // (Home ⇄ Map ⇄ Activity ⇄ Stash). Deliberately conservative so it
   // never fights something else that owns horizontal touch: starts within
   // 28px of a screen edge are left to iOS back/forward gestures, and touches
   // that begin inside inputs, sheets, or any horizontally-swiping widget
   // (bubble Swiper, row swipe-to-delete, pickers) are ignored. Fires only on
   // a quick, clearly-horizontal flick — scrolling wins every tie.
+  const goTabRef = useRef(null);
   const swipeTabRef = useRef(tab);
   useEffect(() => {
     swipeTabRef.current = tab;
   }, [tab]);
   useEffect(() => {
-    const order = ["home", "activity", "trends", "settings"];
+    const order = ["home", "trends", "activity", "settings"];
     const skip =
-      "input,textarea,select,.swiper,.swipe-track,.swipe-wrap,.sheet,.billprompt-scrim,.lockgate,.bank-pick-grid,.fan,.actbar";
+      "input,textarea,select,.swipe-wrap,.sheet,.sheet-bg,.lockgate,.bank-pick-grid,.actbar";
     let sx = 0,
       sy = 0,
       t0 = 0,
@@ -436,7 +459,7 @@ function Main({
       const next = order[i + (dx < 0 ? 1 : -1)];
       if (next) {
         buzz(6);
-        setTab(next);
+        goTabRef.current(next);
       }
     };
     window.addEventListener("touchstart", onStart, {
@@ -2107,6 +2130,12 @@ function Main({
   // once it stops, and a goal shouldn't change how much runway you actually
   // have. The verdict engine keeps its own goal-aware logic separately.)
   const runway = burn > 0 ? totalCushion / burn : totalCushion > 0 ? Infinity : 0;
+  // The one set of numbers Home, the ask sheet and the Map all read.
+  const src = useMemo(
+    () => ({ today: TODAY, txns, income, settings, categories, availableNow, savedTotal, totalCushion, burn }),
+    [txns, income, settings, categories, availableNow, savedTotal, totalCushion, burn],
+  );
+  const now = useMemo(() => I.now(src), [src]);
   const suggestions = useMemo(() => {
     const months3 = C.trailingMonths(statsMonths, asOf, 3);
     const weights = {};
@@ -2175,6 +2204,7 @@ function Main({
   const addTxn = (t) => {
     const cents = C.parseDollars(t.amount);
     if (cents == null || !t.date) return false;
+    const id = "t" + Date.now() + Math.floor(Math.random() * 1e4);
     setData((d) => ({
       ...d,
       merchantMap: learn(
@@ -2187,7 +2217,7 @@ function Main({
       txns: [
         ...d.txns,
         {
-          id: "t" + Date.now() + Math.floor(Math.random() * 1e4),
+          id,
           date: t.date,
           amount: cents,
           categoryId: t.categoryId || null,
@@ -2197,7 +2227,7 @@ function Main({
         },
       ],
     }));
-    return true;
+    return id;
   };
   const addBatch = (rows, dateISO) => {
     setData((d) => {
@@ -2263,10 +2293,10 @@ function Main({
   // erased and kept re-erasing the ledger through sync. mergeData scrubs
   // them; stamped ones (all new deletes) are honored forever.
   const stone = (id) => id + "@" + Date.now();
-  const deleteTxn = (txnId) => {
+  const deleteTxn = (txnId, quiet) => {
     const entry = txns.find((t) => t.id === txnId) || txnsRaw.find((t) => t.id === txnId);
     const tomb = stone(txnId);
-    if (entry) {
+    if (entry && !quiet) {
       setBulkPrompt(null);
       setUndoItem({
         kind: "txn",
@@ -2591,6 +2621,31 @@ function Main({
     }));
     return true;
   };
+  // Set money aside. The app can't move money, so with a bank connected the
+  // confirmation says what is left to do there.
+  const stashIt = (cents) => {
+    const sc = categories.find((c) => c.class === "SAVING");
+    const id = addTxn({ date: TODAY, merchant: "Stashed", amount: (cents / 100).toFixed(2), categoryId: sc ? sc.id : null });
+    if (!id) return;
+    buzz([8, 30, 8]);
+    say(bankTruth ? "Now move " + moneyTight(cents) + " in your bank app." : moneyTight(cents) + " stashed.", () => deleteTxn(id, true));
+  };
+  // Open Activity on one part of the map: { key, name } over { start, end }.
+  const find = (part, period) => {
+    const m = C.monthOf(period.start);
+    setActView(part.key === "_stash" ? "save" : "spend");
+    setActFind({ q: part.key === "_stash" ? "" : part.name, all: C.monthOf(I.addDays(period.end, -1)) !== m, back: month });
+    setMonth(m);
+    setTab("activity");
+  };
+  const goTab = (id) => {
+    if (actFind.back) setMonth(actFind.back); // the search from the map ends here
+    if (id === "activity" || actFind.back) setActFind({ q: "", all: false });
+    if (id === tab) window.scrollTo({ top: 0, behavior: prefersReduced() ? "auto" : "smooth" });
+    if (id === "settings" && tab === "settings") setStashKey((k) => k + 1); // back to its front page
+    setTab(id);
+  };
+  goTabRef.current = goTab;
   const shared = {
     categories,
     catById,
@@ -2617,17 +2672,30 @@ function Main({
     uncat,
     unassigned,
     suggestions,
-    setTab,
+    setTab: goTab,
     recategorize,
     adjustFund,
     rev,
+    now,
+    src,
+    find,
+    stashIt,
+    say,
+    openAsk: () => setAsking(true),
   };
+  // Tab ids are older than their labels: "trends" is Map, "settings" is Stash.
   const TABS = [
     ["home", tr("nav_home"), "home"],
-    ["activity", tr("nav_activity"), "activity"],
-    ["trends", tr("nav_trends"), "trends"],
-    ["settings", tr("nav_settings"), "settings"],
+    ["trends", tr("nav_map"), "map"],
+    null,
+    ["activity", tr("nav_activity"), "list"],
+    ["settings", tr("nav_stash"), "tuck"],
   ];
+  const openAdd = (kind) => {
+    setSheetInit(null);
+    setSheetKind(kind || "income");
+    setSheetOpen(true);
+  };
   // Retired tabs (Budget, Funds) from old links/state land on Home.
   const effTab = simpleMode && (tab === "budget" || tab === "funds") ? "home" : tab;
   if (locked && lockRec && lockRec.enabled)
@@ -2667,33 +2735,15 @@ function Main({
     );
   return (
     <div className="shell">
-      <header className={"top" + (effTab === "home" ? "" : " compact")}>
-        <LogoMark compact={effTab !== "home"} />
-      </header>
-      {month !== CURRENT_MONTH && effTab === "trends" && (
-        <button className="backnow" onClick={() => setMonth(CURRENT_MONTH)}>
-          {"Viewing "}
-          {monthLabel(month)}
-          {" \xB7 back to "}
-          {monthLabel(CURRENT_MONTH)}
-          {" \u2192"}
-        </button>
+      {effTab === "home" && (
+        <header className="top">
+          <LogoMark />
+          <AddCash openSheet={openAdd} />
+        </header>
       )}
       <div key={effTab} className="tab-pane">
         {effTab === "home" && (
-            <SimpleHome
-              {...shared}
-              {...{
-                setSetting,
-                addTxn,
-                addIncome,
-                openAdd: (init) => {
-                  setSheetInit(init);
-                  setSheetKind("spend");
-                  setSheetOpen(true);
-                },
-              }}
-            />
+          <SimpleHome {...shared} setSetting={setSetting} />
         )}
         {effTab === "activity" && (
           <Activity
@@ -2715,14 +2765,16 @@ function Main({
             }}
             view={actView}
             setView={setActView}
-            openAdd={() => setSheetOpen(true)}
+            openAdd={openAdd}
+            find={actFind}
           />
         )}
-        {effTab === "trends" && <Trends {...shared} sfHist={data.sfHist || {}} />}
+        {effTab === "trends" && <MoneyMap {...shared} />}
         {effTab === "settings" && (
           <Settings
+            key={stashKey}
             {...shared}
-            simpleMode={simpleMode}
+            src={src}
             data={data}
             {...{
               setSetting,
@@ -2748,12 +2800,11 @@ function Main({
           />
         )}
       </div>
-      {(effTab === "home" || effTab === "budget" || effTab === "activity") && (
-        <Fab
-          openSheet={(k) => {
-            setSheetKind(k);
-            setSheetOpen(true);
-          }}
+      {asking && (
+        <AskSheet
+          {...{ now, settings, categories, catById, src, savedTotal, totalCushion, addTxn, stashIt, say }}
+          setTab={goTab}
+          close={() => setAsking(false)}
         />
       )}
       {sheetOpen && (
@@ -2817,21 +2868,48 @@ function Main({
           </button>
         </div>
       )}
-      <nav className="tabbar" aria-label="Main">
-        <div className="tabbar-inner">
-          {TABS.map(([id, label, ic]) => (
+      {!undoItem && !bulkPrompt && note && (
+        <div className="undo-toast" role="status">
+          <span className="undo-msg full-text">{note.msg}</span>
+          {note.undo && (
             <button
-              key={id}
-              className={"tb" + (effTab === id ? " on" : "")}
-              aria-current={effTab === id ? "page" : void 0}
-              onClick={() => setTab(id)}
+              className="undo-btn"
+              onClick={() => {
+                note.undo();
+                setNote(null);
+              }}
             >
-              <span className="tb-ic">{ICONS[ic] ? ICONS[ic](effTab === id) : ic}</span>
-              <span className="tb-label">{label}</span>
-              {id === "activity" && uncat !== 0 && !simpleMode ? <span className="dot" /> : null}
+              Undo
             </button>
-          ))}
+          )}
         </div>
+      )}
+      <nav className="tabbar" aria-label="Main">
+        {TABS.map((t) =>
+          t ? (
+            <button
+              key={t[0]}
+              className={"tb" + (effTab === t[0] ? " on" : "")}
+              aria-current={effTab === t[0] ? "page" : void 0}
+              onClick={() => goTab(t[0])}
+            >
+              <Icon d={t[2]} size={24} />
+              <span className="tb-label">{t[1]}</span>
+            </button>
+          ) : (
+            <button
+              key="ask"
+              className="go"
+              aria-label="Stash or spend?"
+              onClick={() => {
+                buzz(8);
+                setAsking(true);
+              }}
+            >
+              <PocketMark size={36} fill="#fff" />
+            </button>
+          ),
+        )}
       </nav>
     </div>
   );

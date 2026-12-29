@@ -1,3 +1,35 @@
+// The stash over time, from the entries that built it.
+function SavingsLine({ src }) {
+  const pts = useMemo(() => I.stashLine(src), [src]);
+  if (pts.length < 2) return null;
+  const W = 320,
+    H = 92,
+    P = 6;
+  const vs = pts.map((x) => x.v),
+    mn = Math.min(...vs),
+    span = Math.max(1, Math.max(...vs) - mn);
+  const all = Math.max(1, I.dayDiff(pts[0].d, pts[pts.length - 1].d));
+  const xy = pts.map((x) => [P + (I.dayDiff(pts[0].d, x.d) * (W - 2 * P)) / all, H - P - ((x.v - mn) / span) * (H - 2 * P)]);
+  const line = xy.map((a) => a[0].toFixed(1) + " " + a[1].toFixed(1)).join("L");
+  const first = pts[0],
+    last = pts[pts.length - 1],
+    end = xy[xy.length - 1];
+  return (
+    <section className="g" style={{ marginTop: 16 }}>
+      <h2 className="card-h2">Your stash over time</h2>
+      <svg className="trendline" viewBox={"0 0 " + W + " " + H} role="img" aria-label={"From " + fmt0(first.v) + " to " + fmt0(last.v)}>
+        <path d={"M" + line + "L" + end[0] + " " + H + "L" + P + " " + H + "Z"} fill="rgb(var(--stash) / .25)" />
+        <path d={"M" + line} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+        <circle cx={end[0]} cy={end[1]} r="5" fill="rgb(var(--coin))" stroke="var(--sheet)" strokeWidth="2" />
+      </svg>
+      <p className="hint">
+        It was {fmt0(first.v)} on {shortDay(first.d)} and is {fmt0(last.v)} now.
+      </p>
+    </section>
+  );
+}
+/* ---- The Stash tab: what is set aside, one more thing to do about it, and
+   every setting below. (Its tab id is still "settings".) ---- */
 function Settings(p) {
   // Reconnect deep-link: open the bank panels so the flow lands ready.
   const [reconnOpen] = useState(() => {
@@ -7,7 +39,7 @@ function Settings(p) {
       return false;
     }
   });
-  // Home's "Make answers real" card lands on the right group (stash.open = plan | bills | banks | privacy).
+  // Other screens land on the right page (stash.open = plan | savings | safety | bills | banks | privacy).
   const [openGroup] = useState(() => {
     try {
       const g = localStorage.getItem("stash.open") || "";
@@ -32,6 +64,10 @@ function Settings(p) {
     sfMap,
     setSfRole,
     disconnectBank,
+    savedTotal,
+    burn,
+    now,
+    stashIt,
   } = p;
   const [check, setCheck] = useState(null);
   const [importErr, setImportErr] = useState(false);
@@ -70,26 +106,17 @@ function Settings(p) {
     if (cents != null) setSetting(key, cents);
   };
   const runCheck = () => {
-    const a = window.runBudgetTests(C, window.BudgetTestSeed || SEED);
-    const b = window.runReceiptTests
-      ? window.runReceiptTests(window.BudgetReceipt, (window.BudgetTestSeed || SEED).categories)
-      : {
-          pass: 0,
-          fail: 0,
-          log: [],
-        };
-    const s =
-      window.runSyncTests && window.BudgetSync
-        ? window.runSyncTests(window.BudgetSync)
-        : {
-            pass: 0,
-            fail: 0,
-            log: [],
-          };
+    const seed = window.BudgetTestSeed || SEED;
+    const runs = [
+      window.runBudgetTests(C, seed),
+      window.runReceiptTests && window.runReceiptTests(window.BudgetReceipt, seed.categories),
+      window.runSyncTests && window.BudgetSync && window.runSyncTests(window.BudgetSync),
+      window.runInsightTests && window.runInsightTests(I, C),
+    ].filter(Boolean);
     setCheck({
-      pass: a.pass + b.pass + s.pass,
-      fail: a.fail + b.fail + s.fail,
-      log: a.log.concat(b.log, s.log),
+      pass: runs.reduce((n, x) => n + x.pass, 0),
+      fail: runs.reduce((n, x) => n + x.fail, 0),
+      log: [].concat(...runs.map((x) => x.log)),
     });
   };
   const PERIODS = {
@@ -128,7 +155,7 @@ function Settings(p) {
   // One level: a list of rows; each opens its own page with a back button.
   // stash.open / stash.reconnect deep links (Home checklist, Reconnect) land
   // straight on the right page.
-  const LINK_TO_PAGE = { plan: "income", bills: "bills", banks: "banks", privacy: "lock" };
+  const LINK_TO_PAGE = { plan: "income", savings: "savings", safety: "safety", bills: "bills", banks: "banks", privacy: "lock" };
   const [page, setPageRaw] = useState(() => (reconnOpen ? "banks" : LINK_TO_PAGE[openGroup] || null));
   const setPage = (pg) => {
     setPageRaw(pg);
@@ -156,23 +183,18 @@ function Settings(p) {
       : "Not synced from this device yet";
   const PAGES = {
     income: {
-      title: "Income",
+      title: "Income & payday",
       cap:
         (settings.incomeMode || "paycheck") === "freelance"
           ? "freelance · paced by your bank"
-          : (settings.monthlyIncome || 0) > 0
-            ? (pay.amount || 0) > 0
-              ? money(pay.amount) +
-                " " +
-                SCHED_LABEL[paySched] +
-                " \xB7 " +
-                fmt0(settings.monthlyIncome) +
-                "/mo"
-              : fmt0(settings.monthlyIncome) + "/mo take-home"
-            : "off",
+          : (pay.amount || 0) > 0
+            ? money(pay.amount) + " " + SCHED_LABEL[paySched]
+            : (settings.monthlyIncome || 0) > 0
+              ? fmt0(settings.monthlyIncome) + "/mo"
+              : "off",
     },
     savings: {
-      title: "Savings",
+      title: "Savings plan",
       cap:
         (settings.monthlySavings || 0) > 0
           ? fmt0(settings.monthlySavings) +
@@ -181,17 +203,17 @@ function Settings(p) {
           : "off",
     },
     safety: {
-      title: "Safety net & floor",
+      title: "Floor & safety net",
       cap:
-        (settings.bankAnchor ? money(settings.bankAnchor.cents) + " in the bank \xB7 " : "") +
+        ((settings.balanceFloor || 0) > 0 ? fmt0(settings.balanceFloor) + " floor · " : "") +
         settings.targetRunway +
-        "-mo goal",
+        "-month goal",
     },
     bills: {
-      title: "Bills & upcoming",
+      title: "Bills",
       cap: (settings.commitments || []).length
-        ? settings.commitments.length + " item" + (settings.commitments.length === 1 ? "" : "s")
-        : "auto",
+        ? settings.commitments.length + " bill" + (settings.commitments.length === 1 ? "" : "s")
+        : "found for you",
     },
     banks: {
       title: tr("set_banks"),
@@ -203,11 +225,10 @@ function Settings(p) {
     lock: { title: "App lock", cap: settings.lock && settings.lock.enabled ? "On · 6-digit PIN" : "Off" },
     data: { title: "Backup & your data", cap: "export · import · start over" },
     display: {
-      title: "Language & text size",
+      title: "Appearance & language",
       cap:
-        (settings.lang && settings.lang !== "system" ? LANG_NAMES[settings.lang] : "System language") +
-        " · " +
-        ({ 1.15: "large text", 1.3: "largest text" }[settings.uiScale] || "default text"),
+        ({ light: "Light", dark: "Dark" }[settings.theme] || "Matches your phone") +
+        ({ 1.15: " · large text", 1.3: " · largest text" }[settings.uiScale] || ""),
     },
     about: { title: "About & self-check", cap: "build " + BUILD_ID },
   };
@@ -220,16 +241,63 @@ function Settings(p) {
   const storageWarning = (STORE.corrupted || STORE.saveFailed) && (
     <div className="footnote">
       {STORE.corrupted
-        ? "⚠ The last save was unreadable but a backup copy was kept."
-        : "⚠ Saving to this browser failed so export a backup to keep your data."}
+        ? "The last save was unreadable but a backup copy was kept."
+        : "Saving to this browser failed so export a backup to keep your data."}
+    </div>
+  );
+  // ---- front page: the stash itself ----
+  const goal = settings.savingsGoal || 0,
+    left = Math.max(0, goal - savedTotal);
+  const days = I.covers(savedTotal, burn);
+  const more = Math.min(2500, now.safe);
+  const front = (
+    <div>
+      <h1 className="screen-title">Your stash</h1>
+      <button type="button" className="hero" onClick={() => setPage("savings")} aria-label={"Set aside " + fmt0(savedTotal) + " and change your goal"}>
+        <Wave level={goal > 0 ? savedTotal / goal : savedTotal > 0 ? 0.35 : 0.06} />
+        <span className="t">
+          Set aside
+          <BigMoney cents={savedTotal} />
+          <span className="hero-note">{goal > 0 ? (left > 0 ? "of your " + fmt0(goal) + " goal" : "and past your " + fmt0(goal) + " goal") : "Tap to set a goal"}</span>
+        </span>
+      </button>
+      <div className="kpis" role="group" aria-label="Your stash numbers">
+        <Kpi
+          kind="need"
+          icon="star"
+          label={goal > 0 ? "To go" : "Goal"}
+          value={goal > 0 ? (left > 0 ? fmt0(left) : "Done") : "Set one"}
+          onClick={() => setPage("savings")}
+        />
+        <Kpi
+          kind="bill"
+          icon="shield"
+          label="Covers"
+          value={days == null ? "—" : days >= 60 ? (days / 30).toFixed(1) + " mo" : days + (days === 1 ? " day" : " days")}
+          onClick={() => setPage("safety")}
+        />
+      </div>
+      {more >= 500 ? (
+        <button type="button" className="ask" onClick={() => stashIt(more)}>
+          <PocketMark size={36} fill="var(--on-accent)" />
+          Stash {fmt0(more)}
+          <i>+</i>
+        </button>
+      ) : (
+        !now.empty && <p className="fine">Nothing extra fits before {horizonEnd(now)}.</p>
+      )}
+      <SavingsLine src={p.src} />
     </div>
   );
   if (!page || !PAGES[page])
     return (
       <div>
-        <h2 className="screen-title">Settings</h2>
+        {front}
+        <div className="head" style={{ marginBottom: 2 }}>
+          <h2>Settings</h2>
+        </div>
         {GROUPS.map(([g, keys]) => (
-          <section key={g} className="card setgroup" aria-labelledby={"sg-" + keys[0]}>
+          <section key={g} className="g setgroup" aria-labelledby={"sg-" + keys[0]}>
             <h3 className="setgroup-h" id={"sg-" + keys[0]}>
               {g}
             </h3>
@@ -252,23 +320,23 @@ function Settings(p) {
   return (
     <div>
       <button className="backlink" onClick={() => setPage(null)}>
-        <span aria-hidden="true">‹</span> Settings
+        <span aria-hidden="true">‹</span> Back
       </button>
-      <h2 className="screen-title">{PAGES[page].title}</h2>
+      <h1 className="screen-title">{PAGES[page].title}</h1>
       {page === "income" && (
         <section className="card setpage">
           <div className="field">
             <label>
-              How money comes in<span className="f-sub">sets what Home paces against</span>
+              How money comes in<span className="f-sub">This sets how Home paces your money.</span>
             </label>
             <select
               className="statepick"
               value={settings.incomeMode || "paycheck"}
               onChange={(e) => setSetting("incomeMode", e.target.value)}
             >
-              <option value="paycheck">Regular paycheck</option>
-              <option value="hourly">Hourly · checks vary</option>
-              <option value="freelance">Freelance · no payday</option>
+              <option value="paycheck">Paycheck</option>
+              <option value="hourly">Hourly</option>
+              <option value="freelance">Freelance</option>
             </select>
           </div>
           {(settings.incomeMode || "paycheck") === "freelance" && (
@@ -324,7 +392,7 @@ function Settings(p) {
           {(settings.incomeMode || "paycheck") !== "freelance" && (
             <div className="field">
               <label>
-                Next payday<span className="f-sub">powers “left until payday” on the home screen</span>
+                Next payday<span className="f-sub">Every answer paces to this day.</span>
               </label>
               <input
                 type="date"
@@ -356,7 +424,7 @@ function Settings(p) {
         <section className="card setpage">
           <div className="field">
             <label>
-              Amount per month<span className="f-sub">set aside on the 1st before anything else</span>
+              Amount per month<span className="f-sub">This is stashed on the 1st of each month.</span>
             </label>
             <MoneyInput
               key={"ms" + rev}
@@ -372,7 +440,7 @@ function Settings(p) {
           </div>
           <div className="field">
             <label>
-              Savings goal<span className="f-sub">shows progress on the Saved up tile</span>
+              Savings goal<span className="f-sub">The water line fills toward this.</span>
             </label>
             <MoneyInput
               key={"sg" + rev}
@@ -387,7 +455,7 @@ function Settings(p) {
           <div className="field">
             <label>
               Savings starting point
-              <span className="f-sub">{`what's in savings before any "set aside" entries`}</span>
+              <span className="f-sub">What you had saved before using the app.</span>
             </label>
             <MoneyInput
               key={"ss" + rev}
@@ -397,7 +465,7 @@ function Settings(p) {
           </div>
           <div className="field">
             <label>
-              Keep at least<span className="f-sub">answers never let your bank balance drop below this</span>
+              Your floor<span className="f-sub">Answers keep your bank above this.</span>
             </label>
             <MoneyInput
               key={"bf" + rev}
@@ -407,7 +475,7 @@ function Settings(p) {
           </div>
           <div className="field">
             <label>
-              Goal<span className="f-sub">months it should cover</span>
+              Safety net goal<span className="f-sub">How many months your safety net should cover.</span>
             </label>
             <input
               key={"tr" + rev}
@@ -582,8 +650,7 @@ function Settings(p) {
                 marginTop: 10,
               }}
             >
-              <span className="v-ic">✕</span>
-              <span>
+                            <span>
                 <b>Couldn't read that file</b>
                 <span className="v-sub">It isn't a valid backup and your data is untouched.</span>
               </span>
@@ -593,6 +660,14 @@ function Settings(p) {
       )}
       {page === "display" && (
         <section className="card setpage">
+          <div className="lock-row" style={{ marginTop: 0, marginBottom: 10 }}>
+            <span>Appearance</span>
+            <select value={settings.theme || "system"} onChange={(e) => setSetting("theme", e.target.value)} aria-label="Appearance">
+              <option value="system">Match my phone</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </div>
           <div
             className="lock-row"
             style={{
@@ -600,14 +675,7 @@ function Settings(p) {
               marginBottom: 10,
             }}
           >
-            <span
-              style={{
-                fontSize: "var(--t-body)",
-                fontWeight: 700,
-                letterSpacing: "-.01em",
-                color: "var(--ink)",
-              }}
-            >
+            <span>
               {tr("set_language")}
             </span>
             <select
@@ -639,14 +707,7 @@ function Settings(p) {
               marginBottom: 10,
             }}
           >
-            <span
-              style={{
-                fontSize: "var(--t-body)",
-                fontWeight: 700,
-                letterSpacing: "-.01em",
-                color: "var(--ink)",
-              }}
-            >
+            <span>
               Text size
             </span>
             <select
@@ -731,15 +792,14 @@ function Settings(p) {
               <div className="selfcheck">
                 {check.fail === 0 ? (
                   <span className="tag ok">
-                    {"\u2713 All "}
+                    {"All "}
                     {check.pass}
                     {" checks passed"}
                   </span>
                 ) : (
                   <span>
                     <span className="tag over">
-                      {"\u2715 "}
-                      {check.fail}
+                                            {check.fail}
                       {" failed"}
                     </span>
                     <div className="fails">
