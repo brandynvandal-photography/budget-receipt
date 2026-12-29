@@ -99,7 +99,7 @@ section{padding:64px 0}
 @keyframes out{from{transform:translateY(8px)}to{transform:translateY(-17px)}}
 @keyframes in{from{transform:translateY(-22px)}to{transform:none}}
 @keyframes drop{from{transform:translateY(-30px)}to{transform:translateY(7px)}}
-.g60{flex:60 1 0}.g40{flex:40 1 0}.g94{flex:94 1 0}.g78{flex:78 1 0}.g22{flex:22 1 0}
+.g60{flex:60 1 0}.g40{flex:40 1 0}.g94{flex:94 1 0}.g44{flex:44 1 0}.g56{flex:56 1 0}
 .c-stash{--c:var(--stash)}.c-spend{--c:var(--spend)}.c-bill{--c:var(--bill)}.c-need{--c:var(--need)}.c-floor{--c:var(--floor)}
 
 /* money blocks */

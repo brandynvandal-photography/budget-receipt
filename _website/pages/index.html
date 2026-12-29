@@ -4,7 +4,7 @@ description: Get a straight answer before you buy. In My Stash checks your bank 
 <div class="wrap hero">
   <div>
     <h1>Stash it or spend it?</h1>
-    <p class="lead">Get a straight answer before you buy. It comes from your real bank balance and your next payday.</p>
+    <p class="lead">Get a straight answer before you buy. It comes from your real bank balance and your own spending.</p>
     <div class="row">
       <a class="btn" href="https://apps.apple.com/us/app/in-my-stash/id6798956967">Get it on the App Store</a>
       <a class="btn soft" href="https://app.inmystash.com">Open the web app</a>
@@ -16,10 +16,10 @@ description: Get a straight answer before you buy. In My Stash checks your bank 
     </ul>
   </div>
   <div class="stage">
-    <div class="phone"><img src="/img/home.webp" width="720" height="1564" alt="The In My Stash home screen shows $741 free to spend until Nov 21"></div>
+    <div class="phone"><img src="/img/home.webp" width="720" height="1564" alt="The In My Stash home screen shows $572 free to spend until Nov 21"></div>
     <div class="pills">
       <span class="pill c-stash"><i class="dot">{{i:bag}}</i><span>Groceries for $45<b>Spend it.</b></span></span>
-      <span class="pill c-floor"><i class="dot">{{i:ticket}}</i><span>Concert for $160<b>It'll pinch.</b></span></span>
+      <span class="pill c-floor"><i class="dot">{{i:ticket}}</i><span>Concert for $320<b>It'll pinch.</b></span></span>
       <span class="pill c-spend"><i class="dot">{{i:phone}}</i><span>New phone for $700<b>Stash it.</b></span></span>
     </div>
     <p class="fine">Sample data shown.</p>
@@ -32,20 +32,20 @@ description: Get a straight answer before you buy. In My Stash checks your bank 
     <div class="two">
       <div>
         <h2>Try it.</h2>
-        <p class="lead">Say you have $741 free and payday is a week away.</p>
+        <p class="lead">Say you have $572 free and payday is a week away. Your bills and groceries are already set aside.</p>
         <div class="picks">
           <label for="a1"><i class="dot">{{i:bag}}</i>Groceries<b>$45</b></label>
-          <label for="a2"><i class="dot">{{i:ticket}}</i>Concert tickets<b>$160</b></label>
+          <label for="a2"><i class="dot">{{i:ticket}}</i>Concert tickets<b>$320</b></label>
           <label for="a3"><i class="dot">{{i:phone}}</i>A new phone<b>$700</b></label>
         </div>
       </div>
       <div>
-        <div class="ans r1">{{mark:104}}<h3>Spend it.</h3><p>You keep $696 until payday or $99 a day.</p>
-          <div class="split"><div class="c-stash g94">Left<br>$696</div><div class="c-spend">This<br>$45</div></div><p class="fine">You could go up to $516 for food and still be fine.</p></div>
-        <div class="ans r2">{{mark:104}}<h3>It'll pinch.</h3><p>That's a big bite for a want at 22% of what's free until payday.</p>
-          <div class="split"><div class="c-stash g78">Left<br>$581</div><div class="c-spend g22">This<br>$160</div></div><p class="fine">$139 or less gets a yes for fun.</p></div>
-        <div class="ans r3">{{mark:104}}<h3>Stash it.</h3><p>At your usual $32 a day you'd be $184 short at payday.</p>
-          <div class="split"><div class="c-stash">Left<br>$41</div><div class="c-spend g94">This<br>$700</div></div><p class="fine">$179 or less gets a yes.</p></div>
+        <div class="ans r1">{{mark:104}}<h3>Spend it.</h3><p>What's left has always lasted to payday.</p>
+          <div class="split"><div class="c-stash g94">Left<br>$572</div><div class="c-spend">This<br>$45</div></div><p class="fine">You could go up to $394 for food and still be fine.</p></div>
+        <div class="ans r2">{{mark:104}}<h3>It'll pinch.</h3><p>What's left lasted to payday only 5 times out of 10.</p>
+          <div class="split"><div class="c-stash g44">Left<br>$252</div><div class="c-spend g56">This<br>$320</div></div><p class="fine">$284 or less gets a yes for fun.</p></div>
+        <div class="ans r3">{{mark:104}}<h3>Stash it.</h3><p>This takes $128 out of your money for basics like groceries and transportation.</p>
+          <div class="split"><div class="c-stash g44">Free<br>$572</div><div class="c-spend g56">This<br>$700</div></div><p class="fine">$284 or less gets a yes.</p></div>
       </div>
     </div>
   </div>
@@ -58,7 +58,7 @@ description: Get a straight answer before you buy. In My Stash checks your bank 
     <p class="lead">One paycheck becomes a map. Bigger blocks mean more money.</p>
     <div class="blocks">
       <div class="c-stash"><b>Free</b><span>This is yours to spend or stash.</span></div>
-      <div class="c-bill"><b>Bills</b><span>These are held until they're paid.</span></div>
+      <div class="c-bill"><b>Bills and basics</b><span>These are set aside first.</span></div>
       <div class="c-floor"><b>Floor</b><span>This is the amount you never touch.</span></div>
       <div class="c-need"><b>Needs</b><span>Think groceries and gas.</span></div>
       <div class="c-spend"><b>Wants</b><span>Think coffee and concerts.</span></div>
@@ -83,7 +83,7 @@ description: Get a straight answer before you buy. In My Stash checks your bank 
     <div class="g c-stash"><h3>Lasts to</h3><span class="num">Payday</span><p>See if your money makes it to your next check.</p></div>
     <div class="g c-spend"><h3>Above usual</h3><span class="num">+$42</span><p>Spot what crept up and cap it with one tap.</p></div>
     <div class="g c-floor"><h3>Adds up to</h3><span class="num">$96/mo</span><p>Find the small buys that turn into big ones.</p></div>
-    <div class="g c-bill"><h3>Stash covers</h3><span class="num">15 days</span><p>Know how long your savings would carry you.</p></div>
+    <div class="g c-bill"><h3>Stash covers</h3><span class="num">12 days</span><p>Know how long your savings would carry you.</p></div>
   </div>
 </section>
 
