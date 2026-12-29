@@ -160,6 +160,18 @@ when the app is hidden with a change pending.
 - Records merge one by one. `settings` is taken whole from the side with the
   newer `settingsTs`, and other maps (roles, overrides) from the newer store.
 - Tests: `src/tests/cloud-tests.js` (node only) simulates several devices.
+- `settings.lock` (the PIN) belongs to one device. `BudgetLink.withLock` hides it from the merge and `setSetting("lock")`
+  doesn't bump `settingsTs`. It is still uploaded because builds before .58 read it from the synced copy.
+
+### Linking a device (`src/link.js`, `ui/09-link.jsx`)
+Two installs share a copy only when they share `settings.relayKeys`. "Show a code" locks those keys with a one-time code
+and leaves the package in the snapshot slot of a throwaway relay account. The code never leaves the screen: address and
+AES key are both derived from it. "Enter a code" opens it and `BudgetLink.join` builds the new store.
+- The first device's data wins. Only hand-typed entries come along: the same bank linked twice gives every row a new id.
+- Order in `EnterCode.join`: erase this device's old account (skipped when it was already linked, others may use it),
+  `STORE.replace`, install keys, reload. `STORE.replace` ignores later saves and reloads other tabs.
+- `settings.linked` is sticky in `mergeData`.
+- Tests: `src/tests/link-tests.js` (node only).
 - The relay lists zero banks -> the app purges bank rows. Never point it at an
   empty relay.
 

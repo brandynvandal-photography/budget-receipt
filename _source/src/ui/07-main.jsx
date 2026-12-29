@@ -9,6 +9,7 @@ function Main({
   setSyncCfg,
   syncInfo,
   runSync,
+  cloudSync,
   bootUnlocked,
 }) {
   const { settings, overrides, sinkingFunds } = data;
@@ -188,6 +189,14 @@ function Main({
   const [actFind, setActFind] = useState({ q: "", all: false });
   const [stashKey, setStashKey] = useState(0);
   const say = (msg, undo) => setNote({ msg, undo });
+  useEffect(() => {
+    if (locked) return;
+    try {
+      if (!localStorage.getItem("stash.linked.note")) return;
+      localStorage.removeItem("stash.linked.note");
+      say("This device is linked.");
+    } catch (e) {}
+  }, [locked]);
   useEffect(() => {
     if (!note) return;
     const t = setTimeout(() => setNote(null), note.undo ? 5000 : 2800);
@@ -2522,7 +2531,8 @@ function Main({
   const setSetting = (key, val) =>
     setData((d) => ({
       ...d,
-      settingsTs: Date.now(),
+      // the PIN is this device's own and never syncs, so it isn't a plan change
+      settingsTs: key === "lock" ? d.settingsTs : Date.now(),
       settings: {
         ...d.settings,
         [key]: val,
@@ -2727,7 +2737,7 @@ function Main({
         onForgot={eraseDevice}
       />
     );
-  if (!settings.onboarded) return <Onboarding settings={settings} setSetting={setSetting} setTab={setTab} />;
+  if (!settings.onboarded) return <Onboarding settings={settings} setSetting={setSetting} setTab={setTab} data={data} />;
   // Mandatory lock once a real bank (SimpleFIN/Plaid) is connected — the app
   // holds financial data, so it can't be opened without a PIN. Demo/mock
   // connections don't count. Escape is to remove the bank connection.
@@ -2739,6 +2749,7 @@ function Main({
       <LockRequired
         data={data}
         setSetting={setSetting}
+        linked={!!settings.linked}
         onRemoveBanks={() =>
           setSetting(
             "bankLinks",
@@ -2800,6 +2811,7 @@ function Main({
               setSyncCfg,
               syncInfo,
               runSync,
+              cloudSync,
               makeDiag,
             }}
             sfMap={data.sfMap || {}}

@@ -91,28 +91,33 @@ function App() {
     const st = cloud.current;
     const P = window.BankProviderRelay;
     const S = window.BudgetSync;
-    if (!bootRef.current || !P || !P.snapGet || !S || !S.cloudCycle) return;
-    if (!(window.__stashHasRelayId && window.__stashHasRelayId())) return;
+    if (!bootRef.current || !P || !P.snapGet || !S || !S.cloudCycle) return Promise.resolve();
+    sweepLinkDrop();
+    if (!(window.__stashHasRelayId && window.__stashHasRelayId())) return Promise.resolve();
     clearTimeout(st.timer);
     st.timer = 0;
     if (st.running) {
       st.again = true;
-      return;
+      return st.now;
     }
     st.running = true;
     st.lastAt = Date.now();
     const later = (ms) => {
       if (!st.timer) st.timer = setTimeout(cloudSync, ms);
     };
-    S.cloudCycle({
+    // The PIN belongs to this device (see link.js): hide it from the merge.
+    const bare = (d) => BL.withLock(d, null);
+    const myLock = () => ((dataRef.current || {}).settings || {}).lock;
+    return (st.now = S.cloudCycle({
       get: () =>
         P.snapGet().then((r) => {
           const d = r.text ? JSON.parse(r.text) : null;
           if (d && !validShape(d)) throw new Error("snapshot_unreadable");
-          return { data: d && (d.schemaVersion || 1) < SCHEMA_VERSION ? applyMigrations(d) : d, ts: r.ts };
+          return { data: bare(d && (d.schemaVersion || 1) < SCHEMA_VERSION ? applyMigrations(d) : d), ts: r.ts };
         }),
-      put: (d, ts) => P.snapPut(JSON.stringify(d), ts),
-      local: () => dataRef.current,
+      // sent along because app versions before .58 still take the PIN from here
+      put: (d, ts) => P.snapPut(JSON.stringify(BL.withLock(d, myLock())), ts),
+      local: () => bare(dataRef.current),
       apply: (merged) => {
         // Settings fields remount when data arrives, which would drop
         // half-typed text: wait until nobody is typing or in a sheet.
@@ -121,7 +126,7 @@ function App() {
         const base = dataRef.current;
         setDataRaw((prev) => {
           // an edit queued in this same instant isn't in base yet: merge it too
-          const next = !prev || prev === base ? merged : S.mergeData(prev, merged);
+          const next = BL.withLock(!prev || prev === base ? merged : S.mergeData(prev, merged), ((prev || base).settings || {}).lock);
           dataRef.current = next;
           clearTimeout(saveTimer.current); // it may hold the pre-merge store
           saveTimer.current = setTimeout(() => {
@@ -146,7 +151,7 @@ function App() {
           st.again = false;
           later(2e3);
         }
-      });
+      }));
   }, []);
   const cloudSeen = useRef(null);
   useEffect(() => {
@@ -272,6 +277,7 @@ function App() {
         setSyncCfg,
         syncInfo,
         runSync,
+        cloudSync,
         bootUnlocked,
       }}
     />

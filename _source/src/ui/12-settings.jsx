@@ -167,22 +167,22 @@ function Settings(p) {
     } catch (e) {}
   };
   const deviceSync = deviceSyncStatus();
-  const deviceSyncCap = !deviceSync.on
-    ? "starts when you connect a bank"
-    : deviceSync.err
+  const deviceSyncCap = deviceSync.err
     ? "problem syncing"
-    : deviceSync.at
-      ? "synced " + relTime(deviceSync.at)
-      : "automatic";
+    : !settings.linked
+      ? "not linked"
+      : deviceSync.at
+        ? "linked · synced " + relTime(deviceSync.at)
+        : "linked";
   const deviceSyncLine = !deviceSync.on
-    ? "Sync starts once this device connects a bank."
+    ? "Nothing is synced from this device yet."
     : deviceSync.err
     ? (/relay_unreachable|offline/.test(deviceSync.err)
         ? relayErrorText(deviceSync.err).replace(" bank service", " sync service")
         : relayErrorText(deviceSync.err, "The last sync failed.")
       ).replace(/\.$/, "") + (deviceSync.at ? " (last good sync " + relTime(deviceSync.at) + ")." : ".")
     : deviceSync.at
-      ? "Last synced " + relTime(deviceSync.at)
+      ? (settings.linked ? "Last synced " : "Encrypted copy saved ") + relTime(deviceSync.at)
       : "Not synced from this device yet";
   const PAGES = {
     income: {
@@ -563,18 +563,12 @@ function Settings(p) {
       )}
       {page === "sync" && (
         <section className="card setpage">
-          <div
-            className="hint"
-            style={{
-              marginTop: 0,
-            }}
-          >
-            Your devices sync in the background and the server only ever sees encrypted data.
-          </div>
+          <LinkDevices settings={settings} setSetting={setSetting} data={data} cloudSync={p.cloudSync} exportJSON={exportJSON} />
           <div className={"syncline" + (deviceSync.err ? " bad" : "")} role="status">
             <span className="sync-dot" aria-hidden="true" />
             <span className="sync-msg">{deviceSyncLine}</span>
           </div>
+          <p className="hint">Our server can't read your synced copy.</p>
         </section>
       )}
       {page === "lock" && (

@@ -1,4 +1,5 @@
-function Onboarding({ settings, setSetting, setTab }) {
+function Onboarding({ settings, setSetting, setTab, data }) {
+  const [linking, setLinking] = useState(false);
   const [step, setStep] = useState(0);
   const [floor, setFloor] = useState(centsToField(settings.balanceFloor));
   const pay0 = settings.paycheck || {};
@@ -92,6 +93,10 @@ function Onboarding({ settings, setSetting, setTab }) {
           <button className="btn primary" onClick={() => setStep(1)}>
             {tr("ob_getstarted")}
           </button>
+          <button className="btn quiet" onClick={() => setLinking(true)}>
+            I use it on another device
+          </button>
+          {linking && <EnterCode close={() => setLinking(false)} data={data} />}
         </div>
       </div>
     );

@@ -3,6 +3,7 @@ const { useState, useEffect, useMemo, useCallback, useRef, Component } = React;
 const C = window.BudgetCore;
 const I = window.BudgetInsights;
 const PL = window.BudgetPlaces;
+const BL = window.BudgetLink;
 const SEED = window.BudgetSeed;
 const STORE = window.BudgetStorage;
 const SCHEMA_VERSION = 13;
@@ -210,7 +211,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.57";
+const BUILD_ID = "2026-12-29.58";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -575,7 +576,7 @@ function deviceSyncStatus() {
 // launch would sync the erased data straight back.
 function eraseDevice() {
   try {
-    ["budget:sync:v1", "stash.relay.userSecret", "stash.relay.vaultKey", "stash.snap.status"].forEach((k) =>
+    ["budget:sync:v1", "stash.relay.userSecret", "stash.relay.vaultKey", "stash.snap.status", "stash.linked.note"].forEach((k) =>
       localStorage.removeItem(k),
     );
   } catch (e) {}
