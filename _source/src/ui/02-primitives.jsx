@@ -1,13 +1,3 @@
-function MoneySplit({ cents, className }) {
-  const str = money(cents);
-  const dot = str.lastIndexOf(".");
-  return (
-    <span className={className}>
-      {str.slice(0, dot)}
-      <span className="cents">{str.slice(dot)}</span>
-    </span>
-  );
-}
 // The one money field. Text input with the decimal keypad, a "$" drawn in
 // (CSS .money), and the shared typing rule: digits + one point + two
 // decimals; commas and stray characters are dropped, so "1,500" works.
@@ -106,38 +96,6 @@ function buzz(pattern) {
     try {
       navigator.vibrate(pattern);
     } catch (e) {}
-}
-// brief scale pulse when a value CHANGES (not on mount) — closes the loop
-// after logging: the tile visibly registers the new number.
-function usePulse(target) {
-  const [pulse, setPulse] = useState(false);
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    if (prefersReduced()) return;
-    setPulse(true);
-    const t = setTimeout(() => setPulse(false), 650);
-    return () => clearTimeout(t);
-  }, [target]);
-  return pulse ? " val-pulse" : "";
-}
-function AnimatedFmt0({ cents, className, plus }) {
-  const v = useCountUp(cents);
-  const p = usePulse(cents);
-  return (
-    <div className={(className || "") + p}>
-      {plus && v >= 0 ? "+" : ""}
-      {fmt0(v)}
-    </div>
-  );
-}
-function AnimatedMoneySplit({ cents, className }) {
-  const v = useCountUp(cents);
-  const p = usePulse(cents);
-  return <MoneySplit cents={v} className={(className || "") + p} />;
 }
 // Swipe-left-to-delete list row (native mobile idiom). Horizontal drags
 // track the finger 1:1; vertical swipes stay with the page scroll. Release
@@ -350,12 +308,9 @@ function DragSheetShell({ close, children }) {
     </div>
   );
 }
-// FAB: tap = add (contextual default, unchanged). Long-press = speed-dial
-// fan with Spend / Income / Stash shortcuts. Tap adds no friction to the
-// most common action; the fan is a power shortcut.
-function Fab({ openSheet }) {
-  // Only manual entry left is cash income — everything else (card spending,
-  // savings) syncs from the bank. So the + is a single-tap "add cash" button.
+// Cash is the one thing a bank can't report, so logging it is always one tap
+// from Home and Activity.
+function AddCash({ openSheet }) {
   return (
     <button
       className="addbtn"
@@ -366,7 +321,8 @@ function Fab({ openSheet }) {
         openSheet("income");
       }}
     >
-      +
+      <Icon d="plus" size={18} />
+      Cash
     </button>
   );
 }
@@ -552,96 +508,6 @@ function InboxSheet({ rows, unmapped, categories, merchantMap, importInbox, clos
     </div>
   );
 }
-// Verdict theater — a bill tucking into the pocket (Stash it.) and a card
-// swiping through a reader (Spend it.). Pure SVG + CSS keyframes; the bill
-// is drawn before the pocket front so it visibly slides INSIDE.
-function StashAnim() {
-  return (
-    <div className="stage-wrap stash" aria-hidden={true}>
-      <div className="anim-bill">
-        <svg width={60} height={52} viewBox="0 0 40 36">
-          <rect x={13} y={8} width={14} height={9} rx={1.6} fill="var(--accent)" />
-          <circle cx={20} cy={12.5} r={2} fill="none" stroke="#0a1614" strokeWidth={1.1} opacity={0.55} />
-        </svg>
-      </div>
-      <svg className="stage-front" width={60} height={52} viewBox="0 0 40 36">
-        <path
-          d="M9 15.5 H31 L29.4 27.5 C29 32.5 25 35.5 20 35.5 C15 35.5 11 32.5 10.6 27.5 Z"
-          fill="rgba(10,22,20,.55)"
-          stroke="var(--ink2)"
-          strokeWidth={1.6}
-          strokeLinejoin="round"
-        />
-        <path
-          d="M12.2 18.5 H27.8 L26.6 26.8 C26.3 30.4 23.8 32.6 20 32.6 C16.2 32.6 13.7 30.4 13.4 26.8 Z"
-          fill="none"
-          stroke="var(--accent)"
-          strokeWidth={1.1}
-          strokeDasharray="2.6 2"
-          strokeLinecap="round"
-        />
-      </svg>
-    </div>
-  );
-}
-function SwipeAnim() {
-  return (
-    <div className="stage-wrap" aria-hidden={true}>
-      <div className="anim-card">
-        <svg width={84} height={46} viewBox="0 0 72 36">
-          <rect x={25} y={4} width={22} height={14} rx={2.5} fill="var(--accent)" />
-          <rect x={25} y={7.5} width={22} height={3} fill="#0a1614" opacity={0.5} />
-        </svg>
-      </div>
-      <svg className="stage-front" width={84} height={46} viewBox="0 0 72 36">
-        <rect
-          x={6}
-          y={20}
-          width={60}
-          height={10}
-          rx={3.5}
-          fill="rgba(10,22,20,.55)"
-          stroke="var(--ink2)"
-          strokeWidth={1.4}
-        />
-        <rect x={12} y={19} width={48} height={2.4} rx={1.2} fill="#0a1614" opacity={0.7} />
-      </svg>
-    </div>
-  );
-}
-// Stash pocket brand mark: jeans pocket, mint stitching, a bill peeking out
-// title word flips between Stash (green) and Spend (white), ? stays static
-function FlipWord(props) {
-  var verdict = props && props.verdict;
-  var stashCls = "wm-stash" + (verdict === "RED" ? " wm-win" : verdict === "GREEN" ? " wm-dim" : "");
-  var spendCls = "wm-spend" + (verdict === "GREEN" ? " wm-win" : verdict === "RED" ? " wm-dim" : "");
-  return (
-    <span
-      className="wordmark"
-      aria-label={tr("ask_stash") + " " + tr("ask_or") + " " + tr("ask_spend") + "?"}
-    >
-      <span className={stashCls}>{tr("ask_stash")}</span>
-      <span className="wm-or">{tr("ask_or")}</span>
-      <span className={spendCls}>{tr("ask_spend")}</span>
-      <span className="wm-q">?</span>
-    </span>
-  );
-}
-// "your call" coin flip — AMBER verdict theater
-function CoinAnim() {
-  return (
-    <div className="stage-wrap coin" aria-hidden={true}>
-      <div className="anim-coin">
-        <svg width={48} height={48} viewBox="0 0 40 40">
-          <circle cx={20} cy={20} r={15.5} fill="var(--warn)" stroke="#7a5400" strokeWidth={2} />
-          <text x={20} y={26} textAnchor="middle" fontSize={17} fontWeight={800} fill="#3a2f10">
-            $
-          </text>
-        </svg>
-      </div>
-    </div>
-  );
-}
 // tagline types itself on, then winks
 function TypeOn({ text }) {
   return (
@@ -660,113 +526,121 @@ function TypeOn({ text }) {
     </span>
   );
 }
-// Wordmark: "stash." resting above a jar-shaped cast shadow — a visual pun on
-// squirreling money into a jar. The jar is a flat silhouette, skewed and
-// theme-toned so it reads as a shadow the word throws, not a separate icon.
-// Wordmark with the pocket emblem (the brand's one metaphor: the pocket you
-// stash into). Full size on Home; compact on the other tabs, where the
-// screen title is the real heading.
-function LogoMark({ compact }) {
+// The brand: a see-through pocket with a coin inside. The coin drops in for
+// "Stash it" and lifts out for "Spend it".
+const POCKET =
+  "M5 26.5c0-2.6 2.3-4.2 4.7-3.3C17 26 21 32 32 32s15-6 22.3-8.8c2.4-.9 4.7.7 4.7 3.3V41c0 4.6-1.9 7.5-5.8 9.5l-16.7 8.6c-2.9 1.5-6.1 1.5-9 0L10.8 50.5C6.9 48.5 5 45.6 5 41Z";
+function PocketMark({ size, fill, animate }) {
+  const w = size || 30;
   return (
-    <div className={"logo" + (compact ? " compact" : "")}>
-      <PocketMark size={compact ? 22 : 32} />
-      <span className="logo-word">
-        inmy<span className="logo-accent">stash</span>
-      </span>
+    <svg width={w} height={w} viewBox="0 0 64 64" overflow="visible" className={animate ? "mark-in" : void 0} aria-hidden={true}>
+      <circle cx={32} cy={22} r={17} fill="rgb(var(--coin))" />
+      <rect className="slot" x={29.7} y={11} width={4.6} height={13} rx={2.3} fill="#5b3d12" />
+      <path d={POCKET} fill={fill || "var(--accent)"} fillOpacity={0.8} />
+    </svg>
+  );
+}
+function LogoMark() {
+  return (
+    <div className="logo">
+      <PocketMark size={32} />
+      <span>inmystash</span>
     </div>
   );
 }
-function PocketMark({ size }) {
-  const w = size || 30;
+// Line icons on a 24 grid, one stroke weight.
+const ICON_PATHS = {
+  home: "M4 11 12 4l8 7v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Z",
+  map: "M5 4h6v9H5ZM13 4h6v5h-6ZM13 11h6v9h-6ZM5 15h6v5H5Z",
+  list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
+  tuck: "M4 10c0-2 1.5-2 3-1 2 2 3 3 5 3s3-1 5-3c1.5-1 3-1 3 1v4c0 4-3 6-8 6s-8-2-8-6ZM8.5 7a3.5 3.5 0 0 1 7 0",
+  cart: "M3 5h2l2 10h11l2-7H6M9 20h.01M17 20h.01",
+  cup: "M5 8h11v6a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5ZM16 10h2a2 2 0 0 1 0 5h-2M9 4v1M12 4v1",
+  car: "M5 16H3v-3l3-1 2.5-4H15l3 4 3 1v3h-2M9 16h6M7 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4",
+  bill: "M6 3h12v18l-3-2-3 2-3-2-3 2ZM9 8h6M9 12h6",
+  star: "m12 4 2.4 5 5.6.7-4 3.8 1 5.5-5-2.7L7 19l1-5.5-4-3.8L9.6 9Z",
+  bolt: "M13 3 5 14h6l-1 7 8-11h-6Z",
+  shield: "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6Z",
+  plane: "M10 14 4 12l1-2 6 1 4-6 2 1-2 6 5 3-1 2-6-1-3 4-2-1Z",
+  bag: "M5 8h14l-1 12H6ZM9 8a3 3 0 0 1 6 0",
+  tag: "M4 4h8l8 8-8 8-8-8ZM8 8h.01",
+  heart: "M12 20C6 16 4 13 4 9.5A4 4 0 0 1 12 8a4 4 0 0 1 8 1.5C20 13 18 16 12 20Z",
+  down: "M12 5v14M6 13l6 6 6-6",
+  swap: "M7 7h12l-3-3M17 17H5l3 3",
+  x: "M6 6l12 12M18 6 6 18",
+  plus: "M12 5v14M5 12h14",
+  back: "M9 6h11v12H9l-6-6ZM12 10l4 4M16 10l-4 4",
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M16 16l4 4",
+  lock: "M6 11h12v9H6ZM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
+  bank: "M4 9l8-5 8 5ZM6 9v8M10 9v8M14 9v8M18 9v8M4 20h16",
+};
+function Icon({ d, size }) {
   return (
-    <svg width={w} height={w} viewBox="0 0 32 32" aria-hidden={true}>
-      <g transform="rotate(-9 15 6)">
-        <rect x={8.5} y={1} width={14} height={10} rx={1.6} fill="var(--accent)" />
-        <circle cx={15.5} cy={6} r={2.1} fill="none" stroke="#0a1614" strokeWidth={1.1} opacity={0.55} />
-      </g>
-      <path
-        d="M5 9.5 H27 L25.4 21.5 C25 26.5 21 29.5 16 29.5 C11 29.5 7 26.5 6.6 21.5 Z"
-        fill="var(--page)"
-        stroke="var(--ink2)"
-        strokeWidth={1.6}
-        strokeLinejoin="round"
-      />
-      <path
-        d="M8.2 12.5 H23.8 L22.6 20.8 C22.3 24.4 19.8 26.6 16 26.6 C12.2 26.6 9.7 24.4 9.4 20.8 Z"
-        fill="none"
-        stroke="var(--accent)"
-        strokeWidth={1.1}
-        strokeDasharray="2.6 2"
-        strokeLinecap="round"
-      />
+    <svg
+      width={size || 22}
+      height={size || 22}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden={true}
+    >
+      <path d={ICON_PATHS[d]} />
     </svg>
   );
 }
-const ICONS = {
-  home: (on) => (
-    <svg
-      viewBox="0 0 24 24"
-      width="22"
-      height="22"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={on ? 2.4 : 1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M3 11.5 12 4l9 7.5" />
-      <path d="M5.5 10.5V20h4.8v-5.4h3.4V20h4.8v-9.5" />
-    </svg>
-  ),
-  activity: (on) => (
-    <svg
-      viewBox="0 0 24 24"
-      width="22"
-      height="22"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={on ? 2.4 : 1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M7 4v13" />
-      <path d="M3.5 13.5 7 17l3.5-3.5" />
-      <path d="M17 20V7" />
-      <path d="M13.5 10.5 17 7l3.5 3.5" />
-    </svg>
-  ),
-  trends: (on) => (
-    <svg
-      viewBox="0 0 24 24"
-      width="22"
-      height="22"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={on ? 2.4 : 1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M3.5 17.5 9 11.5l3.5 3.5 7.5-8" />
-      <path d="M15.5 7h4.5v4.5" />
-    </svg>
-  ),
-  settings: (on) => (
-    <svg
-      viewBox="0 0 24 24"
-      width="22"
-      height="22"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={on ? 2.4 : 1.8}
-      strokeLinecap="round"
-    >
-      <path d="M4 7h16" />
-      <circle cx="9" cy="7" r="2.2" fill="var(--surface)" />
-      <path d="M4 17h16" />
-      <circle cx="15" cy="17" r="2.2" fill="var(--surface)" />
-    </svg>
-  ),
-};
+const CAT_ICON = { rent: "home", gro: "cart", trans: "car", util: "bolt", ins: "shield", dine: "cup", vac: "plane", emg: "tuck", bills: "bill", gen: "bag" };
+const PART_ICON = { free: "tuck", held: "bill", floor: "shield", _stash: "tuck", _un: "tag" };
+const catIcon = (id) => CAT_ICON[id] || PART_ICON[id] || "tag";
+// Category chip: line icon on a tint of its money color.
+function IconChip({ kind, icon, size }) {
+  return (
+    <span className={"ic k-" + (kind || "spend")} aria-hidden="true">
+      <Icon d={icon} size={size || 20} />
+    </span>
+  );
+}
+function CatChip({ cat }) {
+  return <IconChip kind={I.kindOf(cat)} icon={cat ? catIcon(cat.id) : "tag"} />;
+}
+// The water line: how full a panel is, 0 to 1.
+function Wave({ level }) {
+  const path = (o) =>
+    "M0 " + o + "C35 " + (o - 9) + " 65 " + (o - 9) + " 100 " + o + "S165 " + (o + 9) + " 200 " + o +
+    "S265 " + (o - 9) + " 300 " + o + "S365 " + (o + 9) + " 400 " + o + "V200H0Z";
+  return (
+    <span className="wave" style={{ height: Math.max(0, Math.min(1, level)) * 74 + "%" }} aria-hidden="true">
+      {[12, 10].map((o) => (
+        <svg key={o} viewBox="0 0 400 200" preserveAspectRatio="none">
+          <path d={path(o)} fill="currentColor" />
+        </svg>
+      ))}
+    </span>
+  );
+}
+// Whole dollars that count up. Floored: never show more than there is.
+const whole = (c) => fmt0(Math.floor(Math.max(0, c || 0) / 100) * 100);
+const wholeUp = (c) => fmt0(Math.ceil(Math.max(0, c || 0) / 100) * 100);
+function BigMoney({ cents }) {
+  const v = useCountUp(cents);
+  const s = whole(v);
+  return <span className={"big" + (whole(cents).length > 7 ? " long" : "")}>{s}</span>;
+}
+function Split({ parts }) {
+  const total = parts.reduce((s, p) => s + p[1], 0);
+  return (
+    <div className="split">
+      {parts.map(([label, cents, kind]) => (
+        <div key={label} className={"k-" + kind} style={{ flexGrow: Math.max(cents, total * 0.24) }}>
+          <span>{label}</span>
+          <span className="n">{whole(cents)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 const MONTH_NAMES = [
   "January",
   "February",

@@ -68,36 +68,35 @@
     // Background device sync: the FULL store is AES-GCM-encrypted HERE with
     // the device vault key before upload — the relay only ever holds
     // ciphertext it cannot read (vaultKey is never sent on these calls).
-    snapPush: function (plain) {
-      return importVaultAes().then(function (k) {
-        var iv = rnd(12);
-        return crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, k, new TextEncoder().encode(plain)).then(function (ct) {
-          return callApi("PUT", "/snapshot", { blob: b64(iv) + "." + b64(new Uint8Array(ct)) });
-        });
-      }).then(function (r) { snapMark(true); return r; }, function (e) { snapMark(false, e); throw e; });
-    },
-    snapPull: function () {
+    // snapGet -> { text|null, ts }; REJECTS on any failure (offline, relay
+    // down, can't decrypt) so callers can't mistake "unknown" for "empty".
+    snapGet: function () {
       return callApi("GET", "/snapshot").then(function (r) {
-        if (!r || !r.blob) return null;
+        if (!r || !r.blob) return { text: null, ts: (r && r.ts) || 0 };
         var parts = String(r.blob).split(".");
         var iv = Uint8Array.from(atob(parts[0]), function (c) { return c.charCodeAt(0); });
         var ct = Uint8Array.from(atob(parts[1]), function (c) { return c.charCodeAt(0); });
         return importVaultAes().then(function (k) { return crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, k, ct); })
-          .then(function (buf) { return new TextDecoder().decode(buf); });
-      }).then(function (v) { pullFailed = false; snapMark(true); return v; }, function (e) {
-        // No snapshot yet (fresh account): the cloud is empty, not unknown.
-        if (/not_found|http_404/.test(String((e && e.message) || e))) { pullFailed = false; snapMark(true); return null; }
-        // Still resolves null (callers expect that), but remembers it FAILED:
-        // a failed pull is "unknown", not "the cloud is empty" — the app must
-        // not push over the cloud copy until a pull succeeds.
-        pullFailed = true; snapMark(false, e); return null;
+          .then(function (buf) { return { text: new TextDecoder().decode(buf), ts: r.ts || 0 }; },
+            function () { throw new Error("snapshot_unreadable"); });
+      }).then(function (v) { snapMark(true); return v; }, function (e) { snapMark(false, e); throw e; });
+    },
+    // snapPut(text, ifTs) -> { conflict, ts }. ifTs is the version the text was
+    // merged from; the relay refuses (409) if the cloud copy has moved on.
+    snapPut: function (plain, ifTs) {
+      return importVaultAes().then(function (k) {
+        var iv = rnd(12);
+        return crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, k, new TextEncoder().encode(plain)).then(function (ct) {
+          return callApi("PUT", "/snapshot", { blob: b64(iv) + "." + b64(new Uint8Array(ct)), ifTs: ifTs || 0 });
+        });
+      }).then(function (r) { snapMark(true); return { conflict: false, ts: r.ts || 0 }; }, function (e) {
+        if (/^(conflict|http_409)$/.test(String((e && e.message) || e))) return { conflict: true };
+        snapMark(false, e); throw e;
       });
     },
-    lastPullFailed: function () { return pullFailed; },
   };
   // Device-sync status for Settings › Sync across devices (and the
   // diagnostic report): last good round-trip time, last error.
-  var pullFailed = false;
   function snapMark(ok, err) {
     try {
       var st = JSON.parse(localStorage.getItem("stash.snap.status") || "{}") || {};

@@ -1,6 +1,7 @@
 /* app UI (precompiled from JSX) */
 const { useState, useEffect, useMemo, useCallback, useRef, Component } = React;
 const C = window.BudgetCore;
+const I = window.BudgetInsights;
 const SEED = window.BudgetSeed;
 const STORE = window.BudgetStorage;
 const SCHEMA_VERSION = 13;
@@ -208,7 +209,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-11-30.48";
+const BUILD_ID = "2026-12-29.50";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -227,8 +228,8 @@ const STRINGS = {
   en: {
     nav_home: "Home",
     nav_activity: "Activity",
-    nav_trends: "Trends",
-    nav_settings: "Settings",
+    nav_map: "Map",
+    nav_stash: "Stash",
     ask_stash: "Stash",
     ask_or: "or",
     ask_spend: "spend",
@@ -289,8 +290,8 @@ const STRINGS = {
   es: {
     nav_home: "Inicio",
     nav_activity: "Actividad",
-    nav_trends: "Tendencias",
-    nav_settings: "Ajustes",
+    nav_map: "Mapa",
+    nav_stash: "Ahorro",
     ask_stash: "Guardar",
     ask_or: "o",
     ask_spend: "gastar",
@@ -336,8 +337,8 @@ const STRINGS = {
   zh: {
     nav_home: "首页",
     nav_activity: "记录",
-    nav_trends: "趋势",
-    nav_settings: "设置",
+    nav_map: "地图",
+    nav_stash: "存款",
     ask_stash: "存起来",
     ask_or: "还是",
     ask_spend: "花掉",
@@ -377,8 +378,8 @@ const STRINGS = {
   vi: {
     nav_home: "Trang chủ",
     nav_activity: "Hoạt động",
-    nav_trends: "Xu hướng",
-    nav_settings: "Cài đặt",
+    nav_map: "Bản đồ",
+    nav_stash: "Để dành",
     ask_stash: "Để dành",
     ask_or: "hay",
     ask_spend: "tiêu",
@@ -419,8 +420,8 @@ const STRINGS = {
   tl: {
     nav_home: "Home",
     nav_activity: "Aktibidad",
-    nav_trends: "Trends",
-    nav_settings: "Mga Setting",
+    nav_map: "Mapa",
+    nav_stash: "Ipon",
     ask_stash: "Itago",
     ask_or: "o",
     ask_spend: "gastusin",
@@ -461,8 +462,8 @@ const STRINGS = {
   ko: {
     nav_home: "홈",
     nav_activity: "활동",
-    nav_trends: "추세",
-    nav_settings: "설정",
+    nav_map: "지도",
+    nav_stash: "저축",
     ask_stash: "저축",
     ask_or: "아니면",
     ask_spend: "지출",
@@ -583,4 +584,20 @@ function cleanMoneyInput(raw) {
 function fmt0(cents) {
   const n = Math.round(Math.abs(cents) / 100).toLocaleString("en-US");
   return (cents < 0 ? "\u2212\u2060$" : "$") + n;
+}
+// Appearance: "system" follows the phone, "light"/"dark" pin it. Mirrored to
+// localStorage so the page head can apply it before the first paint.
+function applyTheme(theme) {
+  const t = theme === "light" || theme === "dark" ? theme : null;
+  const root = document.documentElement;
+  if (t) root.dataset.theme = t;
+  else delete root.dataset.theme;
+  try {
+    if (t) localStorage.setItem("stash.theme", t);
+    else localStorage.removeItem("stash.theme");
+  } catch (e) {}
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    const dark = t ? t === "dark" : /dark/.test(m.media);
+    m.content = dark ? "#1b1611" : "#faf7f1";
+  });
 }

@@ -222,7 +222,7 @@ function AddSheet({
           {rows
             ? "Found " + rows.length + (rows.length === 1 ? " item" : " items") + " to check"
             : kind === "income"
-              ? "\u{1F4B5} Cash in hand"
+              ? "Cash in hand"
               : "Add " + (kind === "save" ? "savings" : "spending")}
         </h3>
         {false && (
@@ -239,7 +239,7 @@ function AddSheet({
                 e.target.value = "";
               }}
             />
-            {busy ? scan.msg : "\u{1F4F7} Scan a receipt or bank screenshot"}
+            {busy ? scan.msg : "Scan a receipt or bank screenshot"}
           </label>
         )}
         {busy && (
@@ -258,7 +258,6 @@ function AddSheet({
         )}
         {scan.phase === "error" && (
           <div className="verdict red">
-            <span className="v-ic">✕</span>
             <span>
               <b>Couldn't read it</b>
               <span className="v-sub">{scan.msg}</span>
@@ -267,7 +266,6 @@ function AddSheet({
         )}
         {scan.phase === "done" && scan.msg && (
           <div className="verdict green">
-            <span className="v-ic">✓</span>
             <span>
               <b>Scanned</b>
               <span className="v-sub">{scan.msg}</span>
@@ -335,7 +333,7 @@ function AddSheet({
                             )
                           }
                         >
-                          <option value="">🏷 pick category</option>
+                          <option value="">Pick a category</option>
                           {categories.map((c) => (
                             <option key={c.id} value={c.id}>
                               {c.icon} {c.name}
@@ -418,10 +416,10 @@ function AddSheet({
               <input
                 placeholder={
                   kind === "income"
-                    ? "Who paid you? (optional)"
+                    ? "Who paid you?"
                     : kind === "save"
                       ? "Note (optional)"
-                      : "Where (e.g. Fred Meyer)"
+                      : "Where was it?"
                 }
                 value={form.merchant}
                 onChange={(e) =>
@@ -472,7 +470,7 @@ function AddSheet({
                   display: "block",
                 }}
               >
-                <b>⚠ Possible duplicate</b>
+                <b>Possible duplicate</b>
                 <div className="v-sub">
                   {"You already have "}
                   {money(C.parseDollars((form.amount || "").replace(/\.$/, "")) || 0)}
@@ -503,7 +501,6 @@ function AddSheet({
                   marginTop: 8,
                 }}
               >
-                <span className="v-ic">✕</span>
                 <span>
                   <b>Not saved</b>
                   <span className="v-sub">{saveErr}</span>

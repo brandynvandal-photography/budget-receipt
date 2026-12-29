@@ -168,16 +168,19 @@
       return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
     }
     if (schedule === "monthly") {
+      // the 29th-31st fall on the last day of a shorter month
       var day = anchor.getDate();
-      var c = new Date(today.getFullYear(), today.getMonth(), day);
-      if (c < today) c = new Date(today.getFullYear(), today.getMonth() + 1, day);
+      var on = function (y, m) { return new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate())); };
+      var c = on(today.getFullYear(), today.getMonth());
+      if (c < today) c = on(today.getFullYear(), today.getMonth() + 1);
       return iso(c);
     }
     var step = schedule === "weekly" ? 7 : schedule === "semimonthly" ? 15 : 14;
-    var diffDays = Math.floor((today - anchor) / oneDay);
-    var cycles = Math.floor(diffDays / step);
-    var next = new Date(anchor.getTime() + cycles * step * oneDay);
-    while (next < today) next = new Date(next.getTime() + step * oneDay);
+    // Step by calendar days, not 24-hour blocks: a clock change in between
+    // used to land the payday an hour before midnight, on the day before.
+    var diffDays = Math.round((today - anchor) / oneDay);
+    var ahead = Math.ceil(diffDays / step) * step;
+    var next = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() + ahead);
     return iso(next);
   }
   // whole days from today to an ISO date (0 if today or past)

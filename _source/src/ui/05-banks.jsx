@@ -149,7 +149,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
       P.provider === "simplefin"
         ? " but SimpleFIN can take a few hours to load transactions."
         : " and transactions usually arrive within a minute.";
-    setNotice("✓ Connected" + repTxt + timeTxt);
+    setNotice("Connected" + repTxt + timeTxt);
     setTimeout(() => setNotice(""), 15e3);
     // a just-added bank must sync immediately — drop the hourly stamp so the
     // fetch effect can't be throttled by an earlier (possibly failed) pull
@@ -443,7 +443,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
     <div className="bank-pick">
       {demo && (
         <div className="bank-demo">
-          ⚠️ This preview simulates bank linking with fake accounts and sends no data off your device.
+          This preview simulates bank linking with fake accounts and sends no data off your device.
         </div>
       )}
       <div className="bank-pick-h">{tr("ob_bank_pick_h")}</div>
@@ -456,8 +456,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
         ))}
       </div>
       <div className="bank-secure">
-        {"🔒 "}
-        {tr("ob_bank_secure")}
+                {tr("ob_bank_secure")}
       </div>
       <button
         className="btn quiet"

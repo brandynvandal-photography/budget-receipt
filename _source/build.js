@@ -8,6 +8,9 @@
  * icons, legal pages, CNAME) next to it.
  *
  *   @@INCLUDE:path@@  -> the file, verbatim
+ *   @@B64:path@@      -> the file as base64 (fonts, inside app.css)
+ *   @@DARK@@          -> src/styles/dark.css, the dark token values; used twice
+ *                        in app.css (system dark, and dark chosen in Settings)
  *   @@JSX:dir@@       -> every dir/*.jsx in filename order, concatenated into
  *                        one script and compiled from JSX with sucrase. The
  *                        files share one top-level scope (like the old single
@@ -43,8 +46,10 @@ function compileJsxDir(rel) {
 const template = read("src/index.template.html");
 const html = template
   .replace(/@@INCLUDE:([^@]+)@@/g, (_, rel) => read(rel))
+  .replace(/@@DARK@@/g, () => read("src/styles/dark.css").replace(/\n/g, ""))
+  .replace(/@@B64:([^@]+)@@/g, (_, rel) => fs.readFileSync(path.join(ROOT, rel)).toString("base64"))
   .replace(/@@JSX:([^@]+)@@/g, (_, rel) => compileJsxDir(rel));
-if (/@@(INCLUDE|JSX):/.test(html)) throw new Error("unresolved include marker");
+if (/@@(INCLUDE|JSX|B64|DARK)/.test(html)) throw new Error("unresolved include marker");
 
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });

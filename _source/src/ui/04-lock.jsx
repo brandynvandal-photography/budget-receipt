@@ -131,9 +131,7 @@ function LockGate({ lockRec, verify, onUnlock, onForgot, sub }) {
   const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"];
   return (
     <div className="lockgate">
-      <div className="lock-brand">
-        <PocketMark size={44} />
-      </div>
+      <PocketMark size={68} animate={true} />
       <div className="lock-title">{tr("lock_title")}</div>
       <div className="lock-sub">{sub || tr("lock_sub")}</div>
       <div className={"lock-dots" + (err ? " shake" : "")}>
@@ -165,7 +163,7 @@ function LockGate({ lockRec, verify, onUnlock, onForgot, sub }) {
               disabled={busy}
               aria-label={k === "⌫" ? "Delete" : k}
             >
-              {k}
+              {k === "⌫" ? <Icon d="back" size={24} /> : k}
             </button>
           ),
         )}
@@ -404,7 +402,7 @@ function LockSetup({ settings, setSetting, data }) {
           marginTop: 0,
         }}
       >
-        ✓ App lock is on and asks for your PIN when you come back.
+        App lock is on and asks for your PIN when you come back.
       </div>
       <div className="lock-row">
         <span>Auto-lock</span>

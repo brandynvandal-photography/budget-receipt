@@ -35,10 +35,13 @@ Node 18+.
 
 ## Layout
 
-    src/index.template.html   page shell; @@INCLUDE:path@@ and @@JSX:dir@@ markers, CSP, boot splash
-    src/styles/boot-critical.css, src/styles/app.css
-    vendor/                   React 18 + ReactDOM UMD (inlined so the app works offline)
+    src/index.template.html   page shell, CSP, boot splash; build markers @@INCLUDE:path@@,
+                              @@JSX:dir@@, @@B64:path@@ (fonts) and @@DARK@@ (dark.css)
+    src/styles/boot-critical.css, app.css (light + layout), dark.css (dark tokens only)
+    vendor/                   React 18 + ReactDOM UMD and two OFL fonts (inlined so the app works offline)
     src/core.js               BudgetCore — integer-cents money math, verdicts, projections
+    src/insights.js           BudgetInsights — pure functions behind Home, the ask sheet and the Map:
+                              pay cycles, now(), map, days, above-usual, repeats, covers, caps
     src/storage-web.js        BudgetStorage — localStorage "budget:v2:data" (+ .bak, PIN encryption)
     src/seed-hosted.js        empty boot data + synthetic test fixtures (NO real data)
     src/sync.js               BudgetSync — mergeData (union by id, tombstones, per-record _m,
@@ -49,14 +52,16 @@ Node 18+.
                               one script and compiled by sucrase (they share one top-level
                               scope, like the old app.js — no imports/exports):
                                 01-setup      constants, MIGRATIONS, strings, formatters, helpers
-                                02-primitives MoneySplit, MoneyInput, SwipeRow, DragSheetShell, Fab,
-                                              InboxSheet, animations, LogoMark/PocketMark, icons
+                                02-primitives MoneyInput, SwipeRow, DragSheetShell, AddCash, PocketMark,
+                                              LogoMark, Icon, catIcon, Wave, BigMoney, Split
                                 03-app        App: load/save, PIN gate, device-sync snapshot effect
                                 04-lock 05-banks 06-onboarding (+ CommitmentsSetup)
-                                07-main       Main: derived money state, mutations, tab routing
-                                08-home       SimpleHome    09-trends  NetChart, Trends
+                                07-main       Main: derived money state, mutations, tab routing, toasts
+                                08-home       SimpleHome, AskSheet (the "Stash or spend?" answer), Kpi
+                                09-map        MoneyMap: Blocks, Flow, DayGrid, NetChart
                                 10-activity   Activity      11-add-sheet  AddSheet (+ OCR)
-                                12-settings   Settings      13-boot    mount
+                                12-settings   the Stash tab: stash front page + Settings pages
+                                13-boot       mount
     src/sw-register.js        service-worker registration
     src/tests/*.js            shared suites, also run by the in-app "Run self-check"
     public/                   sw.js, manifest, icons, privacy.html, terms.html, CNAME
@@ -82,13 +87,32 @@ the page loads them in template order. Keep that order.
 - **Entries carry `_c` (created) and `_m` (modified).** Bank/savings anchors
   count entries *created* after the anchor (`createdAt()`); `_m` is only the
   sync clock. Comparing `_m` made edited old entries re-count (fixed in .46).
-- **Home has one money basis:** free to spend = bank − floor − bills still due
-  (or the month's in − out − bills without a bank). The headline, the answer
-  tiles and every verdict sentence use it. Answers are whole dollars; amounts
-  you have are floored, shortfalls rounded up.
-- **Design tokens** live at the top of `app.css` (one theme: pine, always
-  dark). Use `var(--t-*)` type steps and the colour tokens; muted text is
-  tuned for 4.5:1 contrast. Money fields use `MoneyInput`.
+- **One money basis:** free to spend = bank − floor − bills due before payday (or
+  the month's in − out − bills without a bank). It comes from
+  `BudgetInsights.now(src)`; Home, the ask sheet and the Map all read it and must
+  never compute their own. Whole dollars: amounts you have are floored,
+  shortfalls rounded up.
+- **Bills held** = bills typed in by hand plus fixed costs (rent, utilities,
+  insurance, bills) that recent months say are still to come. A kind that is 75%
+  paid counts as done, and a typed-in bill never counts twice.
+- **The horizon** is the next payday, or month end when there is no payday. On
+  payday itself it is the *following* payday. Daily pace counts everyday spending
+  only, so rent and utilities don't inflate it.
+- **Caps** live in `settings.caps[categoryId | "_all"] = {cents, until}` and lapse
+  at the end of the pay cycle.
+- **"Stash $X" only records.** The app cannot move money, and the toast says so.
+- **Copy style:** one short sentence, no commas, no dashes, no filler.
+- **Design tokens** live at the top of `app.css` as RGB channels, used as
+  `rgb(var(--c)/a)`. Each hue has one meaning: sage = free or stashed, terracotta =
+  wants, river blue = needs, umber = bills, sand = floor. Light and dark follow the
+  phone unless Settings > Appearance says otherwise (`settings.theme`, mirrored to
+  localStorage `stash.theme` so it applies before first paint). Add a colour to both
+  app.css and dark.css.
+- **Tab ids are historical:** `trends` is the Map tab and `settings` is the Stash tab.
+- **Narrow screens:** text size is `zoom` on #root, which media queries can't see.
+  Main sets `data-fit` (`s`, `s xs`) from the width that is left; style with that.
+- **Native shell:** the iOS app's status bar must use dark text in light mode. The
+  old shell forced light text.
 - **The public repo must never contain personal data.** `seed-hosted.js`
   stays synthetic. Scan before deploying.
 - Verify UI changes in a real headless browser (Playwright) before shipping,
@@ -108,31 +132,31 @@ the page loads them in template order. Keep that order.
   user's private sync repo): its Settings UI was removed, but the code still
   runs on boot if an old config exists in localStorage (`budget:sync:v1`).
 
-## Known problem: device sync is unreliable (fix next)
+## Device sync
 
-Device sync now rides the relay snapshot (`snapPull` / `snapPush`, the
-snapshot effect in `App`, 03-app.jsx). Defects found in build .45 — #3 is
-partly fixed in .46 (see below):
+Rides the relay snapshot. `BudgetSync.cloudCycle` (sync.js) is the only path:
+**read the cloud copy → merge with the live store → save**, passing the version
+it merged from (`ifTs`). The relay answers 409 `conflict` if the copy moved on
+and the cycle restarts. `App.cloudSync` (03-app.jsx) runs it at launch, 15 s
+after a change, on foreground / online, every 3 min while visible, and at once
+when the app is hidden with a change pending.
 
-1. **Pull happens once per launch** (`snapRef.current.pulled`) — plus a full
-   reload on the first foreground of a new day. An open/resumed app never sees
-   other devices' changes. Fix: pull + merge on `visibilitychange` → visible
-   and on a timer (e.g. every 2–5 min while visible).
-2. **Push overwrites blindly.** `snapPush` replaces the cloud copy 15 s after
-   any change without pulling first, so a stale device clobbers newer changes.
-   Fix: pull → merge → push, with a version/etag check on `PUT /snapshot`
-   (needs relay support; retry on conflict).
-3. **Errors are swallowed.** *(.46: the relay client now records the last
-   good round-trip and last error — shown in Settings › Sync across devices
-   and the diagnostic report — and a failed pull no longer leads to a push;
-   the pull is retried on the next change or foreground. Still open: push
-   without a version check, see #2.)* `snapPull` returns null on any failure and the
-   push `.catch(() => {})`s. Worse: a failed pull leaves `remoteHadData`
-   false, so the empty-store guard doesn't protect the cloud copy. Fix: treat a
-   failed pull as "unknown" and never push until a pull succeeds; surface
-   "Last synced …" / the error under Settings → Sync across devices and in the
-   diagnostic report.
-4. **Device identity can't transfer.** Each device mints its own
+- A failed or unreadable read rejects before any write. Never treat it as empty.
+- Compare stores with `sameContent` (ignores order and `updatedAt`); comparing
+  JSON strings makes two devices re-save to each other forever.
+- Incoming data waits while an input has focus or a sheet is open.
+- KV has no atomic compare-and-set, so two saves in the same instant can race.
+  The next read notices anything missing and re-saves it. That also heals
+  overwrites by builds before .49, which send no `ifTs`.
+- Records merge one by one. `settings` is taken whole from the side with the
+  newer `settingsTs`, and other maps (roles, overrides) from the newer store.
+- Tests: `src/tests/cloud-tests.js` (node only) simulates several devices.
+- The relay lists zero banks -> the app purges bank rows. Never point it at an
+  empty relay.
+
+## Known problem: devices can't be paired (fix next)
+
+1. **Device identity can't transfer.** Each device mints its own
    `userSecret`/`vaultKey`. They used to travel via the GitHub sync (now
    removed), so a new or reset device becomes a separate account. Workaround:
    Export backup on the good device, Import on the other (the export carries

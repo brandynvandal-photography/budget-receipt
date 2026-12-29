@@ -96,7 +96,14 @@
       .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     merged.income = unionById(newer.income, older.income, deadIn)
       .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
-    merged.deleted = { txns: delTx.slice(-1000), income: delIn.slice(-1000) };
+    // Over the cap, keep the newest by delete time, the same choice whichever
+    // device merges (a positional cut made two devices disagree forever).
+    var cap = function (l) {
+      if (l.length <= 1000) return l;
+      var at = function (id) { return +String(id).split("@")[1] || 0; };
+      return l.slice().sort(function (a, b) { return at(a) - at(b) || (a < b ? -1 : a > b ? 1 : 0); }).slice(-1000);
+    };
+    merged.deleted = { txns: cap(delTx), income: cap(delIn) };
     // The Monthly plan (settings + bills) carries its OWN clock, because the
     // blob-level updatedAt is bumped by automatic writes (materialized
     // deposits/bills) — a device with a stale plan must not clobber a newer
@@ -110,6 +117,50 @@
     merged.settingsTs = Math.max(lts, rts);
     merged.updatedAt = Math.max(local.updatedAt || 0, remote.updatedAt || 0);
     return merged;
+  }
+
+  /* ---------------- relay sync cycle (pure control flow) ---------------- */
+  // Order-free fingerprint: two stores with the same content compare equal
+  // whatever their key or list order. updatedAt is ignored on purpose, so two
+  // devices holding the same data never keep re-pushing to each other.
+  function canon(v, key) {
+    if (Array.isArray(v)) {
+      var parts = v.map(function (x) { return canon(x); });
+      if (key === "txns" || key === "income") parts.sort();
+      return "[" + parts.join(",") + "]";
+    }
+    if (v && typeof v === "object") {
+      return "{" + Object.keys(v).filter(function (k) { return v[k] !== undefined && k !== "updatedAt"; }).sort()
+        .map(function (k) { return JSON.stringify(k) + ":" + canon(v[k], k); }).join(",") + "}";
+    }
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  function sameContent(a, b) { return a === b || (!!a && !!b && canon(a) === canon(b)); }
+  // One full sync: read the cloud copy, merge it with the CURRENT local store,
+  // and only then save, telling the server which version the merge was based
+  // on. If another device saved in between, the server says conflict and the
+  // cycle starts over from the newer copy. A failed read rejects before any
+  // write, so an unreachable or unreadable cloud copy is never overwritten.
+  //   io.get()        -> Promise<{ data|null, ts }>   (rejects on failure)
+  //   io.put(data,ts) -> Promise<{ conflict, ts }>
+  //   io.local()      -> the store as it is right now
+  //   io.apply(data)  -> false to postpone (e.g. someone is typing)
+  function cloudCycle(io, tries) {
+    var left = tries == null ? 3 : tries;
+    return io.get().then(function (got) {
+      var local = io.local(), remote = got.data;
+      if (!local) return { pushed: false, changed: false };
+      var merged = mergeData(local, remote), changed = !sameContent(merged, local);
+      if (changed && io.apply(merged) === false) return { deferred: true, pushed: false, changed: false };
+      if (remote && sameContent(merged, remote)) return { pushed: false, changed: changed };
+      var empty = !(merged.txns || []).length && !(merged.income || []).length && !(((merged.settings || {}).bankLinks) || []).length;
+      if (!remote && empty) return { pushed: false, changed: changed };   // nothing worth saving yet
+      return io.put(merged, got.ts || 0).then(function (res) {
+        if (!res.conflict) return { pushed: true, changed: changed };
+        if (left <= 1) return { conflict: true, pushed: false, changed: changed };
+        return cloudCycle(io, left - 1);
+      });
+    });
   }
 
   /* ---------------- crypto (WebCrypto, async) ---------------- */
@@ -214,7 +265,7 @@
     });
   }
 
-  var api = { mergeData: mergeData, encryptJSON: encryptJSON, decryptJSON: decryptJSON,
+  var api = { mergeData: mergeData, sameContent: sameContent, cloudCycle: cloudCycle, encryptJSON: encryptJSON, decryptJSON: decryptJSON,
     pull: pull, push: push, syncNow: syncNow, PATH: PATH };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BudgetSync = api;
