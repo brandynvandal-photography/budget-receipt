@@ -595,6 +595,12 @@ details.hint-more summary{cursor:pointer;font-size:var(--t-footnote);font-weight
   *,*::before,*::after{animation-duration:.001ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
   .sky i,.wave svg,.kpis{animation:none!important}
 }
+/* link a device */
+.linksteps{margin:12px 0;padding-left:22px;display:grid;gap:6px;line-height:1.45}
+.linkcode{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px 0 12px;-webkit-user-select:all;user-select:all}
+.linkcode span{padding:16px 0;border-radius:18px;background:rgb(var(--stash) / .22);box-shadow:inset 0 0 0 1px var(--rim);text-align:center;font:600 19px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em}
+.linkinput{width:100%;text-align:center;font:600 18px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em}
+@media (max-width:350px){.linkcode{grid-template-columns:repeat(2,1fr)}.linkinput{font-size:16px}}
 </style>
 </head>
 <body>
@@ -1561,6 +1567,10 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     saveFailed = true;
     label = MEM_LABEL;
   }
+  var replaced = false, SWAP = "stash.replaced";
+  if (root.addEventListener) root.addEventListener("storage", function (e) {
+    if (e.key === SWAP && e.newValue) { replaced = true; root.location.reload(); }
+  });
   function persist(value) {
     idbSet(value);                         // durable backup (ciphertext when encrypted)
     if (!backend) return;
@@ -1605,9 +1615,23 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     },
     save: function (data) {
       // mem is always plaintext (RAM only); the persisted copy is ciphertext when on
+      if (replaced) return;
       mem = data;
-      if (cryptoKey) { encryptData(data).then(persist).catch(function () {}); }
+      if (cryptoKey) { encryptData(data).then(function (v) { if (!replaced) persist(v); }).catch(function () {}); }
       else { persist(data); }
+    },
+    // Swap in a whole new store (linking a device) and ignore every later save
+    // until the page reloads, so nothing still running can write the old one
+    // back. Resolves once it is on disk. Other open tabs reload too.
+    replace: function (data) {
+      replaced = true;
+      return (cryptoKey ? encryptData(data) : Promise.resolve(data)).then(function (v) {
+        var ok = false;
+        try { if (backend) { backend.setItem(KEY, JSON.stringify(v)); ok = true; } } catch (e) {}
+        // no room: drop the old copy so the next load takes the backup below
+        if (!ok) { try { root.localStorage.removeItem(KEY); } catch (e) {} }
+        return idbSet(v).then(function () { try { root.localStorage.setItem(SWAP, String(Date.now())); } catch (e) {} });
+      }).catch(function (e) { replaced = false; throw e; });
     },
     // unlock at boot: derive the key from the PIN + the stored envelope's salt
     // and decrypt. Resolves the plaintext data, or null on a wrong PIN.
@@ -1888,6 +1912,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       if (planSide.settings) merged.settings = JSON.parse(JSON.stringify(planSide.settings));
       if (planSide.bills !== undefined) merged.bills = JSON.parse(JSON.stringify(planSide.bills));
     }
+    // Linked devices stay linked whichever plan wins.
+    if ((local.settings || {}).linked || (remote.settings || {}).linked) (merged.settings = merged.settings || {}).linked = 1;
     merged.settingsTs = Math.max(lts, rts);
     merged.updatedAt = Math.max(local.updatedAt || 0, remote.updatedAt || 0);
     return merged;
@@ -2086,10 +2112,11 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   root.__stashHasRelayId = function () { var v = null; try { v = localStorage.getItem("stash.relay.userSecret"); } catch (e) {} return !!(memKeys["stash.relay.userSecret"] || v); };
   var userSecret = function () { return keep("stash.relay.userSecret", function () { return b64url(rnd(32)); }); };
   var vaultKey = function () { return keep("stash.relay.vaultKey", function () { return b64(rnd(32)); }); };
-  function callApi(method, path, body) {
+  // `as` calls with another account's secret (only used to link a device)
+  function callApi(method, path, body, as) {
     return fetch(RELAY_BASE + path, {
       method: method,
-      headers: { "Authorization": "Bearer " + userSecret(), "Content-Type": "application/json" },
+      headers: { "Authorization": "Bearer " + (as || userSecret()), "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
@@ -2120,15 +2147,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     // snapGet -> { text|null, ts }; REJECTS on any failure (offline, relay
     // down, can't decrypt) so callers can't mistake "unknown" for "empty".
     snapGet: function () {
-      return callApi("GET", "/snapshot").then(function (r) {
-        if (!r || !r.blob) return { text: null, ts: (r && r.ts) || 0 };
-        var parts = String(r.blob).split(".");
-        var iv = Uint8Array.from(atob(parts[0]), function (c) { return c.charCodeAt(0); });
-        var ct = Uint8Array.from(atob(parts[1]), function (c) { return c.charCodeAt(0); });
-        return importVaultAes().then(function (k) { return crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, k, ct); })
-          .then(function (buf) { return { text: new TextDecoder().decode(buf), ts: r.ts || 0 }; },
-            function () { throw new Error("snapshot_unreadable"); });
-      }).then(function (v) { snapMark(true); return v; }, function (e) { snapMark(false, e); throw e; });
+      return readSnap().then(function (v) { snapMark(true); return v; }, function (e) { snapMark(false, e); throw e; });
     },
     // snapPut(text, ifTs) -> { conflict, ts }. ifTs is the version the text was
     // merged from; the relay refuses (409) if the cloud copy has moved on.
@@ -2144,6 +2163,13 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
         snapMark(false, e); throw e;
       });
     },
+    // Linking a device (link.js). keys(): this device's account, made on first
+    // use. The locked package waits under a throwaway account of its own.
+    keys: function () { return { userSecret: userSecret(), vaultKey: vaultKey() }; },
+    readAs: function (keys) { return readSnap(keys); },
+    dropPut: function (bearer, blob) { return callApi("PUT", "/snapshot", { blob: blob }, bearer); },
+    dropGet: function (bearer) { return callApi("GET", "/snapshot", null, bearer).then(function (r) { return (r && r.blob) || null; }); },
+    dropClear: function (bearer) { return callApi("DELETE", "/account", {}, bearer); },
     // Erase everything the relay holds for this account: the sync copy, every
     // bank connection and the pass record. Waits for a save already on its way
     // and blocks new ones, so nothing lands after the erase.
@@ -2164,8 +2190,19 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       localStorage.setItem("stash.snap.status", JSON.stringify(st));
     } catch (e) {}
   }
-  function importVaultAes() {
-    var raw = Uint8Array.from(atob(vaultKey()), function (c) { return c.charCodeAt(0); });
+  function readSnap(as) {
+    return callApi("GET", "/snapshot", null, as && as.userSecret).then(function (r) {
+      if (!r || !r.blob) return { text: null, ts: (r && r.ts) || 0 };
+      var parts = String(r.blob).split(".");
+      var iv = Uint8Array.from(atob(parts[0]), function (c) { return c.charCodeAt(0); });
+      var ct = Uint8Array.from(atob(parts[1]), function (c) { return c.charCodeAt(0); });
+      return importVaultAes(as && as.vaultKey).then(function (k) { return crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, k, ct); })
+        .then(function (buf) { return { text: new TextDecoder().decode(buf), ts: r.ts || 0 }; },
+          function () { throw new Error("snapshot_unreadable"); });
+    });
+  }
+  function importVaultAes(key) {
+    var raw = Uint8Array.from(atob(key || vaultKey()), function (c) { return c.charCodeAt(0); });
     return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
   }
   root.BankProviderRelay = relay;
@@ -2183,6 +2220,146 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     disconnect: relay.disconnect,
   };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof self !== "undefined" ? self : this));
+</script>
+<script>/* =====================================================================
+   LINK A DEVICE (`BudgetLink`): puts a second device on the first one's
+   account, so both share one synced copy.
+
+   The first device locks its two account keys with a one-time code and leaves
+   the locked package on the relay. The second device needs the code to find
+   the package and to open it. The code itself is never sent anywhere: both the
+   package's address and the key that opens it are derived from it.
+     code -> PBKDF2 -> 64 bytes: 32 = address (a throwaway bearer), 32 = AES key
+   The code carries 75 random bits, so the package can't be guessed open.
+   ===================================================================== */
+(function (root) {
+  "use strict";
+  var ABC = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // no I L O U: easy to misread
+  var ROUNDS = 210000, MINUTES = 10, SLACK = 5 * 6e4;
+
+  /* ---------------- the code ---------------- */
+  // 15 random letters and one check letter that catches most typing slips.
+  function checkLetter(s) {
+    var n = 0;
+    for (var i = 0; i < 15; i++) n += ABC.indexOf(s.charAt(i)) * (i + 1);
+    return ABC.charAt(n % 31);
+  }
+  function newCode() {
+    var r = root.crypto.getRandomValues(new Uint8Array(15)), s = "";
+    for (var i = 0; i < 15; i++) s += ABC.charAt(r[i] & 31);
+    return s + checkLetter(s);
+  }
+  function pretty(code) { return String(code || "").replace(/(.{4})(?=.)/g, "$1-"); }
+  // What someone typed or pasted, as plain letters (look-alikes corrected).
+  function clean(typed) {
+    return String(typed || "").toUpperCase().replace(/O/g, "0").replace(/[IL]/g, "1").replace(/[^0-9A-Z]/g, "").slice(0, 16);
+  }
+  function valid(code) { return /^[0-9A-HJKMNP-TV-Z]{16}$/.test(code) && checkLetter(code) === code.charAt(15); }
+
+  /* ---------------- the locked package ---------------- */
+  function b64(buf) { var b = new Uint8Array(buf), s = ""; for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); }
+  function unb64(s) { var bin = atob(s), b = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); return b; }
+  function derive(code) {
+    var subtle = root.crypto.subtle, enc = new TextEncoder();
+    return subtle.importKey("raw", enc.encode(code), "PBKDF2", false, ["deriveBits"]).then(function (base) {
+      return subtle.deriveBits({ name: "PBKDF2", salt: enc.encode("inmystash-link-v1"), iterations: ROUNDS, hash: "SHA-256" }, base, 512);
+    }).then(function (bits) {
+      var all = new Uint8Array(bits);
+      return subtle.importKey("raw", all.slice(32), "AES-GCM", false, ["encrypt", "decrypt"]).then(function (key) {
+        return { bearer: "link_" + b64(all.slice(0, 32)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), key: key };
+      });
+    });
+  }
+  // -> { bearer, blob, exp }
+  function seal(code, keys, now) {
+    var exp = now + MINUTES * 6e4, iv = root.crypto.getRandomValues(new Uint8Array(12));
+    return derive(code).then(function (d) {
+      return root.crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, d.key, new TextEncoder().encode(JSON.stringify({ v: 1, keys: keys, exp: exp })))
+        .then(function (ct) { return { bearer: d.bearer, blob: b64(iv) + "." + b64(ct), exp: exp }; });
+    });
+  }
+  // d = derive(code). Rejects with "link_expired" or "link_unreadable".
+  function open(d, blob, now) {
+    var p = String(blob).split(".");
+    return root.crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(p[0]) }, d.key, unb64(p[1] || "")).then(function (buf) {
+      return JSON.parse(new TextDecoder().decode(buf));
+    }).catch(function () { throw new Error("link_unreadable"); }).then(function (x) {
+      if (!x || !x.keys || !x.keys.userSecret || !x.keys.vaultKey) throw new Error("link_unreadable");
+      if (now > x.exp + SLACK) throw new Error("link_expired"); // slack: phones' clocks differ
+      return x.keys;
+    });
+  }
+
+  /* ---------------- joining (pure) ---------------- */
+  // Entries a person typed. Bank rows and scheduled ones come back by
+  // themselves, and the same bank connected twice gives every row a new id, so
+  // carrying those over would count each purchase twice.
+  function typed(e) { return !!e && !!e.id && !/^(sf-|rec)/.test(String(e.id)); }
+  function bankNames(d) {
+    var seen = {};
+    return (((d && d.settings) || {}).bankLinks || []).map(function (l) { return (l && l.institution && l.institution.name) || "your bank"; })
+      .filter(function (n) { return seen[n] ? false : (seen[n] = true); });
+  }
+  // The store a device has after it joins: the other device's copy, plus
+  // whatever was typed here. The PIN stays with this device.
+  // -> { data, kept, banks, dropped, missing }
+  function join(theirs, mine, keys, now) {
+    var data = JSON.parse(JSON.stringify(theirs)), kept = 0;
+    mine = mine || {};
+    var gone = {}, del = data.deleted || {};
+    (del.txns || []).concat(del.income || []).forEach(function (s) { gone[String(s).split("@")[0]] = 1; });
+    ["txns", "income"].forEach(function (list) {
+      var ids = {}, same = {};
+      var sig = function (e) { return [e.date, e.amount, String(e.merchant || e.source || "").trim().toLowerCase()].join("|"); };
+      (data[list] = data[list] || []).forEach(function (e) { ids[e.id] = 1; if (typed(e)) same[sig(e)] = 1; });
+      (mine[list] || []).filter(typed).forEach(function (e) {
+        if (ids[e.id] || gone[e.id] || same[sig(e)]) return;
+        e = JSON.parse(JSON.stringify(e));
+        if (e.categoryId) e.categoryId = category(data, mine, e.categoryId);
+        data[list].push(e);
+        kept++;
+      });
+      data[list].sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    });
+    var s = data.settings = data.settings || {};
+    s.relayKeys = { userSecret: keys.userSecret, vaultKey: keys.vaultKey };
+    s.linked = 1;
+    s.onboarded = true;
+    if (mine.settings && mine.settings.lock) s.lock = mine.settings.lock;
+    else delete s.lock;
+    // A hair newer than the copy it came from, so `linked` spreads but any
+    // real change made on the other device still wins.
+    data.settingsTs = (data.settingsTs || 0) + 1;
+    data.updatedAt = Math.max(now, (data.updatedAt || 0) + 1);
+    var banks = bankNames(theirs), dropped = bankNames(mine);
+    return { data: data, kept: kept, banks: banks, dropped: dropped,
+      missing: dropped.filter(function (n) { return banks.indexOf(n) < 0; }) };
+  }
+  // A category made on this device: match it by name, else bring it along.
+  function category(data, mine, id) {
+    var has = (data.categories || []).some(function (c) { return c.id === id; });
+    if (has) return id;
+    var c = (mine.categories || []).filter(function (x) { return x.id === id; })[0];
+    if (!c) return null;
+    var twin = data.categories.filter(function (x) { return String(x.name).toLowerCase() === String(c.name).toLowerCase(); })[0];
+    if (twin) return twin.id;
+    data.categories.push(JSON.parse(JSON.stringify(c)));
+    return id;
+  }
+
+  /* ---------------- the PIN stays on its device ---------------- */
+  // settings.lock guards one device's store, so it must not ride device sync.
+  function withLock(d, lock) {
+    if (!d || !d.settings) return d;
+    var s = Object.assign({}, d.settings);
+    if (lock) s.lock = lock;
+    else delete s.lock;
+    return Object.assign({}, d, { settings: s });
+  }
+
+  root.BudgetLink = { newCode: newCode, pretty: pretty, clean: clean, valid: valid, derive: derive, seal: seal, open: open,
+    join: join, withLock: withLock, MINUTES: MINUTES };
+})(typeof globalThis !== "undefined" ? globalThis : this);
 </script>
 <script>/* sync merge tests */
 /* Merge-logic tests (pure, sync) — folded into the in-app self-check.
@@ -4175,6 +4352,7 @@ const { useState, useEffect, useMemo, useCallback, useRef, Component } = React;
 const C = window.BudgetCore;
 const I = window.BudgetInsights;
 const PL = window.BudgetPlaces;
+const BL = window.BudgetLink;
 const SEED = window.BudgetSeed;
 const STORE = window.BudgetStorage;
 const SCHEMA_VERSION = 13;
@@ -4382,7 +4560,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.57";
+const BUILD_ID = "2026-12-29.58";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -4747,7 +4925,7 @@ function deviceSyncStatus() {
 // launch would sync the erased data straight back.
 function eraseDevice() {
   try {
-    ["budget:sync:v1", "stash.relay.userSecret", "stash.relay.vaultKey", "stash.snap.status"].forEach((k) =>
+    ["budget:sync:v1", "stash.relay.userSecret", "stash.relay.vaultKey", "stash.snap.status", "stash.linked.note"].forEach((k) =>
       localStorage.removeItem(k),
     );
   } catch (e) {}
@@ -5584,28 +5762,33 @@ function App() {
     const st = cloud.current;
     const P = window.BankProviderRelay;
     const S = window.BudgetSync;
-    if (!bootRef.current || !P || !P.snapGet || !S || !S.cloudCycle) return;
-    if (!(window.__stashHasRelayId && window.__stashHasRelayId())) return;
+    if (!bootRef.current || !P || !P.snapGet || !S || !S.cloudCycle) return Promise.resolve();
+    sweepLinkDrop();
+    if (!(window.__stashHasRelayId && window.__stashHasRelayId())) return Promise.resolve();
     clearTimeout(st.timer);
     st.timer = 0;
     if (st.running) {
       st.again = true;
-      return;
+      return st.now;
     }
     st.running = true;
     st.lastAt = Date.now();
     const later = (ms) => {
       if (!st.timer) st.timer = setTimeout(cloudSync, ms);
     };
-    S.cloudCycle({
+    // The PIN belongs to this device (see link.js): hide it from the merge.
+    const bare = (d) => BL.withLock(d, null);
+    const myLock = () => ((dataRef.current || {}).settings || {}).lock;
+    return (st.now = S.cloudCycle({
       get: () =>
         P.snapGet().then((r) => {
           const d = r.text ? JSON.parse(r.text) : null;
           if (d && !validShape(d)) throw new Error("snapshot_unreadable");
-          return { data: d && (d.schemaVersion || 1) < SCHEMA_VERSION ? applyMigrations(d) : d, ts: r.ts };
+          return { data: bare(d && (d.schemaVersion || 1) < SCHEMA_VERSION ? applyMigrations(d) : d), ts: r.ts };
         }),
-      put: (d, ts) => P.snapPut(JSON.stringify(d), ts),
-      local: () => dataRef.current,
+      // sent along because app versions before .58 still take the PIN from here
+      put: (d, ts) => P.snapPut(JSON.stringify(BL.withLock(d, myLock())), ts),
+      local: () => bare(dataRef.current),
       apply: (merged) => {
         // Settings fields remount when data arrives, which would drop
         // half-typed text: wait until nobody is typing or in a sheet.
@@ -5614,7 +5797,7 @@ function App() {
         const base = dataRef.current;
         setDataRaw((prev) => {
           // an edit queued in this same instant isn't in base yet: merge it too
-          const next = !prev || prev === base ? merged : S.mergeData(prev, merged);
+          const next = BL.withLock(!prev || prev === base ? merged : S.mergeData(prev, merged), ((prev || base).settings || {}).lock);
           dataRef.current = next;
           clearTimeout(saveTimer.current); // it may hold the pre-merge store
           saveTimer.current = setTimeout(() => {
@@ -5639,7 +5822,7 @@ function App() {
           st.again = false;
           later(2e3);
         }
-      });
+      }));
   }, []);
   const cloudSeen = useRef(null);
   useEffect(() => {
@@ -5765,6 +5948,7 @@ function App() {
         setSyncCfg,
         syncInfo,
         runSync,
+        cloudSync,
         bootUnlocked,
       },}
     )
@@ -6310,7 +6494,9 @@ function LockSetup({ settings, setSetting, data }) {
 // so the app requires a PIN before it can be opened. Full-screen, unskippable —
 // the only alternatives are to set a PIN or to remove the bank connection. Uses
 // the same PIN-creation + at-rest-encryption path as the optional LockSetup.
-function LockRequired({ data, setSetting, onRemoveBanks }) {
+// On a linked device removing the banks would remove them everywhere, so the
+// way out is to unlink this one.
+function LockRequired({ data, setSetting, onRemoveBanks, linked }) {
   const [p1, setP1] = useState("");
   const [p2, setP2] = useState("");
   const [msg, setMsg] = useState("");
@@ -6382,8 +6568,8 @@ function LockRequired({ data, setSetting, onRemoveBanks }) {
             , busy ? "Setting…" : "Set PIN & continue"
           )
           , confirmRemove ? (
-            React.createElement('button', { className: "btn danger-quiet" , onClick: onRemoveBanks,}
-              , "Tap again to remove bank & skip"
+            React.createElement('button', { className: "btn danger-quiet" , onClick: linked ? eraseDevice : onRemoveBanks,}
+              , linked ? "Tap again to erase this device only" : "Tap again to remove bank & skip"
             )
           ) : (
             React.createElement('button', {
@@ -6392,8 +6578,8 @@ function LockRequired({ data, setSetting, onRemoveBanks }) {
                 setConfirmRemove(true);
                 setTimeout(() => setConfirmRemove(false), 3000);
               },}
-, "Remove bank connections instead"
 
+              , linked ? "Unlink this device instead" : "Remove bank connections instead"
             )
           )
         )
@@ -6952,7 +7138,8 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
     )
   );
 }
-function Onboarding({ settings, setSetting, setTab }) {
+function Onboarding({ settings, setSetting, setTab, data }) {
+  const [linking, setLinking] = useState(false);
   const [step, setStep] = useState(0);
   const [floor, setFloor] = useState(centsToField(settings.balanceFloor));
   const pay0 = settings.paycheck || {};
@@ -7046,6 +7233,10 @@ function Onboarding({ settings, setSetting, setTab }) {
           , React.createElement('button', { className: "btn primary" , onClick: () => setStep(1),}
             , tr("ob_getstarted")
           )
+          , React.createElement('button', { className: "btn quiet" , onClick: () => setLinking(true),}, "I use it on another device"
+
+          )
+          , linking && React.createElement(EnterCode, { close: () => setLinking(false), data: data,} )
         )
       )
     );
@@ -7409,6 +7600,7 @@ function Main({
   setSyncCfg,
   syncInfo,
   runSync,
+  cloudSync,
   bootUnlocked,
 }) {
   const { settings, overrides, sinkingFunds } = data;
@@ -7588,6 +7780,14 @@ function Main({
   const [actFind, setActFind] = useState({ q: "", all: false });
   const [stashKey, setStashKey] = useState(0);
   const say = (msg, undo) => setNote({ msg, undo });
+  useEffect(() => {
+    if (locked) return;
+    try {
+      if (!localStorage.getItem("stash.linked.note")) return;
+      localStorage.removeItem("stash.linked.note");
+      say("This device is linked.");
+    } catch (e) {}
+  }, [locked]);
   useEffect(() => {
     if (!note) return;
     const t = setTimeout(() => setNote(null), note.undo ? 5000 : 2800);
@@ -9922,7 +10122,8 @@ function Main({
   const setSetting = (key, val) =>
     setData((d) => ({
       ...d,
-      settingsTs: Date.now(),
+      // the PIN is this device's own and never syncs, so it isn't a plan change
+      settingsTs: key === "lock" ? d.settingsTs : Date.now(),
       settings: {
         ...d.settings,
         [key]: val,
@@ -10127,7 +10328,7 @@ function Main({
         onForgot: eraseDevice,}
       )
     );
-  if (!settings.onboarded) return React.createElement(Onboarding, { settings: settings, setSetting: setSetting, setTab: setTab,} );
+  if (!settings.onboarded) return React.createElement(Onboarding, { settings: settings, setSetting: setSetting, setTab: setTab, data: data,} );
   // Mandatory lock once a real bank (SimpleFIN/Plaid) is connected — the app
   // holds financial data, so it can't be opened without a PIN. Demo/mock
   // connections don't count. Escape is to remove the bank connection.
@@ -10139,6 +10340,7 @@ function Main({
       React.createElement(LockRequired, {
         data: data,
         setSetting: setSetting,
+        linked: !!settings.linked,
         onRemoveBanks: () =>
           setSetting(
             "bankLinks",
@@ -10200,6 +10402,7 @@ function Main({
               setSyncCfg,
               syncInfo,
               runSync,
+              cloudSync,
               makeDiag,
             },
             sfMap: data.sfMap || {},
@@ -11058,6 +11261,354 @@ function SimpleHome(p) {
           )
         )
       )
+    )
+  );
+}
+/* ---- Link a device: "Show a code" on the device to keep and "Enter a code"
+   on the other. The code logic and what joining does to the data live in
+   link.js. Both sheets are real sheets, so device sync holds incoming changes
+   while they are open. ---- */
+const LINK_DROP = "stash.link.drop"; // { bearer, exp } of a package we left on the relay
+// Remove a package nobody picked up. Runs with every device sync.
+function sweepLinkDrop(now) {
+  try {
+    const d = JSON.parse(localStorage.getItem(LINK_DROP) || "null");
+    if (!d || (!now && Date.now() < d.exp)) return;
+    window.BankProviderRelay.dropClear(d.bearer).then(
+      () => {
+        const c = JSON.parse(localStorage.getItem(LINK_DROP) || "null");
+        if (c && c.bearer === d.bearer) localStorage.removeItem(LINK_DROP);
+      },
+      () => {},
+    );
+  } catch (e) {}
+}
+function linkErrorText(e) {
+  const code = String((e && e.message) || e || "");
+  if (code === "link_missing") return "We can't find that code so wait a moment or make a new one.";
+  if (code === "link_expired") return "That code has expired so make a new one.";
+  if (code === "link_unreadable") return "That code doesn't open so make a new one.";
+  if (code === "link_same") return "These two devices are already linked.";
+  if (code === "link_empty") return "The other device has nothing saved yet so open it and make a new code.";
+  if (code === "link_newer") return "The other device has a newer version so update the app here first.";
+  if (code === "link_nothing") return "There is nothing on this device to share yet.";
+  if (/^(offline|relay_unreachable)$/.test(code)) return relayErrorText(code).replace("bank service can't be reached but your bank and login are fine", "sync service can't be reached");
+  return relayErrorText(e, "That didn't work.").replace("The bank service", "The sync service");
+}
+const linkWait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function ShowCode({ close, cloudSync, settings, setSetting }) {
+  const [st, setSt] = useState({ step: "busy" });
+  const [copied, setCopied] = useState(false);
+  const make = async (live) => {
+    setSt({ step: "busy" });
+    setCopied(false);
+    try {
+      const P = window.BankProviderRelay;
+      const keys = P.keys();
+      // the backup of these keys inside the store is what the other device gets
+      if ((settings.relayKeys || {}).userSecret !== keys.userSecret) setSetting("relayKeys", keys);
+      await linkWait(60);
+      await cloudSync();
+      if (!(await P.snapGet()).text) throw new Error("link_nothing");
+      sweepLinkDrop(true);
+      const code = BL.newCode();
+      const pkg = await BL.seal(code, keys, Date.now());
+      await P.dropPut(pkg.bearer, pkg.blob);
+      try {
+        localStorage.setItem(LINK_DROP, JSON.stringify({ bearer: pkg.bearer, exp: pkg.exp }));
+      } catch (e) {}
+      if (live.on) setSt({ step: "code", code, bearer: pkg.bearer, exp: pkg.exp });
+      else sweepLinkDrop(true);
+    } catch (e) {
+      if (live.on) setSt({ step: "error", msg: linkErrorText(e) });
+    }
+  };
+  const live = useRef({ on: true });
+  useEffect(() => {
+    const l = (live.current = { on: true });
+    make(l);
+    return () => {
+      l.on = false;
+    };
+  }, []);
+  // The other device removes the package once it has joined.
+  useEffect(() => {
+    if (st.step !== "code") return;
+    let seen = false;
+    const look = () => {
+      if (Date.now() > st.exp) {
+        sweepLinkDrop(true);
+        return setSt({ step: "error", msg: "That code has expired." });
+      }
+      if (document.visibilityState !== "visible") return;
+      window.BankProviderRelay.dropGet(st.bearer).then(
+        (blob) => {
+          if (blob) seen = true; // the relay can lag, so "gone" only counts after "there"
+          else if (seen) {
+            try {
+              localStorage.removeItem(LINK_DROP);
+            } catch (e) {}
+            if (!settings.linked) setSetting("linked", 1);
+            buzz([8, 30, 8]);
+            setSt({ step: "done" });
+          }
+        },
+        () => {},
+      );
+    };
+    look();
+    const t = setInterval(look, 8e3);
+    return () => clearInterval(t);
+  }, [st.step, st.bearer]);
+  const done = () => {
+    if (st.step === "code") sweepLinkDrop(true);
+    close();
+  };
+  const copy = () => {
+    const ok = () => {
+      buzz(8);
+      setCopied(true);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(BL.pretty(st.code)).then(ok, () => {});
+  };
+  return (
+    React.createElement(LinkSheet, { close: done,}
+      , React.createElement('h3', null, st.step === "done" ? "Your devices are linked" : "Link another device")
+      , st.step === "busy" && React.createElement('p', { className: "hint", role: "status",}, "Making your code…"  )
+      , st.step === "error" && React.createElement('p', { className: "hint err" , role: "alert",}, st.msg)
+      , st.step === "done" && React.createElement('p', { className: "hint",}, "Both now share one copy of your data."       )
+      , st.step === "code" && (
+        React.createElement('div', null
+          , React.createElement('p', { className: "hint",}, "The other device will take on the data from this one."          )
+          , React.createElement('ol', { className: "linksteps",}
+            , React.createElement('li', null, "Open In My Stash on the other device."       )
+            , React.createElement('li', null, "Go to "
+                , React.createElement('b', null, "Stash"), " and "  , React.createElement('b', null, "Sync across devices"  ), "."
+            )
+            , React.createElement('li', null, "Tap "
+               , React.createElement('b', null, "Enter a code"  ), " and type this one."
+            )
+          )
+          , React.createElement('div', { className: "linkcode", 'aria-label': "Your code is " + st.code.split("").join(" "),}
+            , BL.pretty(st.code).split("-").map((g, i) => (
+              React.createElement('span', { key: i, 'aria-hidden': "true",}
+                , g
+              )
+            ))
+          )
+          , React.createElement('p', { className: "hint",}, "On a new install tap “I use it on another device” instead."           )
+          , React.createElement('p', { className: "hint",}, "It works until "
+               , new Date(st.exp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), "."
+          )
+          , React.createElement('p', { className: "hint",}
+            , React.createElement('b', null, "Never share this code because it opens all of your data."          )
+          )
+        )
+      )
+      , React.createElement('div', { className: "btn-row",}
+        , st.step === "code" && (
+          React.createElement('button', { className: "btn primary" , onClick: copy,}
+            , copied ? "Copied" : "Copy code"
+          )
+        )
+        , st.step === "error" && (
+          React.createElement('button', { className: "btn primary" , onClick: () => make(live.current),}, "Make a new code"
+
+          )
+        )
+        , React.createElement('button', { className: "btn " + (st.step === "done" ? "primary" : "quiet"), onClick: done,}
+          , st.step === "code" ? "Cancel" : "Done"
+        )
+      )
+    )
+  );
+}
+
+// Reads the other device's synced copy with its keys.
+async function readTheirs(keys) {
+  const r = await window.BankProviderRelay.readAs(keys);
+  const d = r.text ? JSON.parse(r.text) : null;
+  if (!d) throw new Error("link_empty");
+  if (!validShape(d)) throw new Error("link_unreadable");
+  if ((d.schemaVersion || 1) > SCHEMA_VERSION) throw new Error("link_newer");
+  return applyMigrations(d);
+}
+function EnterCode({ close, data, exportJSON }) {
+  const [typed, setTyped] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState(null); // { keys, bearer, plan, entries, floor }
+  const live = useRef(true);
+  useEffect(
+    () => () => {
+      live.current = false;
+    },
+    [],
+  );
+  const code = BL.clean(typed);
+  const mineId = () => (window.__stashHasRelayId && window.__stashHasRelayId() ? window.BankProviderRelay.keys().userSecret : null);
+  const find = async () => {
+    if (!BL.valid(code)) return setErr("Check the code because a letter looks wrong.");
+    setBusy(true);
+    setErr("");
+    try {
+      const d = await BL.derive(code);
+      let blob = null;
+      for (let i = 0; i < 4 && !blob; i++) {
+        if (i) await linkWait(2500); // a brand new package can take a moment to appear
+        blob = await window.BankProviderRelay.dropGet(d.bearer);
+      }
+      if (!blob) throw new Error("link_missing");
+      const keys = await BL.open(d, blob, Date.now());
+      if (keys.userSecret === mineId()) throw new Error("link_same");
+      const theirs = await readTheirs(keys);
+      if (!live.current) return;
+      setFound({
+        keys,
+        bearer: d.bearer,
+        plan: BL.join(theirs, data, keys, Date.now()),
+        entries: theirs.txns.length + theirs.income.length,
+        floor: (theirs.settings || {}).balanceFloor || 0,
+      });
+    } catch (e) {
+      if (live.current) setErr(linkErrorText(e));
+    }
+    if (live.current) setBusy(false);
+  };
+  const join = async () => {
+    setBusy(true);
+    setErr("");
+    let left = false; // past the point where nothing had changed
+    try {
+      const P = window.BankProviderRelay;
+      const plan = BL.join(await readTheirs(found.keys), data, found.keys, Date.now());
+      // This device's own account would be left behind with live bank access.
+      // Other devices may still use it if this one was linked before.
+      if (mineId() && !(data.settings || {}).linked) await P.eraseAccount();
+      left = true;
+      await STORE.replace(plan.data);
+      const lockOn = !!(plan.data.settings.lock && plan.data.settings.lock.enabled);
+      window.__stashInstallRelayKeys(found.keys, lockOn);
+      try {
+        ["stash.relay.lastSync", "stash.relay.lastSyncSig", "stash.snap.status"].forEach((k) => localStorage.removeItem(k));
+        localStorage.setItem("stash.linked.note", "1");
+      } catch (e) {}
+      await Promise.race([P.dropClear(found.bearer).catch(() => {}), linkWait(4e3)]);
+      location.reload();
+    } catch (e) {
+      setBusy(false);
+      setErr(left ? "Linking stopped partway so try it again." : linkErrorText(e).replace(/\.$/, "") + " and nothing changed here.");
+    }
+  };
+  const list = (a) => (a.length < 3 ? a.join(" and ") : a.length + " banks");
+  const count = (n) => (n === 1 ? "1 entry" : n + " entries");
+  return (
+    React.createElement(LinkSheet, { close: busy && found ? () => {} : close,}
+      , React.createElement('h3', null, found ? "Link this device?" : "Enter your code")
+      , !found ? (
+        React.createElement('div', null
+          , React.createElement('p', { className: "hint",}, "Get it on your other device under Stash and Sync across devices."           )
+          , React.createElement('input', {
+            className: "lk-input linkinput" ,
+            type: "text",
+            autoComplete: "off",
+            autoCorrect: "off",
+            autoCapitalize: "characters",
+            spellCheck: false,
+            'aria-label': "Code from your other device"    ,
+            placeholder: "XXXX-XXXX-XXXX-XXXX",
+            value: BL.pretty(code),
+            onChange: (e) => {
+              setTyped(e.target.value);
+              setErr("");
+            },
+            onKeyDown: (e) => {
+              if (e.key === "Enter" && code.length === 16 && !busy) find();
+            },}
+          )
+          , React.createElement('p', { className: "hint",}
+            , React.createElement('b', null, "Only use a code from your own device."       )
+          )
+        )
+      ) : (
+        React.createElement('div', null
+          , React.createElement('p', { className: "hint",}, "The other device has"
+               , " "
+            , [found.plan.banks.length ? found.plan.banks.length + (found.plan.banks.length === 1 ? " bank" : " banks") : "", count(found.entries), found.floor ? "a " + fmt0(found.floor) + " floor" : ""]
+              .filter(Boolean)
+              .join(" and "), "."
+
+          )
+          , React.createElement('ul', { className: "linksteps",}
+            , React.createElement('li', null, "This device takes the bills and floor and history from there."          )
+            , found.plan.kept > 0 && React.createElement('li', null, count(found.plan.kept), " you typed here "    , found.plan.kept === 1 ? "comes" : "come", " along." )
+            , found.plan.dropped.length > 0 && !(data.settings || {}).linked && (
+              React.createElement('li', null, "The separate connection to "    , list(found.plan.dropped), " on this device is removed."     )
+            )
+            , found.plan.missing.length > 0 && React.createElement('li', null, "You will need to connect "     , list(found.plan.missing), " again." )
+            , data.settings && data.settings.lock && data.settings.lock.enabled ? (
+              React.createElement('li', null, "Your PIN here stays the same."     )
+            ) : (
+              found.plan.banks.length > 0 && React.createElement('li', null, "You will set a PIN for this device next."        )
+            )
+          )
+        )
+      )
+      , err && React.createElement('p', { className: "hint err" , role: "alert",}, err)
+      , React.createElement('div', { className: "btn-row",}
+        , found ? (
+          React.createElement('button', { className: "btn primary" , onClick: join, disabled: busy,}
+            , busy ? "Linking…" : "Link this device"
+          )
+        ) : (
+          React.createElement('button', { className: "btn primary" , onClick: find, disabled: busy || code.length < 16,}
+            , busy ? "Checking…" : "Continue"
+          )
+        )
+        , found && exportJSON && (
+          React.createElement('button', { className: "btn quiet" , onClick: exportJSON, disabled: busy,}, "Export a backup first"
+
+          )
+        )
+        , React.createElement('button', { className: "btn quiet" , onClick: close, disabled: busy && !!found,}, "Cancel"
+
+        )
+      )
+    )
+  );
+}
+function LinkSheet({ close, children }) {
+  return ReactDOM.createPortal(
+    React.createElement('div', null
+      , React.createElement('div', { className: "sheet-bg", onClick: close,} )
+      , React.createElement(DragSheetShell, { close: close,}, children)
+    ),
+    document.body,
+  );
+}
+// Settings > Sync across devices.
+function LinkDevices({ settings, setSetting, data, cloudSync, exportJSON }) {
+  const [open, setOpen] = useState("");
+  const linked = !!settings.linked;
+  return (
+    React.createElement('div', null
+      , React.createElement('p', { className: "hint",}
+        , linked ? "Your linked devices share one copy of your data." : "Each device keeps its own copy until you link them."
+      )
+      , React.createElement('div', { className: "btn-row",}
+        , React.createElement('button', { className: "btn primary" , onClick: () => setOpen("show"),}, "Show a code"
+
+        )
+        , React.createElement('button', { className: "btn quiet" , onClick: () => setOpen("enter"),}, "Enter a code"
+
+        )
+      )
+      , React.createElement('p', { className: "hint",}
+        , linked ? "To unlink this one use Start over and pick “This device only”." : "Show the code on the device with the right numbers."
+      )
+      , open === "show" && React.createElement(ShowCode, { close: () => setOpen(""), cloudSync: cloudSync, settings: settings, setSetting: setSetting,} )
+      , open === "enter" && React.createElement(EnterCode, { close: () => setOpen(""), data: data, exportJSON: exportJSON,} )
     )
   );
 }
@@ -13134,22 +13685,22 @@ function Settings(p) {
     } catch (e) {}
   };
   const deviceSync = deviceSyncStatus();
-  const deviceSyncCap = !deviceSync.on
-    ? "starts when you connect a bank"
-    : deviceSync.err
+  const deviceSyncCap = deviceSync.err
     ? "problem syncing"
-    : deviceSync.at
-      ? "synced " + relTime(deviceSync.at)
-      : "automatic";
+    : !settings.linked
+      ? "not linked"
+      : deviceSync.at
+        ? "linked · synced " + relTime(deviceSync.at)
+        : "linked";
   const deviceSyncLine = !deviceSync.on
-    ? "Sync starts once this device connects a bank."
+    ? "Nothing is synced from this device yet."
     : deviceSync.err
     ? (/relay_unreachable|offline/.test(deviceSync.err)
         ? relayErrorText(deviceSync.err).replace(" bank service", " sync service")
         : relayErrorText(deviceSync.err, "The last sync failed.")
       ).replace(/\.$/, "") + (deviceSync.at ? " (last good sync " + relTime(deviceSync.at) + ")." : ".")
     : deviceSync.at
-      ? "Last synced " + relTime(deviceSync.at)
+      ? (settings.linked ? "Last synced " : "Encrypted copy saved ") + relTime(deviceSync.at)
       : "Not synced from this device yet";
   const PAGES = {
     income: {
@@ -13530,18 +14081,12 @@ function Settings(p) {
       )
       , page === "sync" && (
         React.createElement('section', { className: "card setpage" ,}
-          , React.createElement('div', {
-            className: "hint",
-            style: {
-              marginTop: 0,
-            },}
-, "Your devices sync in the background and the server only ever sees encrypted data."
-
-          )
+          , React.createElement(LinkDevices, { settings: settings, setSetting: setSetting, data: data, cloudSync: p.cloudSync, exportJSON: exportJSON,} )
           , React.createElement('div', { className: "syncline" + (deviceSync.err ? " bad" : ""), role: "status",}
             , React.createElement('span', { className: "sync-dot", 'aria-hidden': "true",} )
             , React.createElement('span', { className: "sync-msg",}, deviceSyncLine)
           )
+          , React.createElement('p', { className: "hint",}, "Our server only ever sees encrypted data."      )
         )
       )
       , page === "lock" && (

@@ -563,3 +563,9 @@ details.hint-more summary{cursor:pointer;font-size:var(--t-footnote);font-weight
   *,*::before,*::after{animation-duration:.001ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
   .sky i,.wave svg,.kpis{animation:none!important}
 }
+/* link a device */
+.linksteps{margin:12px 0;padding-left:22px;display:grid;gap:6px;line-height:1.45}
+.linkcode{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px 0 12px;-webkit-user-select:all;user-select:all}
+.linkcode span{padding:16px 0;border-radius:18px;background:rgb(var(--stash) / .22);box-shadow:inset 0 0 0 1px var(--rim);text-align:center;font:600 19px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em}
+.linkinput{width:100%;text-align:center;font:600 18px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em}
+@media (max-width:350px){.linkcode{grid-template-columns:repeat(2,1fr)}.linkinput{font-size:16px}}

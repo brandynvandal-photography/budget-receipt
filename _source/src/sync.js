@@ -114,6 +114,8 @@
       if (planSide.settings) merged.settings = JSON.parse(JSON.stringify(planSide.settings));
       if (planSide.bills !== undefined) merged.bills = JSON.parse(JSON.stringify(planSide.bills));
     }
+    // Linked devices stay linked whichever plan wins.
+    if ((local.settings || {}).linked || (remote.settings || {}).linked) (merged.settings = merged.settings || {}).linked = 1;
     merged.settingsTs = Math.max(lts, rts);
     merged.updatedAt = Math.max(local.updatedAt || 0, remote.updatedAt || 0);
     return merged;

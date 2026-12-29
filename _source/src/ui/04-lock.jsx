@@ -479,7 +479,9 @@ function LockSetup({ settings, setSetting, data }) {
 // so the app requires a PIN before it can be opened. Full-screen, unskippable —
 // the only alternatives are to set a PIN or to remove the bank connection. Uses
 // the same PIN-creation + at-rest-encryption path as the optional LockSetup.
-function LockRequired({ data, setSetting, onRemoveBanks }) {
+// On a linked device removing the banks would remove them everywhere, so the
+// way out is to unlink this one.
+function LockRequired({ data, setSetting, onRemoveBanks, linked }) {
   const [p1, setP1] = useState("");
   const [p2, setP2] = useState("");
   const [msg, setMsg] = useState("");
@@ -551,8 +553,8 @@ function LockRequired({ data, setSetting, onRemoveBanks }) {
             {busy ? "Setting…" : "Set PIN & continue"}
           </button>
           {confirmRemove ? (
-            <button className="btn danger-quiet" onClick={onRemoveBanks}>
-              {"Tap again to remove bank & skip"}
+            <button className="btn danger-quiet" onClick={linked ? eraseDevice : onRemoveBanks}>
+              {linked ? "Tap again to erase this device only" : "Tap again to remove bank & skip"}
             </button>
           ) : (
             <button
@@ -562,7 +564,7 @@ function LockRequired({ data, setSetting, onRemoveBanks }) {
                 setTimeout(() => setConfirmRemove(false), 3000);
               }}
             >
-              Remove bank connections instead
+              {linked ? "Unlink this device instead" : "Remove bank connections instead"}
             </button>
           )}
         </div>

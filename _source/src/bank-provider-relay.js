@@ -37,10 +37,11 @@
   root.__stashHasRelayId = function () { var v = null; try { v = localStorage.getItem("stash.relay.userSecret"); } catch (e) {} return !!(memKeys["stash.relay.userSecret"] || v); };
   var userSecret = function () { return keep("stash.relay.userSecret", function () { return b64url(rnd(32)); }); };
   var vaultKey = function () { return keep("stash.relay.vaultKey", function () { return b64(rnd(32)); }); };
-  function callApi(method, path, body) {
+  // `as` calls with another account's secret (only used to link a device)
+  function callApi(method, path, body, as) {
     return fetch(RELAY_BASE + path, {
       method: method,
-      headers: { "Authorization": "Bearer " + userSecret(), "Content-Type": "application/json" },
+      headers: { "Authorization": "Bearer " + (as || userSecret()), "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
@@ -71,15 +72,7 @@
     // snapGet -> { text|null, ts }; REJECTS on any failure (offline, relay
     // down, can't decrypt) so callers can't mistake "unknown" for "empty".
     snapGet: function () {
-      return callApi("GET", "/snapshot").then(function (r) {
-        if (!r || !r.blob) return { text: null, ts: (r && r.ts) || 0 };
-        var parts = String(r.blob).split(".");
-        var iv = Uint8Array.from(atob(parts[0]), function (c) { return c.charCodeAt(0); });
-        var ct = Uint8Array.from(atob(parts[1]), function (c) { return c.charCodeAt(0); });
-        return importVaultAes().then(function (k) { return crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, k, ct); })
-          .then(function (buf) { return { text: new TextDecoder().decode(buf), ts: r.ts || 0 }; },
-            function () { throw new Error("snapshot_unreadable"); });
-      }).then(function (v) { snapMark(true); return v; }, function (e) { snapMark(false, e); throw e; });
+      return readSnap().then(function (v) { snapMark(true); return v; }, function (e) { snapMark(false, e); throw e; });
     },
     // snapPut(text, ifTs) -> { conflict, ts }. ifTs is the version the text was
     // merged from; the relay refuses (409) if the cloud copy has moved on.
@@ -95,6 +88,13 @@
         snapMark(false, e); throw e;
       });
     },
+    // Linking a device (link.js). keys(): this device's account, made on first
+    // use. The locked package waits under a throwaway account of its own.
+    keys: function () { return { userSecret: userSecret(), vaultKey: vaultKey() }; },
+    readAs: function (keys) { return readSnap(keys); },
+    dropPut: function (bearer, blob) { return callApi("PUT", "/snapshot", { blob: blob }, bearer); },
+    dropGet: function (bearer) { return callApi("GET", "/snapshot", null, bearer).then(function (r) { return (r && r.blob) || null; }); },
+    dropClear: function (bearer) { return callApi("DELETE", "/account", {}, bearer); },
     // Erase everything the relay holds for this account: the sync copy, every
     // bank connection and the pass record. Waits for a save already on its way
     // and blocks new ones, so nothing lands after the erase.
@@ -115,8 +115,19 @@
       localStorage.setItem("stash.snap.status", JSON.stringify(st));
     } catch (e) {}
   }
-  function importVaultAes() {
-    var raw = Uint8Array.from(atob(vaultKey()), function (c) { return c.charCodeAt(0); });
+  function readSnap(as) {
+    return callApi("GET", "/snapshot", null, as && as.userSecret).then(function (r) {
+      if (!r || !r.blob) return { text: null, ts: (r && r.ts) || 0 };
+      var parts = String(r.blob).split(".");
+      var iv = Uint8Array.from(atob(parts[0]), function (c) { return c.charCodeAt(0); });
+      var ct = Uint8Array.from(atob(parts[1]), function (c) { return c.charCodeAt(0); });
+      return importVaultAes(as && as.vaultKey).then(function (k) { return crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, k, ct); })
+        .then(function (buf) { return { text: new TextDecoder().decode(buf), ts: r.ts || 0 }; },
+          function () { throw new Error("snapshot_unreadable"); });
+    });
+  }
+  function importVaultAes(key) {
+    var raw = Uint8Array.from(atob(key || vaultKey()), function (c) { return c.charCodeAt(0); });
     return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
   }
   root.BankProviderRelay = relay;

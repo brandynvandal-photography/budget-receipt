@@ -97,6 +97,10 @@
     saveFailed = true;
     label = MEM_LABEL;
   }
+  var replaced = false, SWAP = "stash.replaced";
+  if (root.addEventListener) root.addEventListener("storage", function (e) {
+    if (e.key === SWAP && e.newValue) { replaced = true; root.location.reload(); }
+  });
   function persist(value) {
     idbSet(value);                         // durable backup (ciphertext when encrypted)
     if (!backend) return;
@@ -141,9 +145,23 @@
     },
     save: function (data) {
       // mem is always plaintext (RAM only); the persisted copy is ciphertext when on
+      if (replaced) return;
       mem = data;
-      if (cryptoKey) { encryptData(data).then(persist).catch(function () {}); }
+      if (cryptoKey) { encryptData(data).then(function (v) { if (!replaced) persist(v); }).catch(function () {}); }
       else { persist(data); }
+    },
+    // Swap in a whole new store (linking a device) and ignore every later save
+    // until the page reloads, so nothing still running can write the old one
+    // back. Resolves once it is on disk. Other open tabs reload too.
+    replace: function (data) {
+      replaced = true;
+      return (cryptoKey ? encryptData(data) : Promise.resolve(data)).then(function (v) {
+        var ok = false;
+        try { if (backend) { backend.setItem(KEY, JSON.stringify(v)); ok = true; } } catch (e) {}
+        // no room: drop the old copy so the next load takes the backup below
+        if (!ok) { try { root.localStorage.removeItem(KEY); } catch (e) {} }
+        return idbSet(v).then(function () { try { root.localStorage.setItem(SWAP, String(Date.now())); } catch (e) {} });
+      }).catch(function (e) { replaced = false; throw e; });
     },
     // unlock at boot: derive the key from the PIN + the stored envelope's salt
     // and decrypt. Resolves the plaintext data, or null on a wrong PIN.
