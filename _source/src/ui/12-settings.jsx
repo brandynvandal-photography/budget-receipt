@@ -203,7 +203,9 @@ function Settings(p) {
           ? fmt0(settings.monthlySavings) +
             "/mo" +
             ((settings.savingsGoal || 0) > 0 ? " \xB7 goal " + fmt0(settings.savingsGoal) : "")
-          : "off",
+          : settings.savePlan
+            ? fmt0(settings.savePlan.cents) + " each " + (now.period.mode === "cycle" ? "payday" : "month")
+            : "off",
     },
     safety: {
       title: "Floor & safety net",
@@ -252,6 +254,10 @@ function Settings(p) {
   const goal = settings.savingsGoal || 0,
     left = Math.max(0, goal - savedTotal);
   const placeAct = usePlaceActions(p);
+  const plan = useMemo(() => (now.empty ? null : I.plan(p.src, now)), [p.src, now]),
+    planAct = usePlanActions(p),
+    savePlan = settings.savePlan,
+    hint = (kind) => <PlanHint kind={kind} plan={plan} n={now} settings={settings} savedTotal={savedTotal} act={planAct} />;
   const savePlaces = Object.entries(settings.savePlaces || {}).filter(([k, v]) => v && v.as !== "no" && k.indexOf("r:") !== 0);
   const days = I.covers(savedReady, burn);
   const more = Math.min(2500, now.safe);
@@ -428,6 +434,20 @@ function Settings(p) {
       )}
       {page === "savings" && (
         <section className="card setpage">
+          {savePlan ? (
+            <div className="field">
+              <label>
+                {fmt0(savePlan.cents)} each {now.period.mode === "cycle" ? "payday" : "month"}
+                <span className="f-sub">Home reminds you and you tap to stash.</span>
+              </label>
+              <button className="btn quiet" onClick={planAct.stop}>
+                Stop
+              </button>
+            </div>
+          ) : (
+            !(settings.monthlySavings > 0) && hint("save")
+          )}
+          {!(settings.savingsGoal > 0) && hint("goal")}
           <div className="field">
             <label>
               Amount per month<span className="f-sub">This is stashed on the 1st of each month.</span>
@@ -449,11 +469,14 @@ function Settings(p) {
               Savings goal<span className="f-sub">The water line fills toward this.</span>
             </label>
             <MoneyInput
-              key={"sg" + rev}
+              key={"sg" + rev + settings.savingsGoal}
               defaultValue={centsToField(settings.savingsGoal)}
               onBlur={setMoney("savingsGoal")}
             />
           </div>
+          {plan && settings.savingsGoal > savedTotal && reachLine(plan, settings.savingsGoal, settings, savedTotal) && (
+            <p className="fine">{reachLine(plan, settings.savingsGoal, settings, savedTotal).replace("it", "your goal")}</p>
+          )}
           {savePlaces.map(([k, v]) => (
             <div className="field" key={k}>
               <label>
@@ -469,6 +492,7 @@ function Settings(p) {
       )}
       {page === "safety" && (
         <section className="card setpage">
+          {hint("floor")}
           <div className="field">
             <label>
               Savings starting point
@@ -485,7 +509,7 @@ function Settings(p) {
               Your floor<span className="f-sub">Answers keep your bank above this.</span>
             </label>
             <MoneyInput
-              key={"bf" + rev}
+              key={"bf" + rev + settings.balanceFloor}
               defaultValue={centsToField(settings.balanceFloor)}
               onBlur={setMoney("balanceFloor")}
             />

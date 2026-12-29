@@ -221,7 +221,8 @@
     (p.txns || []).concat(p.income || []).forEach(function (t) {
       if (!real(t)) return;
       seen[t.date] = 1;
-      if (first == null || t.date < first) first = t.date;
+      // History starts with everyday spending. Rent and pay alone say nothing.
+      if (t.categoryId !== undefined && everyday(t) && (first == null || t.date < first)) first = t.date;
     });
     if (first == null || len < 1) return null;
     var from = addDays(today, -BACK); if (first > from) from = first;
@@ -304,6 +305,16 @@
     return Math.min.apply(null, full.map(function (m) { return C.monthIncome(p.income || [], m); }));
   }
 
+  // What bills and subscriptions take in a usual month.
+  function fixedMonth(p, byId, subIds, months) {
+    if (!months.length) return 0;
+    return months.reduce(function (s, m) {
+      return s + sumBetween(p.txns || [], m + "-01", addMonths(m, 1) + "-01", function (t) {
+        return counts(t) && (kindOf(byId[t.categoryId]) === "bill" || subIds[t.id]);
+      });
+    }, 0) / months.length;
+  }
+
   /* ---------- the one basis ---------- */
   function now(p) {
     var today = p.today, month = today.slice(0, 7), txns = p.txns || [], income = p.income || [];
@@ -380,11 +391,7 @@
     var uneven = freelance || settings.incomeMode === "hourly", low = re && uneven ? lowMonth(p, monthsAll) : null, slow = 0;
     if (low != null && horizon !== "month") {
       var next = Math.min(30, dayDiff(period.start, period.end));
-      var fixed = recent.length ? recent.reduce(function (s, m) {
-        return s + between(m, function (t) { return counts(t) && (kindOf(byId[t.categoryId]) === "bill" || subIds[t.id]); });
-      }, 0) / recent.length : 0;
-      var needDay = re.basics / days;
-      slow = Math.max(0, Math.round((fixed + needDay * 30 - low) * next / 30));
+      slow = Math.max(0, Math.round((fixedMonth(p, byId, subIds, recent) + re.basics / days * 30 - low) * next / 30));
     }
     var safe = spare >= 2500 ? Math.floor(spare / 2500) * 2500 : Math.floor(spare / 500) * 500;
 
@@ -466,6 +473,62 @@
     if (hi < 1 || !yes(1)) return 0;
     while (lo < hi) { var mid = Math.ceil((lo + hi) / 2); if (yes(mid)) lo = mid; else hi = mid - 1; }
     return lo;
+  }
+
+  /* ---------- a plan that fits ---------- */
+  // What this person could set, worked out from the same past stretches. These
+  // are only suggestions and nothing changes until one is accepted.
+  //   floor: the gap between a normal pay cycle and a rough one (9 in 10).
+  //          `step` is how much of it fits now and still lasts 8 times in 10.
+  //   save:  half of what the leanest recent month leaves after bills and a
+  //          rough month, per payday. Taking all of it ran tight budgets dry.
+  //          Null when income is unknown. `each` is 0 when nothing is spare.
+  //   goal:  the first of a month of basics, a full month, or three of them
+  //          that is not saved yet.
+  var CHECKS = { weekly: 4, biweekly: 2, semimonthly: 2, monthly: 1 }; // in the leanest month
+  function plan(p, n) {
+    if (!n.replay || n.bank == null) return null;
+    var settings = p.settings || {}, byId = indexCats(p.categories), cycle = n.period.mode === "cycle";
+    var sched = (settings.paycheck || {}).schedule || "biweekly";
+    var everyday = function (t) { return isEveryday(t, byId) && !n.subIds[t.id]; };
+    var run = replay(p, everyday, byId, Math.min(28, dayDiff(n.period.start, n.period.end))), month = replay(p, everyday, byId, 28);
+    if (!run || !month) return null;
+    var up = function (c, to) { return Math.ceil(c / to) * to; }, down = function (c, to) { return Math.floor(c / to) * to; };
+
+    var have = settings.balanceFloor || 0;
+    var target = Math.max(2500, up(enough(run.sums, 0.9) - enough(run.sums, 0.5), 2500));
+    var step = Math.min(Math.max(0, target - have), down(n.safe, 2500));
+    var floor = { target: target, have: have, to: have + step, step: step, covered: have >= target, freeAfter: n.free - step };
+
+    var months = C.monthsWithData(p.income || [], p.txns || []).filter(function (m) { return m < n.month; });
+    var low = lowMonth(p, months), checks = cycle ? CHECKS[sched] || 2 : 1, save = null;
+    var typed = (settings.commitments || []).reduce(function (s, c) { return s + (c.amount || 0); }, 0);
+    var bills = Math.max(typed, fixedMonth(p, byId, n.subIds, months.slice(-3)));
+    if (low > 0) {
+      var spare = low - bills - enough(month.sums, 0.8) * 30 / 28;
+      var each = Math.max(0, down(Math.min(spare / 2, low * 0.2) / checks, 500));
+      save = { each: each, month: each * checks };
+    }
+
+    var basics = month.basics * 30 / 28, all = bills + enough(month.sums, 0.5) * 30 / 28, saved = p.savedTotal || 0, goal = null;
+    [[basics, "basics"], [all, "month"], [all * 3, "three"]].forEach(function (g) {
+      var cents = up(g[0], g[0] >= 100000 ? 10000 : 5000);
+      if (!goal && cents >= 5000 && saved < cents) goal = { cents: cents, what: g[1] };
+    });
+    return { floor: floor, save: save, goal: goal, unit: cycle ? "payday" : "month", checks: checks };
+  }
+  // The month a goal is reached at this much a month. Null past five years.
+  function reach(today, goal, saved, perMonth) {
+    if (!(perMonth > 0) || !(goal > 0)) return null;
+    var m = Math.max(0, Math.ceil((goal - (saved || 0)) / perMonth));
+    return m > 60 ? null : addMonths(today.slice(0, 7), m);
+  }
+  // The savings reminder for this pay cycle: what was planned or what fits.
+  function planDue(settings, n) {
+    var s = (settings || {}).savePlan;
+    if (!s || !(s.cents > 0) || n.bank == null || n.period.start < s.from || s.done === n.period.start) return null;
+    var cents = Math.min(s.cents, n.safe);
+    return cents >= 500 ? { cents: cents, less: cents < s.cents } : null;
   }
 
   /* ---------- the map: parts that add up ---------- */
@@ -882,7 +945,7 @@
 
   root.BudgetInsights = {
     addDays: addDays, dayDiff: dayDiff, addMonths: addMonths, kindOf: kindOf, lastPayday: lastPayday,
-    periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, byCategory: byCategory, map: map,
+    periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, plan: plan, planDue: planDue, reach: reach, byCategory: byCategory, map: map,
     blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim, cleanName: cleanName,
     covers: covers, stashLine: stashLine, cap: cap, spentToday: spentToday,
   };

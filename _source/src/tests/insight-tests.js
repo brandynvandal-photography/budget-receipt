@@ -59,6 +59,7 @@
     eq("basics are named", r1.basicsParts.map(function (c) { return c.name; }), ["Groceries"]);
     eq("steady weeks always last", [r1.odds, r1.makesIt, r1.end, r1.safe], [1, true, C.c(160), C.c(150)]);
     eq("under eight weeks keeps the old way", [at(500, { back: 50 }).replay, at(500, { back: 50 }).basics], [null, 0]);
+    eq("rent and pay alone are not history", I.now(base({ availableNow: C.c(500), settings: calm, txns: past({ back: 30 }).concat(["2026-07-02", "2026-07-10", "2026-07-18", "2026-07-26", "2026-08-02", "2026-08-10", "2026-08-18", "2026-08-26", "2026-09-02", "2026-09-10", "2026-09-18", "2026-09-26", "2026-10-02", "2026-10-10"].map(function (d) { return tx(d, 300, "rent", "Rent"); })) })).replay, null);
     eq("weeks a bank did not sync are not cheap weeks", at(500, { skip: ["2026-09-10", "2026-10-15"] }).replay, null);
     eq("a short silence is left out", [at(500, { skip: ["2026-10-01", "2026-10-14"] }).odds, at(500, { skip: ["2026-10-01", "2026-10-14"] }).replay.sums[0]], [1, C.c(140)]);
     eq("one car repair is not a usual month", at(500, { more: [tx("2026-10-20", 700, "gro", "Repair")] }).basics, C.c(70));
@@ -79,6 +80,42 @@
     eq("a need still can't break the floor", says(r2, 50, "need", "gro"), "RED bank");
     eq("an emergency goes to the safety net", says(r1, 290, "emergency"), "AMBER net");
     eq("the largest yes is where the answer turns", [I.mostYes(r1, "want"), I.mostYes(r2, "want")], [C.c(160), 0]);
+    /* a plan that fits: the same steady weeks with $600 rent */
+    var paid = function (o) {
+      o = o || {};
+      var inc = ["2026-08", "2026-09", "2026-10"].map(function (m, i) { return { id: "p" + i, date: m + "-10", amount: C.c((o.pay || [1500, 1400, 1500])[i]) }; });
+      return base({ availableNow: C.c(o.bank || 1000), income: o.noIncome ? [] : inc, savedTotal: C.c(o.saved || 0), settings: Object.assign({}, calm, { balanceFloor: 0 }, o.set),
+        txns: past({ back: 110, more: o.more }).concat(["2026-08", "2026-09", "2026-10"].map(function (m) { return tx(m + "-02", 600, "rent", "Rent"); })) });
+    };
+    var pl = function (o) { var p = paid(o), n = I.now(p); return I.plan(p, n); };
+    eq("steady weeks need only a small floor", [pl().floor.target, pl().floor.step, pl().floor.covered], [C.c(25), C.c(25), false]);
+    var nights = [1].map(function (i) { return tx(I.addDays("2026-11-14", -i * 24), 90, "dine", "Big night " + i); });
+    eq("rough stretches ask for a bigger floor", pl({ more: nights }).floor.target, C.c(100));
+    eq("a floor only goes as high as fits", pl({ more: nights, bank: 200 }).floor.step, C.c(50));
+    eq("a floor that is high enough is covered", pl({ set: { balanceFloor: C.c(300) } }).floor.covered, true);
+    ok("accepting a floor never turns the forecast bad", (function () {
+      for (var b = 300; b < 900; b += 25) {
+        var p = paid({ more: nights, bank: b }), n = I.now(p), f = I.plan(p, n).floor;
+        if (!f.step) continue;
+        p.settings.balanceFloor = f.to; var after = I.now(p);
+        if (after.odds < 0.8 || after.free !== f.freeAfter) return false;
+      }
+      return true;
+    })());
+    // 1400 - 600 rent - 580 a month of days = 220 spare. Half of it over two checks.
+    eq("saves half of what the leanest month spares", [pl().save.each, pl().save.month], [C.c(50), C.c(100)]);
+    eq("nothing spare says zero", pl({ pay: [1500, 1100, 1500] }).save.each, 0);
+    eq("unknown income says nothing", pl({ noIncome: true }).save, null);
+    eq("typed bills count when the bank shows fewer", pl({ set: { commitments: [{ id: "x", name: "Rent", amount: C.c(900), dueDay: 2 }] } }).save.each, 0);
+    eq("the first goal is a month of basics", [pl().goal.what, pl().goal.cents], ["basics", C.c(300)]);
+    eq("then a month of everything", [pl({ saved: 300 }).goal.what, pl({ saved: 1300 }).goal.what, pl({ saved: 9000 }).goal], ["month", "three", null]);
+    eq("a goal date", [I.reach("2026-11-14", C.c(300), 0, C.c(100)), I.reach("2026-11-14", C.c(300), 0, 0), I.reach("2026-11-14", C.c(90000), 0, C.c(100))], ["2027-02", null, null]);
+    eq("no plan without history or a bank", [I.plan(base(), I.now(base())), (function () { var p = paid(); p.availableNow = null; return I.plan(p, I.now(p)); })()], [null, null]);
+    var pd = function (dollars, sp) { return I.planDue({ savePlan: sp }, at(dollars)); };
+    eq("a reminder each payday", pd(700, { cents: C.c(40), from: "2026-11-07" }), { cents: C.c(40), less: false });
+    eq("only what fits", pd(350, { cents: C.c(40), from: "2026-11-07" }), { cents: C.c(10), less: true });
+    eq("quiet when nothing fits or it is done", [pd(300, { cents: C.c(40), from: "2026-11-07" }), pd(700, { cents: C.c(40), from: "2026-11-07", done: "2026-11-07" }), pd(700, null)], [null, null, null]);
+
     var mixed = past().concat([1, 2, 3].map(function (i) { return tx(I.addDays("2026-11-14", -i * 24), 90, "dine", "Big night " + i); }));
     var r4 = I.now(base({ availableNow: C.c(500), txns: mixed, settings: calm }));
     ok("a maybe sits between", r4.odds === 1 && says(r4, 150) === "AMBER odds", r4.odds + " " + says(r4, 150));

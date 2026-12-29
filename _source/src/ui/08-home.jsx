@@ -435,6 +435,10 @@ function SimpleHome(p) {
   const act = useRepeatActions(p);
   const placeAct = usePlaceActions(p);
   const tip = useMemo(() => (n.empty ? null : I.tips(src, n)[0]), [src, n]);
+  const plan = useMemo(() => (n.empty ? null : I.plan(src, n)), [src, n]);
+  const planAct = usePlanActions(p);
+  const planDue = I.planDue(settings, n),
+    planKind = nextPlan(plan, settings);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
   // The list below has a "Not due" button on each expected charge.
@@ -710,7 +714,7 @@ function SimpleHome(p) {
             </button>
           </div>
         </section>
-      ) : placeAsk ? <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor ? 0 : settings.savedStart || 0} /> : tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />}
+      ) : placeAsk ? <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor ? 0 : settings.savedStart || 0} /> : planDue ? <PlanDue due={planDue} plan={plan} act={planAct} /> : planKind ? <PlanTip key={planKind} kind={planKind} {...{ plan, n, settings, savedTotal }} act={planAct} /> : tip && <TipCard key={tip.type + tip.id} {...{ tip, act, stashIt, openRepeats }} safe={n.safe} />}
       <div>
         {!settings.checklistHidden && steps.length > 0 && (
           <section aria-labelledby="ck-h">

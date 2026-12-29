@@ -105,6 +105,11 @@ the page loads them in template order. Keep that order.
 - **Stash or spend** with history is `BudgetInsights.decide`: a want needs 8 in 10
   for a yes and 5 in 10 for a maybe. A need is never refused for the odds. The bank
   floor never bends. `slow` is what uneven pay should keep back for a lean month.
+- **Suggestions** (`BudgetInsights.plan`, `ui/09-plan.jsx`): a floor (normal vs rough
+  pay cycle), an amount per payday (half of what the leanest month spares) and a first
+  goal. Never change a setting without a tap. `settings.savePlan` is only a payday
+  reminder; money counts as stashed when the person taps Stash. Home shows one card
+  at a time and says nothing when nothing fits.
 - **Bills coming up** (`held`) = bills typed in by hand plus subscriptions and bills
   that recent months say are still to come. Every one is a named row in `now().due`.
 - **The horizon** is the next payday, or month end when there is no payday. On
