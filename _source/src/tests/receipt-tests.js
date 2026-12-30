@@ -50,6 +50,8 @@
 
     /* --- learned merchant map beats keywords --- */
     var learned = { "pine state biscuits": "vac" };
+    eq("raw data after a name picks no category", R.guessCategory('Tinder {"currentRent":"gas"}', categories, {}), null);
+    eq("raw data after a name is not learned", R.normMerchant('Tinder {"Shopper Statement'), "tinder");
     eq("merchantMap wins", R.guessCategory("PINE STATE BISCUITS", categories, learned), "vac");
     eq("merchantMap fuzzy (OCR jitter)", R.guessCategory("PINE STATE BISCUIT", categories, learned), "vac");
 

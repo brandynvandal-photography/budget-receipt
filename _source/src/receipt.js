@@ -168,12 +168,15 @@
     [/hotel|motel|airbnb|airline|alaska\s*air|delta|united|southwest|flight|camp|travel|vacation/i, "vac", "Vacation"],
   ];
 
+  // Some banks leave raw data after the name. It says nothing about the store.
+  function noData(s) { s = String(s || ""); return s.replace(/\s*(?:[{[]\s*)+(?:\\?["'“”]|&quot;|\w+\s*:|$)[\s\S]*$/, "") || s; }
   function normMerchant(s) {
-    return String(s || "").toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
+    return noData(s).toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
   }
 
   // merchantMap (learned) wins over keywords. categories used to verify the id exists.
   function guessCategory(label, categories, merchantMap) {
+    label = noData(label);
     var key = normMerchant(label);
     if (!key) return null;
     var byId = {}; var byName = {};

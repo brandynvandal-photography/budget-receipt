@@ -690,10 +690,13 @@
   }
 
   /* ---------- what keeps charging ---------- */
+  // Some banks leave raw data after the name, like Tinder {"Shopper Statement".
+  var DATA = /\s*(?:[{[]\s*)+(?:\\?["'“”]|&quot;|\w+\s*:|$)[\s\S]*$/;
+  function noData(s) { s = String(s || ""); return s.replace(DATA, "") || s; }
   // "COFFEE BAR #12" and "Coffee Bar" are one place.
   function placeKey(name) {
     if (/^asked ·/i.test(name || "")) return "";
-    var key = String(name || "").toLowerCase().replace(/[^a-z& ]+/g, " ").replace(/\s+/g, " ").trim();
+    var key = noData(name).toLowerCase().replace(/[^a-z& ]+/g, " ").replace(/\s+/g, " ").trim();
     return key.length < 3 ? "" : key;
   }
   // Banks send names like "Sqsp* Worksp". cleanName is for showing only: saved
@@ -720,7 +723,7 @@
     return m[1].charAt(0).toUpperCase() + m[1].slice(1) + (WHOLE.test(m[1]) ? ".com" : "");
   }
   function cleanName(name) {
-    var raw = String(name || "").trim(), i;
+    var raw = noData(name).trim(), i;
     for (i = 0; i < KNOWN.length; i++) if (KNOWN[i][0].test(raw)) return KNOWN[i][1];
     var s = raw.replace(VIA, "");
     for (i = 0; i < KNOWN.length; i++) if (KNOWN[i][0].test(s)) return KNOWN[i][1];

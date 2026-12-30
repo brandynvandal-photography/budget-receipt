@@ -312,11 +312,14 @@
       ["SQ *Blue Door Cafe", "Blue Door Cafe"], ["TST* Pho House", "Pho House"], ["Amzn Mktp US*2K4AB1", "Amazon"], ["PayPal *Spotify", "Spotify"], ["Google *YouTube Premium", "YouTube Premium"],
       ["Uber *Eats", "Uber Eats"], ["Serato *Dj Suite Sub", "Serato Dj Suite Sub"], ["Corner Market #0423", "Corner Market"], ["City Power 800-555-0100 CA", "City Power"], ["PayPal *Uber *Trip", "Uber"],
       ["Gotinder.com/Help", "Tinder"], ["GOTINDER.COM/HELP TX", "Tinder"], ["Hulu.com/Bill", "Hulu"], ["Patreon.com/Help San Francisco Ca", "Patreon"], ["Billing.Example.com", "Example"], ["Railway.app", "Railway"],
-      ["Google *Cloud Storage g.co/helppay#", "Cloud Storage"], ["Uber *Trip Help.Uber.com", "Uber"], ["Hotels.com/Trip", "Hotels.com"], ["Tinderbox Cafe", "Tinderbox Cafe"], ["Joe & Co", "Joe & Co"], ["Dr.Smith Dental", "Dr.Smith Dental"],
+      ["Google *Cloud Storage g.co/helppay#", "Cloud Storage"], ["Uber *Trip Help.Uber.com", "Uber"], ["Hotels.com/Trip", "Hotels.com"], ["Tinderbox Cafe", "Tinderbox Cafe"],
+      ['Tinder {"Shopper Statement', "Tinder"], ['Tinder {"Shopper Statement":"ab12"}', "Tinder"], ["GOTINDER.COM/HELP {'id':'9'}", "Tinder"], ["Corner Deli [{&quot;ref&quot;", "Corner Deli"], ["Corner Deli {", "Corner Deli"], ["Studio {Nine}", "Studio {Nine}"], ["Gym [North]", "Gym [North]"], ["Joe & Co", "Joe & Co"], ["Dr.Smith Dental", "Dr.Smith Dental"],
       // names that are already fine stay exactly as they are
       ["Forever 21", "Forever 21"], ["Lunch #2", "Lunch #2"], ["7-Eleven", "7-Eleven"], ["Amazon Prime", "Amazon Prime"], ["Class of 2026", "Class of 2026"], ["Booking.com", "Booking.com"], ["H&M", "H&M"], ["Café Olé", "Café Olé"],
       ["Asked · Fun", "Asked · Fun"], ["Coffee (est.)", "Coffee (est.)"], ["7*7", "7*7"], ["", ""], [null, ""],
     ].forEach(function (x) { eq("name " + x[0], I.cleanName(x[0]), x[1]); eq("name twice " + x[0], I.cleanName(I.cleanName(x[0])), x[1]); });
+    eq("raw data in a name is one place", [I.placeKey('Tinder {"Shopper Statement":"ab'), I.placeKey("Tinder")], ["tinder", "tinder"]);
+    eq("a name that is only raw data stays", I.cleanName('{"id":"ab"}'), '{"id":"ab"}');
     eq("bank names for a service still count", run(vids.concat(monthly("Help.Hbomax.com", [11.69, 11.69, 11.69], "27"))).tips.map(function (t) { return [t.type, t.count]; }), [["same", 3]]);
     eq("two streaming apps are normal", run(vids).tips, []);
     eq("three are worth a look", run(vids.concat(monthly("Peacock", [5.99, 5.99, 5.99], "27"))).tips.map(function (t) { return [t.type, t.count, t.cents]; }), [["same", 3, 2947]]);
