@@ -144,6 +144,50 @@
     return known.length ? known.reduce(function (s, c) { return s + c.owed; }, 0) : null;
   }
 
+  /* ---------------- not using credit ---------------- */
+  // settings.noCredit = { on: ISO date, seen: { rowId: 1 } }. Everything else is
+  // worked out from the card rows, so there is no streak to store or to lose.
+  // p.txns is the ledger view() returns. read = the day the bank last synced.
+  var CHARGE = /\b(interest|finance charge|late (?:fee|charge|payment)|annual (?:fee|membership)|membership fee|foreign transaction fee|over ?limit|returned payment)\b/i;
+  var MARKS = [365, 180, 90, 60, 30, 14, 7];
+  function quit(p, set, read) {
+    if (!set || !set.on || !(p.cards || []).length) return null;
+    var on = {}, net = 0, buys = [], seen = set.seen || {};
+    p.cards.forEach(function (c) { on[c.name] = 1; });
+    (p.txns || []).forEach(function (t) {
+      if (!t || !t.card || !on[t.card] || t.date > p.today) return;
+      if (t.date > set.on) net -= t.amount;
+      if (t.amount > 0 && !t.pay && !t.skip && !CHARGE.test(t.merchant || "")) buys.push(t);
+    });
+    buys.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+    var last = buys[0] || null, upto = read && read < p.today ? read : p.today, from = last ? last.date : set.on;
+    var days = from < upto ? Math.round(gap(from, upto)) : 0, old = !!read && gap(read, p.today) > 3;
+    var fresh = buys.filter(function (t) { return t.date > set.on && t.date >= add(p.today, -14) && !seen[t.id]; });
+    // how long the run was before the oldest purchase nobody has seen yet
+    var first = fresh[fresh.length - 1], before = first && buys.filter(function (t) { return t.date < first.date; })[0];
+    var due = owed(p.cards);
+    var mark = old || fresh.length ? 0 : MARKS.filter(function (m) { return days >= m && days < m + 7; })[0] || 0;
+    return {
+      since: set.on, days: days, last: last, old: old, read: read || null, fresh: fresh, ran: before ? Math.round(gap(before.date, first.date)) : 0,
+      mark: mark, id: "off:" + mark + ":" + from,
+      down: net, owed: due, start: due != null ? Math.max(0, due + net) : null,
+    };
+  }
+  // A card payment that leaves bills, basics and the floor alone. n = now().
+  // Purchases since payday are held back already. On top of those it uses half
+  // of what is safe to set aside, and never more than is owed.
+  function canPay(p, n) {
+    var cards = p.cards || [];
+    if (!cards.length || !n || n.horizon === "month" || !n.makesIt) return null;
+    if ((p.txns || []).some(function (t) { return t && t.card && t.pay && t.date >= n.period.start && t.date <= p.today; })) return null;
+    var planned = 0;
+    (n.due || []).forEach(function (d) { if (d.card) planned += d.cents; });
+    var due = owed(cards), extra = due == null ? 0 : Math.max(0, Math.min(Math.floor((n.safe || 0) / 2), due - planned - n.onCards));
+    var cents = n.onCards + extra;
+    if (due == null || cents < due - planned) cents = Math.floor(cents / 500) * 500;
+    return cents >= 500 ? { cents: cents, all: due != null && cents + planned >= due, planned: planned, card: cards.length === 1 ? cards[0].name : null } : null;
+  }
+
   /* ---------------- pay advances ---------------- */
   // Money taken early that comes out of the next check. { cents, name, date }
   var APPS = [[/\bmypay\b/i, "MyPay"], [/\bdave\b/i, "Dave"], [/\bearn ?in\b/i, "EarnIn"], [/\bbrigit\b/i, "Brigit"], [/\bcleo\b/i, "Cleo"], [/\bklover\b/i, "Klover"], [/\bfloat ?me\b/i, "FloatMe"]];
@@ -279,7 +323,7 @@
   }
 
   root.StashCredit = {
-    isCard: isCard, secured: secured, cards: cards, owedIn: owedIn, ask: ask, row: row, view: view, payments: payments, fresh: fresh, owed: owed,
+    isCard: isCard, secured: secured, cards: cards, owedIn: owedIn, ask: ask, row: row, view: view, payments: payments, fresh: fresh, owed: owed, quit: quit, canPay: canPay,
     advance: advance, setRole: setRole, twins: twins, only: only, purgeTime: purgeTime, lost: lost,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

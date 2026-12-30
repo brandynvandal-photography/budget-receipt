@@ -447,6 +447,9 @@ function SimpleHome(p) {
   const refunds = useMemo(() => W.refunds(src), [src]);
   const low = useMemo(() => (n.empty ? null : W.low(src, n)), [src, n]);
   const laterAct = useLaterActions(p);
+  const quit = useMemo(() => CR.quit(src, settings.noCredit, lastRead(settings)), [src, settings]);
+  const cardPay = quit && !low ? CR.canPay(src, n) : null;
+  const seeCards = () => find(onCardQuery(n.cards), n.period);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
   // The list below has a "Not due" button on each expected charge.
@@ -566,7 +569,11 @@ function SimpleHome(p) {
     // what the cards are owed, or what went on them when the bank won't say
     if (n.owed > 0 || n.onCards >= 100) {
       list.push(["owe", "spend", "bill", n.owed != null ? "You owe" : "On cards", wholeUp(n.owed != null ? n.owed : n.onCards)]);
-      views.owe = <OweView n={n} see={() => p.find({ name: "on card" + (n.cards.length === 1 ? " " + n.cards[0].name : "") }, n.period)} />;
+      views.owe = <OweView n={n} q={quit} off={() => goSet("credit")} see={seeCards} />;
+    }
+    if (quit) {
+      list.push(["quit", "stash", "star", "Off credit", plural(quit.days, "day")]);
+      views.quit = <QuitView q={quit} pay={watch.isNew("pay:" + n.period.start) ? null : cardPay} see={seeCards} />;
     }
     // the category furthest above its usual, or simply the biggest one
     const up = I.above(src, n);
@@ -677,6 +684,16 @@ function SimpleHome(p) {
     const maybeCard = CR.ask(settings.bankLinks, p.sfMap, settings.notCard)[0];
     if (maybeCard) return <CardAsk key={maybeCard} name={maybeCard} setRole={p.setRole} say={p.say} no={() => setSetting("notCard", { ...settings.notCard, [maybeCard]: 1 })} />;
     if (!settings.cardsSeen && src.txns.some((t) => t.onCard && !t.isTransfer)) return <CardsNew names={n.cards.map((c) => c.name)} done={() => setSetting("cardsSeen", 1)} />;
+    if (quit && quit.fresh.length)
+      return (
+        <CardUsed
+          key={quit.fresh[0].id}
+          {...{ n }}
+          q={quit}
+          see={seeCards}
+          done={() => setSetting("noCredit", { ...settings.noCredit, seen: Object.fromEntries(src.txns.filter((t) => t.card && t.date >= I.addDays(TODAY, -21)).map((t) => [t.id, 1])) })}
+        />
+      );
     if (n.basics > 0 && !settings.basicsSeen)
       return (
         <section className="g tip swap" aria-label="How free to spend works">
@@ -712,6 +729,8 @@ function SimpleHome(p) {
     if (netDone) return <NetReached plan={plan} setSetting={setSetting} />;
     if (placeAsk) return <PlaceCard key={placeAsk.key} ask={placeAsk} act={placeAct} start={settings.savingsAnchor || settings.savedNow ? 0 : settings.savedStart || 0} />;
     if (planDue) return <PlanDue due={planDue} plan={plan} act={planAct} />;
+    if (quit && quit.mark && watch.isNew(quit.id)) return <QuitMark key={quit.id} q={quit} done={() => watch.seen(quit.id)} />;
+    if (cardPay && watch.isNew("pay:" + n.period.start)) return <PayCard key={n.period.start} pay={cardPay} done={() => watch.seen("pay:" + n.period.start)} />;
     const recap = W.recap(src, n);
     if (recap && watch.isNew(recap.id)) return <RecapCard key={recap.id} r={recap} act={watch} safe={n.safe} stashIt={stashIt} openMap={() => setTab("trends")} />;
     if (planKind) return <PlanTip key={planKind} kind={planKind} {...{ plan, n }} act={planAct} />;

@@ -200,8 +200,8 @@ function freshData() {
     schemaVersion: s.schemaVersion,
   });
 }
-function todayISO() {
-  const d = new Date();
+function todayISO(at) {
+  const d = at || new Date();
   const p = (n) => String(n).padStart(2, "0");
   return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
 }
@@ -213,7 +213,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-30.63";
+const BUILD_ID = "2026-12-30.64";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is

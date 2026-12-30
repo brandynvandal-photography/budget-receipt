@@ -574,6 +574,13 @@ details.hint-more summary{cursor:pointer;font-size:var(--t-footnote);font-weight
 .bank-accts{font-size:var(--t-footnote);color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bank-ask{display:flex;flex-direction:column;gap:4px;margin:8px 0 12px;padding:14px 16px;border-radius:22px;background:rgb(var(--coin)/.2)}
 .bank-ask span{font-size:var(--t-footnote);color:var(--ink2)}
+.switchrow{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;min-height:52px;padding:0;border:0;background:none;color:inherit;font-size:var(--t-body,17px);font-weight:600;text-align:left}
+.switchrow i{flex:none;position:relative;width:52px;height:32px;border-radius:99px;background:var(--field);box-shadow:inset 0 0 0 1.5px var(--ink2);transition:background .2s var(--ease)}
+.switchrow i::after{content:"";position:absolute;top:5px;left:5px;width:22px;height:22px;border-radius:50%;background:var(--ink2);transition:transform .2s var(--ease)}
+.switchrow[aria-checked=true] i{background:var(--accent);box-shadow:none}
+.switchrow[aria-checked=true] i::after{transform:translateX(20px);background:var(--on-accent)}
+.setpage .switchrow~div h2{font-size:20px;line-height:1.3;margin:14px 0 6px}
+.debt{margin:10px 0}.debt p{margin:8px 0 0}
 .acct-roles{margin-top:22px}.acct-roles h3{margin:0 0 4px;font-size:var(--t-body,17px);font-weight:600}
 .acct-role{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:7px 0;border-bottom:1px solid var(--edge)}
 .acct-role span{min-width:0;overflow-wrap:anywhere}.acct-role small{color:var(--ink2)}.acct-role select{flex:none;max-width:150px}
@@ -3331,6 +3338,50 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return known.length ? known.reduce(function (s, c) { return s + c.owed; }, 0) : null;
   }
 
+  /* ---------------- not using credit ---------------- */
+  // settings.noCredit = { on: ISO date, seen: { rowId: 1 } }. Everything else is
+  // worked out from the card rows, so there is no streak to store or to lose.
+  // p.txns is the ledger view() returns. read = the day the bank last synced.
+  var CHARGE = /\b(interest|finance charge|late (?:fee|charge|payment)|annual (?:fee|membership)|membership fee|foreign transaction fee|over ?limit|returned payment)\b/i;
+  var MARKS = [365, 180, 90, 60, 30, 14, 7];
+  function quit(p, set, read) {
+    if (!set || !set.on || !(p.cards || []).length) return null;
+    var on = {}, net = 0, buys = [], seen = set.seen || {};
+    p.cards.forEach(function (c) { on[c.name] = 1; });
+    (p.txns || []).forEach(function (t) {
+      if (!t || !t.card || !on[t.card] || t.date > p.today) return;
+      if (t.date > set.on) net -= t.amount;
+      if (t.amount > 0 && !t.pay && !t.skip && !CHARGE.test(t.merchant || "")) buys.push(t);
+    });
+    buys.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+    var last = buys[0] || null, upto = read && read < p.today ? read : p.today, from = last ? last.date : set.on;
+    var days = from < upto ? Math.round(gap(from, upto)) : 0, old = !!read && gap(read, p.today) > 3;
+    var fresh = buys.filter(function (t) { return t.date > set.on && t.date >= add(p.today, -14) && !seen[t.id]; });
+    // how long the run was before the oldest purchase nobody has seen yet
+    var first = fresh[fresh.length - 1], before = first && buys.filter(function (t) { return t.date < first.date; })[0];
+    var due = owed(p.cards);
+    var mark = old || fresh.length ? 0 : MARKS.filter(function (m) { return days >= m && days < m + 7; })[0] || 0;
+    return {
+      since: set.on, days: days, last: last, old: old, read: read || null, fresh: fresh, ran: before ? Math.round(gap(before.date, first.date)) : 0,
+      mark: mark, id: "off:" + mark + ":" + from,
+      down: net, owed: due, start: due != null ? Math.max(0, due + net) : null,
+    };
+  }
+  // A card payment that leaves bills, basics and the floor alone. n = now().
+  // Purchases since payday are held back already. On top of those it uses half
+  // of what is safe to set aside, and never more than is owed.
+  function canPay(p, n) {
+    var cards = p.cards || [];
+    if (!cards.length || !n || n.horizon === "month" || !n.makesIt) return null;
+    if ((p.txns || []).some(function (t) { return t && t.card && t.pay && t.date >= n.period.start && t.date <= p.today; })) return null;
+    var planned = 0;
+    (n.due || []).forEach(function (d) { if (d.card) planned += d.cents; });
+    var due = owed(cards), extra = due == null ? 0 : Math.max(0, Math.min(Math.floor((n.safe || 0) / 2), due - planned - n.onCards));
+    var cents = n.onCards + extra;
+    if (due == null || cents < due - planned) cents = Math.floor(cents / 500) * 500;
+    return cents >= 500 ? { cents: cents, all: due != null && cents + planned >= due, planned: planned, card: cards.length === 1 ? cards[0].name : null } : null;
+  }
+
   /* ---------------- pay advances ---------------- */
   // Money taken early that comes out of the next check. { cents, name, date }
   var APPS = [[/\bmypay\b/i, "MyPay"], [/\bdave\b/i, "Dave"], [/\bearn ?in\b/i, "EarnIn"], [/\bbrigit\b/i, "Brigit"], [/\bcleo\b/i, "Cleo"], [/\bklover\b/i, "Klover"], [/\bfloat ?me\b/i, "FloatMe"]];
@@ -3466,7 +3517,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   }
 
   root.StashCredit = {
-    isCard: isCard, secured: secured, cards: cards, owedIn: owedIn, ask: ask, row: row, view: view, payments: payments, fresh: fresh, owed: owed,
+    isCard: isCard, secured: secured, cards: cards, owedIn: owedIn, ask: ask, row: row, view: view, payments: payments, fresh: fresh, owed: owed, quit: quit, canPay: canPay,
     advance: advance, setRole: setRole, twins: twins, only: only, purgeTime: purgeTime, lost: lost,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
@@ -3548,6 +3599,32 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     eq("a check that landed settles it", CR.advance({ today: "2026-11-24", check: 80000, income: [mp, inc("2026-11-20", 800, "Acme Payroll")], txns: [] }), null);
     var low = home([], [], { income: [mp], set: { commitments: [{ id: "r", name: "Rent", amount: 160000, dueDay: 22 }] } });
     eq("the warning counts the smaller check", W.low(low.p, low.n).short / 100, 100);
+
+    /* not using credit */
+    var set = { on: "2026-11-01" }, Q = function (list, cards, s, read) { return CR.quit(P(CR.view({ txns: list, cards: cards || on }), cards), s || set, read === undefined ? T : read); };
+    var early = buy("2026-10-25", 40, "Cafe"), late = buy("2026-11-10", 42, "Shoe Shop");
+    eq("off or no card means no count", [CR.quit(P([early]), null, T), CR.quit(P([early], []), set, T)], [null, null]);
+    eq("days since the last purchase", [Q([early]).days, Q([early, late]).days, Q([]).days], [20, 4, 13]);
+    eq("a payment, a refund, a fee and a skipped row are not purchases", Q([early, buy("2026-11-08", -300, "Payment Thank You"), buy("2026-11-09", -20, "Shoe Shop"), buy("2026-11-09", 12, "INTEREST CHARGE ON PURCHASES"), buy("2026-11-09", 35, "Late Fee"), buy("2026-11-09", 5, "Deli", { skip: 1 })]).days, 20);
+    eq("only new purchases are told", [Q([early]).fresh.length, Q([early, late]).fresh.length, Q([early, late]).ran], [0, 1, 16]);
+    var seen = {}; seen[late.id] = 1;
+    eq("told once", Q([early, late], null, { on: set.on, seen: seen }).fresh.length, 0);
+    eq("a secured card swipe does not count", Q([bank("2026-11-10", 20, "Cafe", { account: "Credit Builder", isTransfer: 1 }), early]).days, 20);
+    eq("the count stops where the bank stopped", [Q([early], null, null, "2026-11-05").days, Q([early], null, null, "2026-11-05").old, Q([buy("2026-10-15", 9, "Cafe")], null, null, "2026-11-05").mark], [11, true, 0]);
+    eq("a week mark shows for a week", [Q([early]).mark, Q([buy("2026-11-06", 9, "Cafe", {})], null, { on: "2026-11-07" }).mark, Q([buy("2026-11-13", 9, "Cafe")], null, { on: "2026-11-13" }).mark], [14, 7, 0]);
+    var dq = Q([early, buy("2026-11-05", -300, "Payment"), buy("2026-11-06", 12, "Interest Charge"), late]);
+    eq("debt since the switch", [dq.down / 100, dq.start / 100, dq.owed / 100], [246, 1146, 900]);
+    eq("debt that grew", Q([late]).down, -4200);
+    eq("no start without a balance", Q([late], [{ name: V, owed: null }]).start, null);
+    var N = function (o) { return Object.assign({ horizon: "pay", makesIt: true, safe: 10000, onCards: 0, due: [], period: { start: "2026-11-07" } }, o); };
+    eq("half of what is safe", CR.canPay(P([]), N()).cents, 5000);
+    eq("purchases held back come on top", CR.canPay(P([]), N({ onCards: 11000, safe: 5500 })).cents, 13500);
+    eq("never more than is owed", [CR.canPay(P([], [{ name: V, owed: 1234 }]), N()), CR.canPay(P([], [{ name: V, owed: 0 }]), N())], [{ cents: 1234, all: true, planned: 0, card: V }, null]);
+    eq("the held payment is not suggested twice", CR.canPay(P([], [{ name: V, owed: 18000 }]), N({ due: [{ card: V, cents: 15000 }] })), { cents: 3000, all: true, planned: 15000, card: V });
+    eq("balance unknown uses only what was bought", [CR.canPay(P([], [{ name: V, owed: null }]), N({ onCards: 4200 })).cents, CR.canPay(P([], [{ name: V, owed: null }]), N())], [4000, null]);
+    eq("quiet when money is short or a payment was made", [CR.canPay(P([]), N({ makesIt: false })), CR.canPay(P([buy("2026-11-09", -50, "Payment")]), N()), CR.canPay(P([]), N({ safe: 500 }))], [null, null, null]);
+    var before = home([buy("2026-11-10", 120, "Shoe Shop")], on).n.free;
+    eq("the switch changes no number", home([buy("2026-11-10", 120, "Shoe Shop")], on, { set: { noCredit: set } }).n.free, before);
 
     /* changing what an account is */
     var d = { settings: { bankLinks: links([V, "Checking"]) }, sfMap: { "Rewards Visa": "bank" }, sfSeen: { "sf-p": 1 }, deleted: { txns: [], income: [] },
@@ -6134,8 +6211,8 @@ function freshData() {
     schemaVersion: s.schemaVersion,
   });
 }
-function todayISO() {
-  const d = new Date();
+function todayISO(at) {
+  const d = at || new Date();
   const p = (n) => String(n).padStart(2, "0");
   return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
 }
@@ -6147,7 +6224,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-30.63";
+const BUILD_ID = "2026-12-30.64";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -12722,6 +12799,9 @@ function SimpleHome(p) {
   const refunds = useMemo(() => W.refunds(src), [src]);
   const low = useMemo(() => (n.empty ? null : W.low(src, n)), [src, n]);
   const laterAct = useLaterActions(p);
+  const quit = useMemo(() => CR.quit(src, settings.noCredit, lastRead(settings)), [src, settings]);
+  const cardPay = quit && !low ? CR.canPay(src, n) : null;
+  const seeCards = () => find(onCardQuery(n.cards), n.period);
   const [pick, setPick] = useState("free");
   const goSet = (page) => openSettings(setTab, page);
   // The list below has a "Not due" button on each expected charge.
@@ -12841,7 +12921,11 @@ function SimpleHome(p) {
     // what the cards are owed, or what went on them when the bank won't say
     if (n.owed > 0 || n.onCards >= 100) {
       list.push(["owe", "spend", "bill", n.owed != null ? "You owe" : "On cards", wholeUp(n.owed != null ? n.owed : n.onCards)]);
-      views.owe = React.createElement(OweView, { n: n, see: () => p.find({ name: "on card" + (n.cards.length === 1 ? " " + n.cards[0].name : "") }, n.period),} );
+      views.owe = React.createElement(OweView, { n: n, q: quit, off: () => goSet("credit"), see: seeCards,} );
+    }
+    if (quit) {
+      list.push(["quit", "stash", "star", "Off credit", plural(quit.days, "day")]);
+      views.quit = React.createElement(QuitView, { q: quit, pay: watch.isNew("pay:" + n.period.start) ? null : cardPay, see: seeCards,} );
     }
     // the category furthest above its usual, or simply the biggest one
     const up = I.above(src, n);
@@ -12952,6 +13036,16 @@ function SimpleHome(p) {
     const maybeCard = CR.ask(settings.bankLinks, p.sfMap, settings.notCard)[0];
     if (maybeCard) return React.createElement(CardAsk, { key: maybeCard, name: maybeCard, setRole: p.setRole, say: p.say, no: () => setSetting("notCard", { ...settings.notCard, [maybeCard]: 1 }),} );
     if (!settings.cardsSeen && src.txns.some((t) => t.onCard && !t.isTransfer)) return React.createElement(CardsNew, { names: n.cards.map((c) => c.name), done: () => setSetting("cardsSeen", 1),} );
+    if (quit && quit.fresh.length)
+      return (
+        React.createElement(CardUsed, {
+          key: quit.fresh[0].id,
+          ...{ n },
+          q: quit,
+          see: seeCards,
+          done: () => setSetting("noCredit", { ...settings.noCredit, seen: Object.fromEntries(src.txns.filter((t) => t.card && t.date >= I.addDays(TODAY, -21)).map((t) => [t.id, 1])) }),}
+        )
+      );
     if (n.basics > 0 && !settings.basicsSeen)
       return (
         React.createElement('section', { className: "g tip swap"  , 'aria-label': "How free to spend works"    ,}
@@ -12987,6 +13081,8 @@ function SimpleHome(p) {
     if (netDone) return React.createElement(NetReached, { plan: plan, setSetting: setSetting,} );
     if (placeAsk) return React.createElement(PlaceCard, { key: placeAsk.key, ask: placeAsk, act: placeAct, start: settings.savingsAnchor || settings.savedNow ? 0 : settings.savedStart || 0,} );
     if (planDue) return React.createElement(PlanDue, { due: planDue, plan: plan, act: planAct,} );
+    if (quit && quit.mark && watch.isNew(quit.id)) return React.createElement(QuitMark, { key: quit.id, q: quit, done: () => watch.seen(quit.id),} );
+    if (cardPay && watch.isNew("pay:" + n.period.start)) return React.createElement(PayCard, { key: n.period.start, pay: cardPay, done: () => watch.seen("pay:" + n.period.start),} );
     const recap = W.recap(src, n);
     if (recap && watch.isNew(recap.id)) return React.createElement(RecapCard, { key: recap.id, r: recap, act: watch, safe: n.safe, stashIt: stashIt, openMap: () => setTab("trends"),} );
     if (planKind) return React.createElement(PlanTip, { key: planKind, kind: planKind, ...{ plan, n }, act: planAct,} );
@@ -13137,7 +13233,7 @@ function SimpleHome(p) {
 const cardList = (names) => (names.length > 2 ? names.length + " cards" : names.map((n) => I.cleanName(n) || n).join(" and "));
 // The view behind the "You owe" button. Only money the app can act on is
 // here: what is owed, what was added this pay cycle and the next payment.
-function OweView({ n, see }) {
+function OweView({ n, see, q, off }) {
   const since = n.horizon === "pay" ? "payday" : "the start of this pay cycle";
   const list = n.cards.filter((c) => c.owed != null || n.cardParts[c.name]);
   const pay = n.due.filter((d) => d.card);
@@ -13154,17 +13250,141 @@ function OweView({ n, see }) {
             : "Your cards are paid off."
       )
       , list.length > 1 && React.createElement(Split, { parts: list.map((c) => [I.cleanName(c.name) || c.name, Math.ceil((c.owed != null ? c.owed : n.cardParts[c.name]) / 100) * 100, "spend"]),} )
+      , React.createElement(DebtLine, { q: q,} )
       , pay.map((d) => (
         React.createElement('p', { key: d.skip,}, "We expect your "
              , d.name, " of "  , fmt0(d.cents), " " , d.late ? "any day now" : soonDay(d.date), "."
         )
       ))
-      , React.createElement('button', { className: "act soft" , onClick: see,}, "See card purchases"
+      , React.createElement('div', { className: "btn-row",}
+        , React.createElement('button', { className: "act soft" , onClick: see,}, "See card purchases"
 
+        )
+        , !q && (
+          React.createElement('button', { className: "act soft" , onClick: off,}, "I'm not using credit"
+
+          )
+        )
       )
     )
   );
 }
+/* ---- "I'm not using credit": a switch, a day count and the debt going down.
+   CR.quit works it all out from the card rows. ---- */
+const lastRead = (settings) => (((settings.bankAnchor || {})._ts || 0) > 0 ? todayISO(new Date(settings.bankAnchor._ts)) : null);
+function DebtLine({ q }) {
+  if (!q || Math.abs(q.down) < 100) return null;
+  const since = "since " + shortDay(q.since);
+  if (q.start == null) return q.down > 0 ? React.createElement('p', null, "You paid "  , fmt0(q.down), " more than you charged "     , since, ".") : null;
+  return (
+    React.createElement('div', { className: "debt",}
+      , q.down > 0 && (
+        React.createElement('div', { className: "meter", 'aria-hidden': "true",}
+          , React.createElement('i', { style: { width: Math.min(100, Math.round((q.down / Math.max(1, q.start)) * 100)) + "%" },} )
+        )
+      )
+      , React.createElement('p', null, q.owed === 0 ? "You paid off all " + fmt0(q.start) + " " + since + "." : "Your debt is " + (q.down > 0 ? "down " : "up ") + fmt0(Math.abs(q.down)) + " " + since + ".")
+    )
+  );
+}
+const payLine = (pay) =>
+  "You can pay " + fmt0(pay.cents) + (pay.planned > 0 ? " more" : "") + (pay.card ? " on " + (I.cleanName(pay.card) || pay.card) : " toward your cards");
+function QuitView({ q, pay, see }) {
+  const name = q.last && (I.cleanName(q.last.merchant) || "a store");
+  return (
+    React.createElement('div', null
+      , React.createElement('h2', null, q.days ? plural(q.days, "day") + " without a card purchase" : "Your count starts again today")
+      , React.createElement('p', { className: "dim",}, q.last ? "The last one was " + fmt0(q.last.amount) + " at " + name + " on " + shortDay(q.last.date) + "." : "We haven't seen a card purchase.")
+      , q.old && React.createElement('p', null, "Your bank last synced on "     , shortDay(q.read), " so newer purchases may be missing."      )
+      , React.createElement(DebtLine, { q: q,} )
+      , pay && React.createElement('p', null, payLine(pay), " and still cover bills and basics."      )
+      , q.last && (
+        React.createElement('button', { className: "act soft" , onClick: see,}, "See card purchases"
+
+        )
+      )
+    )
+  );
+}
+function CardUsed({ q, n, see, done }) {
+  const list = q.fresh,
+    t = list[0],
+    one = list.length === 1,
+    again = n.series.some((s) => s.charges.some((c) => list.some((x) => x.id === c.id)));
+  const total = list.reduce((s, x) => s + x.amount, 0);
+  return (
+    React.createElement(WatchCard, {
+      label: "New card purchase"  ,
+      kind: "spend",
+      icon: "cart",
+      title: one ? (I.cleanName(t.merchant) || "A store") + " charged " + fmt0(t.amount) + " to " + (I.cleanName(t.card) || t.card) : list.length + " new card purchases add up to " + fmt0(total),
+      buttons: 
+        React.createElement(React.Fragment, null
+          , React.createElement(GotIt, { main: true, onClick: done,} )
+          , React.createElement('button', { className: "act soft" , onClick: see,}
+            , one ? "See it" : "See them"
+          )
+        )
+      ,}
+
+      , React.createElement('p', { className: "dim",}
+        , again
+          ? (one ? "It repeats" : "Some of these repeat") + " so switch " + (one ? "it" : "them") + " to your debit card."
+          : q.ran > 1
+            ? "You went " + q.ran + " days before " + (one ? "it" : "these") + " and you can do it again."
+            : "We took " + (one ? "it" : "them") + " out of Free to spend."
+      )
+    )
+  );
+}
+function QuitMark({ q, done }) {
+  return (
+    React.createElement(WatchCard, { label: "Days without credit"  , kind: "stash", icon: "star", title: plural(q.days, "day") + " without a card purchase", buttons: React.createElement(GotIt, { main: true, onClick: done,} ),}
+      , q.down >= 100 ? React.createElement(DebtLine, { q: q,} ) : React.createElement('p', { className: "dim",}, "Keep it going."  )
+    )
+  );
+}
+function PayCard({ pay, done }) {
+  return (
+    React.createElement(WatchCard, { label: "A card payment that fits"    , kind: "stash", icon: "down", title: payLine(pay), buttons: React.createElement(GotIt, { main: true, onClick: done,} ),}
+      , React.createElement('p', { className: "dim",}
+        , pay.all ? "That pays off what you owe." : "Your bills and basics are still covered."
+        , !pay.card && !pay.all && " Pick the card with the highest interest."
+      )
+    )
+  );
+}
+function CreditPage({ p }) {
+  const { settings, setSetting, say, now: n, src } = p;
+  const set = settings.noCredit,
+    q = CR.quit(src, set, lastRead(settings)),
+    pay = q && CR.canPay(src, n);
+  const flip = () => {
+    setSetting("noCredit", set ? null : { on: TODAY, seen: {} });
+    say(set ? "Your day count is off." : "We'll tell you when a card is used.", () => setSetting("noCredit", set || null));
+  };
+  return (
+    React.createElement('section', { className: "card setpage" ,}
+      , React.createElement('button', { type: "button", role: "switch", 'aria-checked': !!set, className: "switchrow", onClick: flip,}
+        , React.createElement('span', null, "I'm not using credit"   )
+        , React.createElement('i', { 'aria-hidden': "true",} )
+      )
+      , !set && React.createElement('p', { className: "hint",}, "We'll tell you about new card purchases and count the days without one."            )
+      , set && !q && (
+        React.createElement(React.Fragment, null
+          , React.createElement('p', null, "We don't see a credit card yet."      )
+          , React.createElement('p', { className: "hint",}, "Connect your card so we can spot new purchases."        )
+          , React.createElement('button', { className: "act soft" , onClick: p.openBanks,}, "Connected banks"
+
+          )
+        )
+      )
+      , q && React.createElement(QuitView, { q: q, pay: pay, see: () => p.find(onCardQuery(n.cards), n.period),} )
+      , set && React.createElement('p', { className: "hint",}, "Pay at least the minimum on every card. Secured cards and pay advances don't change your count."                )
+    )
+  );
+}
+const onCardQuery = (cards) => ({ name: "on card" + (cards.length === 1 ? " " + cards[0].name : "") });
 // Before .63 a card without "credit" in its name was read as a bank account.
 function CardAsk({ name, setRole, no, say }) {
   const nice = I.cleanName(name) || name;
@@ -16552,7 +16772,7 @@ function Settings(p) {
       return false;
     }
   });
-  // Other screens land on the right page (stash.open = plan | savings | safety | bills | banks | privacy).
+  // Other screens land on the right page (stash.open = plan | savings | safety | bills | credit | banks | privacy).
   const [openGroup] = useState(() => {
     try {
       const g = localStorage.getItem("stash.open") || "";
@@ -16675,7 +16895,7 @@ function Settings(p) {
   // One level: a list of rows; each opens its own page with a back button.
   // stash.open / stash.reconnect deep links (Home checklist, Reconnect) land
   // straight on the right page.
-  const LINK_TO_PAGE = { later: "later", plan: "income", savings: "savings", safety: "safety", bills: "bills", banks: "banks", privacy: "lock" };
+  const LINK_TO_PAGE = { later: "later", plan: "income", savings: "savings", safety: "safety", bills: "bills", credit: "credit", banks: "banks", privacy: "lock" };
   const [page, setPageRaw] = useState(() => (reconnOpen ? "banks" : LINK_TO_PAGE[openGroup] || null));
   const setPage = (pg) => {
     setPageRaw(pg);
@@ -16704,6 +16924,7 @@ function Settings(p) {
   const plan = useMemo(() => (now.empty ? null : I.plan(p.src, now)), [p.src, now]);
   const payAuto = PD.on(p.data.settings, p.found);
   const later = laterView(settings, p.src);
+  const quit = CR.quit(p.src, settings.noCredit, lastRead(settings));
   const PAGES = {
     income: {
       title: "Income & payday",
@@ -16739,6 +16960,10 @@ function Settings(p) {
       title: "401(k) & later money",
       cap: later.bal ? (later.bal.est ? "about " : "") + fmt0(later.bal.cents) : later.gross ? pctText(later.pct) + " of your pay" : "check your match",
     },
+    credit: {
+      title: "Staying off credit",
+      cap: settings.noCredit ? (quit ? plural(quit.days, "day") + " without a card purchase" : "on") : "off",
+    },
     bills: {
       title: "Bills",
       cap: (settings.commitments || []).length
@@ -16763,7 +16988,7 @@ function Settings(p) {
     about: { title: "About & self-check", cap: "build " + BUILD_ID },
   };
   const GROUPS = [
-    ["Your plan", ["income", "savings", "safety", "bills", "later"]],
+    ["Your plan", ["income", "savings", "safety", "bills", "credit", "later"]],
     ["Banks & sync", ["banks", "sync"]],
     ["Privacy & security", ["lock", "data"]],
     ["App", ["display", "about"]],
@@ -16875,6 +17100,7 @@ function Settings(p) {
       )
       , React.createElement('h1', { className: "screen-title",}, PAGES[page].title)
       , page === "later" && React.createElement(LaterPage, { p: p,} )
+      , page === "credit" && React.createElement(CreditPage, { p: { ...p, openBanks: () => setPage("banks") },} )
       , page === "income" && (
         React.createElement('section', { className: "card setpage" ,}
           , React.createElement('div', { className: "field",}

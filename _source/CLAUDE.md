@@ -307,3 +307,9 @@ transaction or use it for matching: `placeKey`, category guesses and the saved R
 - Removing a bank keeps the entries of every account another connection still covers
   (`CR.only`). Builds before .63 erased them. `CR.lost` finds those rows and the bank
   sync brings them back with one 365 day read per connection (`stash.deep.<id>`).
+- **"I'm not using credit"** (`settings.noCredit = {on, seen}`, page `credit`). `CR.quit` works
+  out the day count, new purchases and the change in debt from the card rows. No streak is
+  stored. The count stops at the last bank sync, and payments, refunds, interest, fees and
+  secured cards don't reset it. `CR.canPay` suggests one payment per pay cycle: what is
+  already held back plus half of `now().safe`, never more than is owed. The switch never
+  changes Free to spend.
