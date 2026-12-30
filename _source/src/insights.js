@@ -12,7 +12,7 @@
  */
 (function (root) {
   "use strict";
-  var C = root.BudgetCore;
+  var C = root.BudgetCore, CR = root.StashCredit;
 
   /* ---------- calendar days as YYYY-MM-DD ---------- */
   function addDays(iso, n) {
@@ -226,6 +226,15 @@
       for (var i = 1, d = c.next; d < until; d = step(c.last, c.every, ++i))
         if (!skipped(settings, c.id, d)) due.push({ id: c.id, name: c.name, cents: c.cents, date: d < today ? today : d, sub: true, skip: c.id + "@" + d });
     });
+    // The next payment on a connected card, unless it was typed in as a bill.
+    if (CR && p.cards && p.cards.length && p.availableNow != null) CR.payments(p, until).forEach(function (x) {
+      var id = "card:" + x.card, name = cleanName(x.card) || x.card, key = placeKey(x.card);
+      var mine = (settings.commitments || []).some(function (c) {
+        var n = placeKey(c.name), off = Math.abs((c.dueDay || 1) - +x.was.slice(8, 10));
+        return (n && key && (key.indexOf(n) >= 0 || n.indexOf(key) >= 0)) || (Math.min(off, 30 - off) <= 5 && Math.abs(c.amount - x.cents) <= Math.max(500, x.cents * 0.2));
+      });
+      if (!mine && !skipped(settings, id, x.was)) due.push({ id: id, name: name + " payment", cents: x.cents, date: x.date, late: x.was < today, was: x.was, guess: true, skip: id + "@" + x.was, card: x.card });
+    });
     return due.concat(expected(p, all, until)).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
 
@@ -388,8 +397,15 @@
     var pace = dayNum >= 3 || typical > 0 ? C.paceRate(varMTD, dayNum, typical) : null;
     if (pace != null && pace < 0) pace = 0;
 
-    var base = horizon === "month" ? net : bank - floor;
     var period = periodAt(settings, today, horizon === "pay");
+    // Card purchases from this pay cycle still have to be paid from the bank.
+    // Without a bank the month's own sum already has them.
+    var paying = {}, onCards = { cents: 0, by: {} };
+    due.forEach(function (d) { if (d.card) paying[d.card] = (paying[d.card] || 0) + d.cents; });
+    if (CR && horizon !== "month" && p.cards && p.cards.length) onCards = CR.fresh(p, period.start, paying);
+    var ahead = CR && horizon === "pay" ? CR.advance({ txns: txns, income: income, today: today, check: landing(pay, nextPay) }) : null;
+    var check = landing(pay, nextPay);
+    var base = horizon === "month" ? net : bank - floor - onCards.cents;
     // `pot` is what is left for every day until the horizon. With enough
     // history the usual basics come out of it before anything is called free,
     // and the forecast is a replay of past stretches. Without it the daily
@@ -438,7 +454,8 @@
     return {
       today: today, month: month, horizon: horizon, freelance: freelance,
       bank: bank, floor: floor, monthIn: monthIn, monthOut: monthOut, net: net,
-      nextPay: nextPay, payEnd: payEnd, payAmount: landing(pay, nextPay),
+      nextPay: nextPay, payEnd: payEnd, payAmount: ahead ? Math.max(0, check - ahead.cents) : check, advance: ahead,
+      onCards: onCards.cents, cardParts: onCards.by, owed: CR ? CR.owed(p.cards) : null, cards: p.cards || [],
       series: all, subIds: subIds,
       days: days, due: due, held: held,
       free: free, perDay: days > 0 ? Math.floor(Math.max(0, free) / days) : 0,

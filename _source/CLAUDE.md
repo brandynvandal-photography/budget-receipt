@@ -288,3 +288,22 @@ Money sent to Fidelity, Vanguard and similar counts as stashed once the person s
 
 `BudgetInsights.cleanName` tidies bank text such as `Sqsp* Worksp` for display only. Never save its result into a
 transaction or use it for matching: `placeKey`, category guesses and the saved Repeats choices all depend on the bank's own text.
+
+### Credit cards, advances and duplicate banks (`src/credit.js`, `ui/09-credit.jsx`)
+- A purchase on a connected card counts the day it is made. The payment from checking
+  becomes a transfer (`cardPay`), so nothing counts twice. A payment to a card that is
+  not connected still counts as spending.
+- Card rows are stored as `{card: name, isTransfer: 1}` with **no `account`**. Builds
+  before .63 delete rows whose account is a card and skip transfers, so an older device
+  on the same sync keeps these rows and doesn't count them. `CR.view` makes them count.
+- Secured cards (Chime, Credit Builder, Varo, Step) keep the old rule: moving money to
+  the card is the spending and the swipe is ignored. Loans are not cards.
+- `now().onCards` is what was bought since payday and not paid yet. It comes out of free
+  to spend. The next payment (`CR.payments`) is held as a bill once two recent months had
+  one. Together they never pass what is owed.
+- `settings.cardOwed` is what the bank says is owed. It needs `owed` from the relay or a
+  negative balance. A plain positive balance may be unused credit and is never a debt.
+- `now().advance` is an open MyPay, Dave or EarnIn advance. `payAmount` is already net.
+- Removing a bank keeps the entries of every account another connection still covers
+  (`CR.only`). Builds before .63 erased them. `CR.lost` finds those rows and the bank
+  sync brings them back with one 365 day read per connection (`stash.deep.<id>`).

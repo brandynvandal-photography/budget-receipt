@@ -12,14 +12,28 @@
   var make = function (I, C) {
     var middle = function (list) { var a = list.slice().sort(function (x, y) { return x - y; }); return a[(a.length - 1) >> 1]; };
 
+    // The share of everyday spending that leaves the bank the same day. What
+    // goes on a card leaves later, with the card payment.
+    function cash(p, n) {
+      if (!n.cards.length) return 1;
+      var byId = {}, all = 0, card = 0, from = I.addDays(n.today, -84);
+      (p.categories || []).forEach(function (c) { byId[c.id] = c; });
+      (p.txns || []).forEach(function (t) {
+        if (t.date < from || t.date >= n.today || !I.isEveryday(t, byId)) return;
+        all += t.amount;
+        if (t.onCard) card += t.amount;
+      });
+      return all > 0 ? Math.max(0, Math.min(1, 1 - card / all)) : 1;
+    }
+
     // Walk the days ahead: checks land, bills go out and a usual day is spent.
     // With a known check this looks past payday, which Home's number does not.
     function low(p, n) {
       if (n.bank == null || n.horizon === "month") return null;
-      var pay = (p.settings || {}).paycheck || {}, known = n.horizon === "pay" && n.payAmount > 0;
-      var end = I.addDays(n.today, known ? 32 : 10), due = I.upcoming(p, n.series, end), rate = n.pace || 0, bal = n.bank, spent = 0;
+      var pay = (p.settings || {}).paycheck || {}, known = n.horizon === "pay" && I.landing(pay, n.nextPay) > 0;
+      var end = I.addDays(n.today, known ? 32 : 10), due = I.upcoming(p, n.series, end), rate = (n.pace || 0) * cash(p, n), bal = n.bank, spent = 0, early = n.advance ? n.advance.cents : 0;
       for (var d = n.today, i = 0; d < end; d = I.addDays(d, 1), i++) {
-        if (known && d >= n.nextPay && C.payNext(pay, d) === d && !(d === n.today && pay.paid === d)) bal += I.landing(pay, d);
+        if (known && d >= n.nextPay && C.payNext(pay, d) === d && !(d === n.today && pay.paid === d)) { bal += I.landing(pay, d) - early; early = 0; }
         var bills = due.filter(function (x) { return x.date === d; }).sort(function (a, b) { return b.cents - a.cents; });
         bills.forEach(function (x) { bal -= x.cents; });
         if (bal < n.floor - 500) {

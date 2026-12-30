@@ -494,6 +494,7 @@ function SimpleHome(p) {
                   ["Bank", Math.max(0, n.bank), "stash"],
                   ...(n.held > 0 ? [["Bills", n.held, "bill"]] : []),
                   ...basicsPart,
+                  ...(n.onCards > 0 ? [["On cards", n.onCards, "spend"]] : []),
                   ...(n.floor > 0 ? [["Floor", n.floor, "floor"]] : []),
                 ]
           }
@@ -561,6 +562,11 @@ function SimpleHome(p) {
           )}
         </div>
       );
+    }
+    // what the cards are owed, or what went on them when the bank won't say
+    if (n.owed > 0 || n.onCards >= 100) {
+      list.push(["owe", "spend", "bill", n.owed != null ? "You owe" : "On cards", wholeUp(n.owed != null ? n.owed : n.onCards)]);
+      views.owe = <OweView n={n} see={() => p.find({ name: "on card" + (n.cards.length === 1 ? " " + n.cards[0].name : "") }, n.period)} />;
     }
     // the category furthest above its usual, or simply the biggest one
     const up = I.above(src, n);
@@ -649,7 +655,7 @@ function SimpleHome(p) {
 
   /* coming up: what is being held back, in date order */
   const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents, loop: d.sub, due: d.skip ? d : null, sub: d.late ? "Any day now" : "" }));
-  if (n.nextPay) coming.push({ key: "pay", date: n.nextPay, name: "Payday", cents: n.payAmount || null, pay: true });
+  if (n.nextPay) coming.push({ key: "pay", date: n.nextPay, name: "Payday", cents: n.payAmount || null, pay: true, sub: n.advance ? relDate(n.nextPay) + " · after your " + n.advance.name + " advance" : "" });
   coming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   // No date is promised for a refund so it waits at the end and counts for nothing.
   refunds.forEach((r) => !r.got && coming.push({ key: "rf" + r.id, name: r.name + " refund", cents: r.cents, pay: true, back: true, sub: r.days > 0 ? "Waiting " + plural(r.days, "day") : "Watching for it" }));
@@ -667,6 +673,10 @@ function SimpleHome(p) {
   const card = () => {
     if (low && n.free >= 0 && watch.isNew(low.id)) return <LowCard key={low.id} low={low} act={watch} see={coming.length ? showComing : null} />;
     if (payAsk) return <PayAsk key={payAsk.key} m={payAsk} act={payAct} />;
+    if (n.advance && watch.isNew("adv:" + n.advance.name + n.advance.date)) return <AdvanceCard key={n.advance.date} a={n.advance} left={n.payAmount} act={watch} />;
+    const maybeCard = CR.ask(settings.bankLinks, p.sfMap, settings.notCard)[0];
+    if (maybeCard) return <CardAsk key={maybeCard} name={maybeCard} setRole={p.setRole} say={p.say} no={() => setSetting("notCard", { ...settings.notCard, [maybeCard]: 1 })} />;
+    if (!settings.cardsSeen && src.txns.some((t) => t.onCard && !t.isTransfer)) return <CardsNew names={n.cards.map((c) => c.name)} done={() => setSetting("cardsSeen", 1)} />;
     if (n.basics > 0 && !settings.basicsSeen)
       return (
         <section className="g tip swap" aria-label="How free to spend works">

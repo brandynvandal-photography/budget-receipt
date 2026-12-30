@@ -64,7 +64,7 @@ function Activity(p) {
   };
   const q2 = q.trim().toLowerCase();
   const matchTx = (t) =>
-    !q2 || ((t.merchant || "") + " " + I.cleanName(t.merchant) + " " + (catName(t.categoryId) || "uncategorized")).toLowerCase().indexOf(q2) !== -1;
+    !q2 || ((t.merchant || "") + " " + I.cleanName(t.merchant) + " " + (catName(t.categoryId) || "uncategorized") + (t.onCard ? " on card " + t.card : "")).toLowerCase().indexOf(q2) !== -1;
   const matchIn = (e) => !q2 || ((e.source || "") + " " + I.cleanName(e.source)).toLowerCase().indexOf(q2) !== -1;
   const sortFn =
     sortBy === "amount"
@@ -208,7 +208,7 @@ function Activity(p) {
               {isInc ? "+" + money(r.amount) : r.amount < 0 ? "+" + money(-r.amount) : money(r.amount)}
             </span>
             <span>{shortDate(r.date)}</span>
-            {r.account && <span>from your bank</span>}
+            {r.account && <span>{r.onCard ? "on " + (I.cleanName(r.card) || r.card) : "from your bank"}</span>}
           </div>
           {bankName && title !== bankName && <p className="es-raw">Your bank calls it {bankName}</p>}
           {kind === "spend" && (
@@ -253,7 +253,7 @@ function Activity(p) {
             </div>
           )}
           <div className="es-actions">
-            {r.account && kind !== "save" && (
+            {r.account && !r.onCard && kind !== "save" && (
               <button
                 className="btn quiet"
                 onClick={() => {
@@ -363,9 +363,10 @@ function Activity(p) {
     const name = (isInc ? I.cleanName(r.source) || "Deposit" : I.cleanName(r.merchant) || (kind === "save" ? "Savings" : "Unnamed")) || "Entry";
     const subBits = [];
     if (!byDate) subBits.push(shortDate(r.date));
-    if (xfer) subBits.push("transfer · not counted");
+    if (xfer) subBits.push(r.cardPay ? "card payment · not counted again" : "transfer · not counted");
     else if (kind === "save") subBits.push(r.amount < 0 ? "taken back out" : r.categoryId === PL.INVEST.id ? "invested" : "stashed");
     else if (r.amount < 0) subBits.push("refund");
+    else if (r.onCard) subBits.push("on card");
     else if (kind === "spend" && waiting[r.id]) subBits.push("refund on the way");
     const amt =
       kind === "save"

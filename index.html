@@ -572,6 +572,11 @@ details.hint-more summary{cursor:pointer;font-size:var(--t-footnote);font-weight
 .bank-tag{font-size:12px;font-weight:600;color:var(--accent);background:rgb(var(--stash)/.3);border-radius:99px;padding:1px 9px}
 .bank-tag.demo{color:var(--warn);background:rgb(var(--coin)/.3)}
 .bank-accts{font-size:var(--t-footnote);color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bank-ask{display:flex;flex-direction:column;gap:4px;margin:8px 0 12px;padding:14px 16px;border-radius:22px;background:rgb(var(--coin)/.2)}
+.bank-ask span{font-size:var(--t-footnote);color:var(--ink2)}
+.acct-roles{margin-top:22px}.acct-roles h3{margin:0 0 4px;font-size:var(--t-body,17px);font-weight:600}
+.acct-role{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:7px 0;border-bottom:1px solid var(--edge)}
+.acct-role span{min-width:0;overflow-wrap:anywhere}.acct-role small{color:var(--ink2)}.acct-role select{flex:none;max-width:150px}
 .bank-pick{border-radius:24px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--rim);padding:14px;display:flex;flex-direction:column;gap:10px}
 .bank-pick-h{font-weight:600}
 .bank-pick-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -3180,6 +3185,396 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 })(typeof globalThis !== "undefined" ? globalThis : (typeof self !== "undefined" ? self : this));
 
 </script>
+<script>/* =====================================================================
+   CREDIT (`StashCredit`): credit cards, pay advances and duplicate banks.
+
+   A purchase on a card counts the day it is made. The payment from checking
+   is then a transfer, so nothing counts twice.
+
+   How a card row is stored: { id:"sf-…", card:"Rewards Visa", isTransfer:1 }
+   and no `account`. Builds before .63 delete rows whose account is a card, and
+   ignore transfers, so on an older device these rows are kept and not counted.
+   view() turns them into ordinary spending. `pay` marks a payment the card
+   received and `skip` a purchase the person said not to count.
+
+   Secured cards (Chime, Credit Builder) stay as they were: the money leaves
+   checking first, so that transfer is the spending and the swipe is not.
+   ===================================================================== */
+(function (root) {
+  "use strict";
+  var DAY = 864e5;
+  var CARD = /\b(visa|master ?card|amex|american express|credit ?card|charge card|store card|rewards card|discover (?:it|card|credit)|sapphire|freedom (?:unlimited|flex)|quicksilver|savor ?one|venture (?:x|one|card|rewards)|double cash|custom cash|active cash|apple card)\b/i;
+  var NOT_CARD = /\b(debit|checking|prepaid|savings?|gift)\b/i;
+  var SECURED = /\bsecured\b|credit ?builder|\bbuilder\b|\bchime\b|\bvaro\b|cred\.ai|\bstep\b/i;
+  var LOAN = /\b(loan|mortgage|heloc|student|lease)\b/i;
+  var PAID = /\b(payment|autopay|auto ?pay|thank you|pymt|pmt|epay|e-pay|ach|transfer)\b/i;
+  var PAYS = /\b(payment|autopay|auto ?pay|pymt|pmt|epay|e-pay|bill ?pay|online pmt|crd|card|credit|visa|mastercard|amex|american express|discover|chase|citi|capital one|barclays|synchrony|wells fargo|bank of america)\b/i;
+
+  function isCard(name) { return CARD.test(name || "") && !NOT_CARD.test(name || ""); }
+  function secured(name, bank) { return SECURED.test((name || "") + " " + (bank || "")); }
+  function norm(s) { return String(s || "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim(); }
+  function gap(a, b) { return Math.abs(new Date(a + "T12:00") - new Date(b + "T12:00")) / DAY; }
+  function add(iso, n) { var d = new Date(iso + "T12:00"); d.setDate(d.getDate() + n); return ymd(d); }
+  function ymd(d) { var p = function (n) { return (n < 10 ? "0" : "") + n; }; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
+
+  /* ---------------- which accounts are cards ---------------- */
+  // The connected credit cards whose purchases count: [{ name, bank, owed }]
+  // owed is cents, or null when the bank has not said.
+  function cards(links, roles, owed) {
+    var out = [], seen = {};
+    (links || []).forEach(function (l) {
+      var bank = (l && l.institution && l.institution.name) || "";
+      ((l && l.accounts) || []).forEach(function (a) {
+        if (!a || !a.name || seen[a.name] || (roles || {})[a.name] !== "credit") return;
+        if (a.type === "loan" || LOAN.test(a.name) || secured(a.name, bank)) return;
+        seen[a.name] = 1;
+        var o = (owed || {})[a.name];
+        out.push({ name: a.name, bank: bank, owed: o && o.cents != null ? o.cents : null });
+      });
+    });
+    return out;
+  }
+  // What a balance report says is owed. A positive balance alone could be the
+  // credit still available, so it is never read as debt.
+  function owedIn(b, cents) {
+    if (b && b.owed != null && isFinite(+b.owed)) return Math.max(0, Math.round(+b.owed));
+    return cents != null && cents < 0 ? -cents : null;
+  }
+  // A bank account that is probably a card: [name] to ask about.
+  function ask(links, roles, no) {
+    var out = [];
+    (links || []).forEach(function (l) {
+      ((l && l.accounts) || []).forEach(function (a) {
+        if (a && a.name && (roles || {})[a.name] === "bank" && isCard(a.name) && !(no || {})[a.name] && out.indexOf(a.name) < 0) out.push(a.name);
+      });
+    });
+    return out;
+  }
+
+  /* ---------------- rows ---------------- */
+  // A feed row from a card, as stored.
+  function row(r, categoryId, now) {
+    var back = r.kind === "income" || r.kind === "refund";
+    var pay = back && (/^(LOAN_PAYMENTS|TRANSFER_IN)/.test(r.pfc || "") || PAID.test(r.label || ""));
+    var t = { id: "sf-" + r.id, date: r.date, amount: back ? -r.cents : r.cents, categoryId: pay ? null : categoryId || "gen", merchant: r.label || "", card: r.account, isTransfer: 1, _m: now };
+    if (pay) t.pay = 1;
+    return t;
+  }
+  // The ledger every screen reads. p = { txns, cards, xferMap }
+  function view(p) {
+    var on = {}, list = p.txns || [], keep = p.xferMap || {}, any = false;
+    (p.cards || []).forEach(function (c) { on[c.name] = 1; });
+    if (!list.some(function (t) { return t && t.card && on[t.card]; })) return list;
+    // the checking side of each payment a card received
+    var back = list.filter(function (t) { return t && t.card && on[t.card] && t.pay; }), paid = {};
+    back.forEach(function (c) {
+      var best = null, near = 6;
+      list.forEach(function (t) {
+        if (!t || !t.account || t.isTransfer || t.xferExempt || paid[t.id] || t.amount !== -c.amount || !t.date) return;
+        if (keep[norm(t.merchant)] === "keep" || !(PAYS.test(t.merchant || "") || t.categoryId === "bills" || t.categoryId == null)) return;
+        var g = gap(t.date, c.date);
+        if (g < near) { near = g; best = t; }
+      });
+      if (best) { paid[best.id] = c.card; any = true; }
+    });
+    return list.map(function (t) {
+      if (!t) return t;
+      if (paid[t.id]) return Object.assign({}, t, { isTransfer: 1, cardPay: paid[t.id] });
+      if (!t.card || !on[t.card] || t.pay) return t;
+      return Object.assign({}, t, { account: t.card, onCard: 1, isTransfer: t.skip ? 1 : 0 });
+    });
+  }
+
+  /* ---------------- what is owed ---------------- */
+  function month(iso, n) { var y = +iso.slice(0, 4), m = +iso.slice(5, 7) - 1 + n; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return y + "-" + (m < 9 ? "0" : "") + (m + 1); }
+  function middle(l) { var a = l.slice().sort(function (x, y) { return x - y; }); return a[(a.length - 1) >> 1]; }
+  // The next payment on each card, when at least two of the last three months
+  // or this one had one. Never more than is owed. [{ card, cents, date, was }]
+  function payments(p, until) {
+    var today = p.today, cur = today.slice(0, 7), out = [];
+    (p.cards || []).forEach(function (c) {
+      var by = {}, months = [month(cur + "-01", -3), month(cur + "-01", -2), month(cur + "-01", -1)];
+      (p.txns || []).forEach(function (t) {
+        if (!t || t.card !== c.name || !t.pay || t.date > today) return;
+        var m = t.date.slice(0, 7), b = by[m] = by[m] || { sum: 0, top: 0, day: 1 };
+        b.sum -= t.amount;
+        if (-t.amount > b.top) { b.top = -t.amount; b.day = +t.date.slice(8, 10); }
+      });
+      var had = months.concat(cur).filter(function (m) { return by[m]; }).slice(-3);
+      if (had.length < 2 || c.owed === 0) return;
+      var last = by[had[had.length - 1]], usual = middle(had.map(function (m) { return by[m].sum; }));
+      [cur, month(cur + "-01", 1)].forEach(function (m) {
+        if (by[m]) return;
+        var dim = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(), d = Math.min(last.day, dim), was = m + "-" + (d < 10 ? "0" : "") + d;
+        if (was >= until || was < add(today, -7) || out.some(function (x) { return x.card === c.name; })) return;
+        out.push({ card: c.name, cents: c.owed == null ? usual : Math.min(usual, c.owed), date: was < today ? today : was, was: was });
+      });
+    });
+    return out.filter(function (x) { return x.cents > 0; });
+  }
+  // Card purchases since `start` that have not been paid off. held[card] is a
+  // payment already held as a bill, so the two never add up to more than is owed.
+  function fresh(p, start, held) {
+    var out = { cents: 0, by: {} };
+    (p.cards || []).forEach(function (c) {
+      var sum = 0;
+      (p.txns || []).filter(function (t) { return t && t.card === c.name && !t.skip && t.date >= start && t.date <= p.today; })
+        .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount; })
+        .forEach(function (t) { sum = Math.max(0, sum + t.amount); });
+      if (c.owed != null) sum = Math.min(sum, Math.max(0, c.owed - ((held || {})[c.name] || 0)));
+      if (sum > 0) { out.by[c.name] = sum; out.cents += sum; }
+    });
+    return out;
+  }
+  function owed(list) {
+    var known = (list || []).filter(function (c) { return c.owed != null; });
+    return known.length ? known.reduce(function (s, c) { return s + c.owed; }, 0) : null;
+  }
+
+  /* ---------------- pay advances ---------------- */
+  // Money taken early that comes out of the next check. { cents, name, date }
+  var APPS = [[/\bmypay\b/i, "MyPay"], [/\bdave\b/i, "Dave"], [/\bearn ?in\b/i, "EarnIn"], [/\bbrigit\b/i, "Brigit"], [/\bcleo\b/i, "Cleo"], [/\bklover\b/i, "Klover"], [/\bfloat ?me\b/i, "FloatMe"]];
+  function advance(p) {
+    var today = p.today, from = add(today, -35), best = null;
+    APPS.forEach(function (a) {
+      var ev = [];
+      (p.income || []).forEach(function (e) {
+        if (e && e.date >= from && e.date <= today && e.amount >= 1000 && a[0].test(e.source || "")) ev.push([e.date, 0, e.amount]);
+      });
+      if (!ev.length) return;
+      (p.txns || []).forEach(function (t) {
+        if (!t || t.card || !(t.amount > 0) || t.date < from || t.date > today || !a[0].test(t.merchant || "") || /\bfee\b|\btip\b/i.test(t.merchant || "")) return;
+        ev.push([t.date, 1, t.amount]);
+      });
+      ev.sort(function (x, y) { return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1]; });
+      var open = 0, since = null;
+      ev.forEach(function (x) {
+        if (!x[1]) { open += x[2]; since = x[0]; }
+        else if (x[2] >= open * 0.3) open = Math.max(0, open - x[2]);
+      });
+      // a check that has already come in without a visible repayment settled it
+      if (since && (p.income || []).some(function (e) { return e && !e.isTransfer && e.date > since && gap(e.date, today) >= 3 && e.amount >= (p.check || Infinity) * 0.5 && !a[0].test(e.source || ""); })) open = 0;
+      if (open >= 1000 && (!best || open > best.cents)) best = { cents: open, name: a[1], date: since };
+    });
+    return best;
+  }
+
+  /* ---------------- changing what an account is ---------------- */
+  // d is the whole store. Rows already here move with the account.
+  function setRole(d, name, role, now) {
+    var bank = "", stone = function (id) { return id + "@" + now; };
+    (((d.settings || {}).bankLinks) || []).forEach(function (l) { ((l && l.accounts) || []).forEach(function (a) { if (a && a.name === name) bank = (l.institution && l.institution.name) || ""; }); });
+    var counts = role === "credit" && !secured(name, bank) && !LOAN.test(name), goT = [], goI = [], moved = [], seen = Object.assign({}, d.sfSeen);
+    var txns = (d.txns || []).map(function (t) {
+      if (!t) return t;
+      var x;
+      if (counts && t.account === name) {
+        x = Object.assign({}, t, { card: name, isTransfer: 1, _m: now });
+        delete x.account;
+        if (t.isTransfer) x.skip = 1;
+        return x;
+      }
+      if (t.card === name && !counts) {
+        if (role === "bank" && !t.pay) {
+          x = Object.assign({}, t, { account: name, isTransfer: t.skip ? 1 : 0, _m: now });
+          delete x.card; delete x.skip;
+          return x;
+        }
+        goT.push(t.id);
+        delete seen[t.id];
+        return null;
+      }
+      return t;
+    }).filter(Boolean);
+    var income = (d.income || []).filter(function (e) {
+      if (!counts || !e || e.account !== name) return true;
+      goI.push(e.id);
+      moved.push(row({ id: String(e.id).replace(/^sf-/, ""), date: e.date, cents: e.amount, label: e.source, kind: "income", account: name }, null, now));
+      return false;
+    });
+    var del = d.deleted || {}, map = {};
+    map[name] = role;
+    return Object.assign({}, d, {
+      txns: txns.concat(moved), income: income, sfSeen: seen, sfMap: Object.assign({}, d.sfMap, map),
+      deleted: { txns: (del.txns || []).concat(goT.map(stone)).slice(-1000), income: (del.income || []).concat(goI.map(stone)).slice(-1000) },
+    });
+  }
+
+  /* ---------------- the same bank connected twice ---------------- */
+  function key(l) {
+    return (l.provider || "") + "|" + norm((l.institution || {}).name) + "|" + ((l.accounts || []).map(function (a) { return a.name + "~" + (a.mask || ""); }).sort().join(","));
+  }
+  // The newer copies of a bank that is already connected.
+  function twins(links) {
+    var first = {}, out = [];
+    (links || []).slice().sort(function (a, b) { return (a.connectedAt || 0) - (b.connectedAt || 0); }).forEach(function (l) {
+      if (!l || !(l.accounts || []).length) return;
+      var k = key(l);
+      if (!first[k]) first[k] = l;
+      else if (first[k].connectionId !== l.connectionId) out.push(l);
+    });
+    return out;
+  }
+  // Account names only this connection has. Anything another connection still
+  // covers keeps its entries when this one is removed.
+  function only(links, cid) {
+    var mine = {}, other = {};
+    (links || []).forEach(function (l) {
+      ((l && l.accounts) || []).forEach(function (a) { if (a && a.name) (l.connectionId === cid ? mine : other)[a.name] = 1; });
+    });
+    Object.keys(other).forEach(function (n) { delete mine[n]; });
+    return mine;
+  }
+
+  /* ---------------- entries an older build lost ---------------- */
+  // Removing one of two identical connections used to erase what both had
+  // brought in, and half of those rows were marked as copies, so they never
+  // came back. A purge leaves many deletions with one timestamp; deletions a
+  // person made after it are left alone.
+  function purgeTime(d) {
+    var n = {}, last = 0, del = (d || {}).deleted || {};
+    (del.txns || []).concat(del.income || []).forEach(function (s) {
+      var a = String(s).split("@");
+      if (a[0].indexOf("sf-") !== 0 || !+a[1]) return;
+      // one purge can straddle a millisecond or two
+      var t = Math.floor(+a[1] / 50);
+      n[t] = (n[t] || 0) + 1;
+      if (n[t] >= 10) last = Math.max(last, +a[1]);
+    });
+    return last;
+  }
+  // -> { feedRowId: 1 } for feed rows marked as imported that are not here
+  function lost(d, feed) {
+    var T = purgeTime(d), out = {};
+    if (!T || !(feed || []).length) return out;
+    var have = {}, at = {}, del = d.deleted || {}, seen = d.sfSeen || {}, by = {};
+    var note = function (e, label) {
+      have[e.id] = 1;
+      var k = (e.account || e.card) + "|" + Math.abs(e.amount) + "|" + norm(label);
+      (by[k] = by[k] || []).push(e.date);
+    };
+    (d.txns || []).forEach(function (t) { if (t && (t.account || t.card)) note(t, t.merchant); });
+    (d.income || []).forEach(function (e) { if (e && e.account) note(e, e.source); });
+    (del.txns || []).concat(del.income || []).forEach(function (s) { var a = String(s).split("@"); at[a[0]] = Math.max(at[a[0]] || 0, +a[1] || 0); });
+    feed.forEach(function (r) {
+      var id = "sf-" + (r && r.id);
+      if (!r || !r.id || !r.date || r.pending || !seen[id] || have[id] || (at[id] || 0) > T + 50) return;
+      var twin = (by[r.account + "|" + r.cents + "|" + norm(r.label)] || []).some(function (x) { return gap(x, r.date) <= 2; });
+      if (!twin) out[r.id] = 1;
+    });
+    return out;
+  }
+
+  root.StashCredit = {
+    isCard: isCard, secured: secured, cards: cards, owedIn: owedIn, ask: ask, row: row, view: view, payments: payments, fresh: fresh, owed: owed,
+    advance: advance, setRole: setRole, twins: twins, only: only, purgeTime: purgeTime, lost: lost,
+  };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
+<script>/* Credit cards, advances, duplicate banks and rows an older build erased. */
+(function (root) {
+  root.runCreditTests = function (CR, I, W) {
+    var log = [], pass = 0, fail = 0;
+    var eq = function (name, got, want) {
+      var ok = JSON.stringify(got) === JSON.stringify(want);
+      ok ? pass++ : fail++;
+      log.push([ok ? "pass" : "fail", name + (ok ? "" : " got " + JSON.stringify(got) + " want " + JSON.stringify(want))]);
+    };
+    var id = 0, T = "2026-11-14", V = "Rewards Visa", on = [{ name: V, owed: 90000 }];
+    var bank = function (date, d, name, more) { return Object.assign({ id: "sf-b" + ++id, date: date, amount: Math.round(d * 100), categoryId: "gen", merchant: name, account: "Checking" }, more); };
+    var buy = function (date, d, name, more) { return Object.assign(CR.row({ id: "c" + ++id, date: date, cents: Math.round(Math.abs(d) * 100), label: name, account: V, kind: d < 0 ? "income" : "spend" }, "gro", 1), more); };
+    var links = function (accts, bankName) { return [{ connectionId: "a", provider: "plaid", institution: { name: bankName || "Test Bank" }, accounts: accts.map(function (n) { return { name: n, mask: "1" }; }) }]; };
+
+    /* which accounts are cards */
+    eq("card names", ["Rewards Visa", "Amex Blue Cash", "CREDIT CARD", "Capital One Quicksilver", "Discover it"].map(CR.isCard), [true, true, true, true, true]);
+    eq("not card names", ["Visa Debit", "Everyday Checking", "Discover Savings", "Way2Save", "Prepaid Visa", "Freedom Account"].map(CR.isCard), [false, false, false, false, false, false]);
+    var roles = { "Rewards Visa": "credit", Checking: "bank", "Auto Loan": "credit" };
+    eq("only cards with the role", CR.cards(links([V, "Checking", "Auto Loan"]), roles, { "Rewards Visa": { cents: 500 } }), [{ name: V, bank: "Test Bank", owed: 500 }]);
+    eq("secured cards keep the old way", [CR.cards(links([V], "Chime"), roles, {}), CR.cards(links(["Credit Builder"]), { "Credit Builder": "credit" }, {})], [[], []]);
+    eq("available credit is not debt", [CR.owedIn({}, 450000), CR.owedIn({}, -5000), CR.owedIn({ owed: 1234 }, 450000), CR.owedIn({ owed: -20 }, 1)], [null, 5000, 1234, 0]);
+    eq("asks about a card filed as a bank", [CR.ask(links([V, "Checking"]), { "Rewards Visa": "bank", Checking: "bank" }, {}), CR.ask(links([V]), { "Rewards Visa": "bank" }, { "Rewards Visa": 1 })], [[V], []]);
+
+    /* rows */
+    var r = CR.row({ id: "x", date: T, cents: 1200, label: "Shoe Shop", account: V, kind: "spend" }, "gen", 5);
+    eq("stored so older builds leave it alone", [r.isTransfer, r.account === undefined, r.card, r.amount], [1, true, V, 1200]);
+    eq("a payment received", [CR.row({ id: "x", date: T, cents: 30000, label: "AUTOPAY THANK YOU", account: V, kind: "income" }).pay, CR.row({ id: "x", date: T, cents: 900, label: "SHOE SHOP", account: V, kind: "income" }).pay], [1, undefined]);
+    var led = [bank("2026-11-10", 300, "Test Card Payment"), bank("2026-11-10", 300, "Zelle To Sam", { categoryId: "dine" }), buy("2026-11-11", -300, "Payment Thank You"), buy("2026-11-09", 120, "Shoe Shop"), buy("2026-11-12", -20, "Shoe Shop")];
+    var v = CR.view({ txns: led, cards: on });
+    eq("the purchase counts and the payment does not", v.map(function (t) { return I.counts(t) ? t.amount / 100 : 0; }), [0, 300, 0, 120, -20]);
+    eq("the payment says which card", v[0].cardPay, V);
+    eq("a payment the person kept stays counted", CR.view({ txns: led, cards: on, xferMap: { "test card payment": "keep" } })[0].isTransfer, undefined);
+    eq("a payment to a card that is not connected still counts", CR.view({ txns: [bank("2026-11-10", 150, "Store Card Payment"), buy("2026-11-09", 5, "Cafe")], cards: on })[0].isTransfer, undefined);
+    eq("a skipped purchase is not counted", CR.view({ txns: [buy("2026-11-09", 5, "Cafe", { skip: 1 })], cards: on })[0].isTransfer, 1);
+    eq("nothing changes without a card", CR.view({ txns: led, cards: [] }) === led, true);
+
+    /* what is owed and the next payment */
+    var pays = [buy("2026-08-20", -150, "Payment"), buy("2026-09-20", -150, "Payment"), buy("2026-10-20", -160, "Payment")];
+    var P = function (list, cards, today) { return { today: today || T, txns: list, cards: cards || on }; };
+    eq("the next payment", CR.payments(P(pays), "2026-12-01"), [{ card: V, cents: 15000, date: "2026-11-20", was: "2026-11-20" }]);
+    eq("not past the horizon", CR.payments(P(pays), "2026-11-20"), []);
+    eq("never more than is owed", CR.payments(P(pays, [{ name: V, owed: 4000 }]), "2026-12-01")[0].cents, 4000);
+    eq("nothing owed means no payment", CR.payments(P(pays, [{ name: V, owed: 0 }]), "2026-12-01"), []);
+    eq("this month and last month are a pattern", CR.payments(P([buy("2026-10-05", -150, "Payment"), buy("2026-11-05", -150, "Payment")]), "2026-12-31")[0].date, "2026-12-05");
+    eq("one payment is not a pattern", CR.payments(P(pays.slice(2)), "2026-12-01"), []);
+    eq("paid this month looks at the next one", CR.payments(P(pays.concat(buy("2026-11-12", -150, "Payment"))), "2026-12-31")[0].date, "2026-12-12");
+    eq("purchases since payday", CR.fresh(P([buy("2026-11-05", 50, "A"), buy("2026-11-08", 30, "B"), buy("2026-11-10", 20, "C")]), "2026-11-07").cents, 5000);
+    eq("a payment clears earlier purchases", CR.fresh(P([buy("2026-11-08", 30, "B"), buy("2026-11-09", -300, "Payment"), buy("2026-11-10", 20, "C")]), "2026-11-07").cents, 2000);
+    var held = {}; held[V] = 88000;
+    eq("payment and purchases never pass what is owed", CR.fresh(P([buy("2026-11-08", 30, "B")]), "2026-11-07", held).cents, 2000);
+
+    /* the numbers on Home */
+    var cats = [{ id: "gen", class: "WANT", name: "General" }, { id: "gro", class: "NEED", name: "Groceries" }, { id: "bills", class: "NEED", name: "Bills" }];
+    var home = function (list, cards, o) {
+      var p = { today: T, txns: CR.view({ txns: list, cards: cards }), income: (o || {}).income || [], categories: cats, cards: cards, availableNow: (o || {}).nobank ? null : 100000, totalCushion: 0, burn: 0, savedTotal: 0,
+        settings: Object.assign({ balanceFloor: 0, targetRunway: 0, paycheck: { payDate: "2026-11-20", schedule: "biweekly", amount: 80000 } }, (o || {}).set) };
+      return { p: p, n: I.now(p) };
+    };
+    var a = home([bank("2026-11-10", 5, "Cafe")], on).n, b = home([bank("2026-11-10", 5, "Cafe"), buy("2026-11-10", 120, "Shoe Shop")], on).n;
+    eq("a card purchase lowers free to spend", [a.free / 100, b.free / 100, b.onCards / 100, b.owed / 100], [1000, 880, 120, 900]);
+    var c = home(pays.concat(buy("2026-11-10", 120, "Shoe Shop")), on, { set: { paycheck: { payDate: "2026-11-27", schedule: "biweekly", amount: 80000 } } }).n;
+    eq("the next payment is held as a bill", [c.due.filter(function (d) { return d.card; }).map(function (d) { return [d.name, d.cents]; }), c.held], [[["Rewards Visa payment", 15000]], 15000]);
+    eq("not due hides it", home(pays, on, { set: { notDue: { "card:Rewards Visa@2026-11-20": 1 } } }).n.held, 0);
+    eq("a bill typed for it is not held twice", home(pays, on, { set: { commitments: [{ id: "v", name: "Rewards Visa", amount: 15000, dueDay: 20 }] } }).n.due.length, 1);
+    eq("without a bank the month already has it", home([buy("2026-11-10", 120, "Shoe Shop")], on, { nobank: 1, income: [{ id: "i", date: "2026-11-02", amount: 50000 }] }).n.free / 100, 380);
+    eq("no cards means the same numbers as before", [a.onCards, home([bank("2026-11-10", 5, "Cafe")], []).n.owed], [0, null]);
+
+    /* advances */
+    var inc = function (date, d, name, more) { return Object.assign({ id: "i" + ++id, date: date, amount: d * 100, source: name, account: "Checking" }, more); };
+    var mp = inc("2026-11-12", 300, "MyPay Advance", { isTransfer: 1 });
+    eq("an advance comes out of the next check", [home([], [], { income: [mp] }).n.payAmount / 100, home([], [], { income: [mp] }).n.advance.name], [500, "MyPay"]);
+    eq("a repaid advance is over", CR.advance({ today: T, income: [mp], txns: [bank("2026-11-13", 300, "MyPay Repayment")] }), null);
+    eq("a fee does not repay it", CR.advance({ today: T, income: [mp], txns: [bank("2026-11-13", 2, "MyPay Instant Fee")] }).cents, 30000);
+    eq("two advances add up", CR.advance({ today: T, income: [mp, inc("2026-11-13", 100, "MyPay Advance")], txns: [] }).cents, 40000);
+    eq("a check that landed settles it", CR.advance({ today: "2026-11-24", check: 80000, income: [mp, inc("2026-11-20", 800, "Acme Payroll")], txns: [] }), null);
+    var low = home([], [], { income: [mp], set: { commitments: [{ id: "r", name: "Rent", amount: 160000, dueDay: 22 }] } });
+    eq("the warning counts the smaller check", W.low(low.p, low.n).short / 100, 100);
+
+    /* changing what an account is */
+    var d = { settings: { bankLinks: links([V, "Checking"]) }, sfMap: { "Rewards Visa": "bank" }, sfSeen: { "sf-p": 1 }, deleted: { txns: [], income: [] },
+      txns: [{ id: "sf-p", date: T, amount: 12000, categoryId: "gen", merchant: "Shoe Shop", account: V }], income: [{ id: "sf-q", date: T, amount: 30000, source: "Payment Thank You", account: V }] };
+    var d2 = CR.setRole(d, V, "credit", 99);
+    eq("a card moves its rows", [d2.sfMap[V], d2.income.length, d2.txns.map(function (t) { return [t.id, t.card === V, t.amount, t.pay || 0]; }), d2.deleted.income], ["credit", 0, [["sf-p", true, 12000, 0], ["sf-q", true, -30000, 1]], ["sf-q@99"]]);
+    var d3 = CR.setRole(d2, V, "bank", 100);
+    eq("and back again", [d3.txns.map(function (t) { return [t.id, t.account, t.isTransfer]; }), d3.sfSeen["sf-q"]], [[["sf-p", V, 0]], undefined]);
+
+    /* the same bank twice */
+    var L = [{ connectionId: "a", provider: "plaid", connectedAt: 5, institution: { name: "Big Bank" }, accounts: [{ name: "Checking", mask: "1" }, { name: "Savings", mask: "2" }] },
+      { connectionId: "b", provider: "plaid", connectedAt: 9, institution: { name: "Big Bank" }, accounts: [{ name: "Savings", mask: "2" }, { name: "Checking", mask: "1" }] },
+      { connectionId: "c", provider: "plaid", connectedAt: 9, institution: { name: "Other" }, accounts: [{ name: "Everyday", mask: "3" }] }];
+    eq("finds the newer copy", CR.twins(L).map(function (l) { return l.connectionId; }), ["b"]);
+    eq("a second login at one bank is not a copy", CR.twins([L[0], Object.assign({}, L[1], { accounts: [{ name: "Checking", mask: "9" }] })]), []);
+    eq("removing a copy touches nothing", [CR.only(L, "a"), CR.only(L, "c")], [{}, { Everyday: 1 }]);
+
+    /* rows an older build erased */
+    var stones = []; for (var i = 0; i < 12; i++) stones.push("sf-gone" + i + "@1700000000000");
+    var feed = [{ id: "one", account: "Checking", date: T, cents: 500, label: "Cafe" }, { id: "two", account: "Checking", date: T, cents: 700, label: "Deli" }, { id: "three", account: "Checking", date: T, cents: 900, label: "Bar" }];
+    var broken = { sfSeen: { "sf-one": 1, "sf-two": 1, "sf-three": 1 }, txns: [{ id: "sf-zz", account: "Checking", date: "2026-11-13", amount: 700, merchant: "DELI" }], income: [], deleted: { txns: stones.concat("sf-one@1600000000000", "sf-three@1700000900000"), income: [] } };
+    eq("erased rows come back and a person's own delete stays", CR.lost(broken, feed), { one: 1 });
+    eq("no purge means nothing to bring back", CR.lost(Object.assign({}, broken, { deleted: { txns: ["sf-one@1"], income: [] } }), feed), {});
+    return { pass: pass, fail: fail, log: log };
+  };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
 <script>/* BudgetInsights — everything Home, the ask sheet and the Map show, worked
  * out from the ledger. Pure functions: same inputs, same answer, nothing
  * stored, `today` passed in. All amounts are integer cents.
@@ -3194,7 +3589,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
  */
 (function (root) {
   "use strict";
-  var C = root.BudgetCore;
+  var C = root.BudgetCore, CR = root.StashCredit;
 
   /* ---------- calendar days as YYYY-MM-DD ---------- */
   function addDays(iso, n) {
@@ -3408,6 +3803,15 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       for (var i = 1, d = c.next; d < until; d = step(c.last, c.every, ++i))
         if (!skipped(settings, c.id, d)) due.push({ id: c.id, name: c.name, cents: c.cents, date: d < today ? today : d, sub: true, skip: c.id + "@" + d });
     });
+    // The next payment on a connected card, unless it was typed in as a bill.
+    if (CR && p.cards && p.cards.length && p.availableNow != null) CR.payments(p, until).forEach(function (x) {
+      var id = "card:" + x.card, name = cleanName(x.card) || x.card, key = placeKey(x.card);
+      var mine = (settings.commitments || []).some(function (c) {
+        var n = placeKey(c.name), off = Math.abs((c.dueDay || 1) - +x.was.slice(8, 10));
+        return (n && key && (key.indexOf(n) >= 0 || n.indexOf(key) >= 0)) || (Math.min(off, 30 - off) <= 5 && Math.abs(c.amount - x.cents) <= Math.max(500, x.cents * 0.2));
+      });
+      if (!mine && !skipped(settings, id, x.was)) due.push({ id: id, name: name + " payment", cents: x.cents, date: x.date, late: x.was < today, was: x.was, guess: true, skip: id + "@" + x.was, card: x.card });
+    });
     return due.concat(expected(p, all, until)).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
 
@@ -3570,8 +3974,15 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     var pace = dayNum >= 3 || typical > 0 ? C.paceRate(varMTD, dayNum, typical) : null;
     if (pace != null && pace < 0) pace = 0;
 
-    var base = horizon === "month" ? net : bank - floor;
     var period = periodAt(settings, today, horizon === "pay");
+    // Card purchases from this pay cycle still have to be paid from the bank.
+    // Without a bank the month's own sum already has them.
+    var paying = {}, onCards = { cents: 0, by: {} };
+    due.forEach(function (d) { if (d.card) paying[d.card] = (paying[d.card] || 0) + d.cents; });
+    if (CR && horizon !== "month" && p.cards && p.cards.length) onCards = CR.fresh(p, period.start, paying);
+    var ahead = CR && horizon === "pay" ? CR.advance({ txns: txns, income: income, today: today, check: landing(pay, nextPay) }) : null;
+    var check = landing(pay, nextPay);
+    var base = horizon === "month" ? net : bank - floor - onCards.cents;
     // `pot` is what is left for every day until the horizon. With enough
     // history the usual basics come out of it before anything is called free,
     // and the forecast is a replay of past stretches. Without it the daily
@@ -3620,7 +4031,8 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     return {
       today: today, month: month, horizon: horizon, freelance: freelance,
       bank: bank, floor: floor, monthIn: monthIn, monthOut: monthOut, net: net,
-      nextPay: nextPay, payEnd: payEnd, payAmount: landing(pay, nextPay),
+      nextPay: nextPay, payEnd: payEnd, payAmount: ahead ? Math.max(0, check - ahead.cents) : check, advance: ahead,
+      onCards: onCards.cents, cardParts: onCards.by, owed: CR ? CR.owed(p.cards) : null, cards: p.cards || [],
       series: all, subIds: subIds,
       days: days, due: due, held: held,
       free: free, perDay: days > 0 ? Math.floor(Math.max(0, free) / days) : 0,
@@ -4775,14 +5187,28 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   var make = function (I, C) {
     var middle = function (list) { var a = list.slice().sort(function (x, y) { return x - y; }); return a[(a.length - 1) >> 1]; };
 
+    // The share of everyday spending that leaves the bank the same day. What
+    // goes on a card leaves later, with the card payment.
+    function cash(p, n) {
+      if (!n.cards.length) return 1;
+      var byId = {}, all = 0, card = 0, from = I.addDays(n.today, -84);
+      (p.categories || []).forEach(function (c) { byId[c.id] = c; });
+      (p.txns || []).forEach(function (t) {
+        if (t.date < from || t.date >= n.today || !I.isEveryday(t, byId)) return;
+        all += t.amount;
+        if (t.onCard) card += t.amount;
+      });
+      return all > 0 ? Math.max(0, Math.min(1, 1 - card / all)) : 1;
+    }
+
     // Walk the days ahead: checks land, bills go out and a usual day is spent.
     // With a known check this looks past payday, which Home's number does not.
     function low(p, n) {
       if (n.bank == null || n.horizon === "month") return null;
-      var pay = (p.settings || {}).paycheck || {}, known = n.horizon === "pay" && n.payAmount > 0;
-      var end = I.addDays(n.today, known ? 32 : 10), due = I.upcoming(p, n.series, end), rate = n.pace || 0, bal = n.bank, spent = 0;
+      var pay = (p.settings || {}).paycheck || {}, known = n.horizon === "pay" && I.landing(pay, n.nextPay) > 0;
+      var end = I.addDays(n.today, known ? 32 : 10), due = I.upcoming(p, n.series, end), rate = (n.pace || 0) * cash(p, n), bal = n.bank, spent = 0, early = n.advance ? n.advance.cents : 0;
       for (var d = n.today, i = 0; d < end; d = I.addDays(d, 1), i++) {
-        if (known && d >= n.nextPay && C.payNext(pay, d) === d && !(d === n.today && pay.paid === d)) bal += I.landing(pay, d);
+        if (known && d >= n.nextPay && C.payNext(pay, d) === d && !(d === n.today && pay.paid === d)) { bal += I.landing(pay, d) - early; early = 0; }
         var bills = due.filter(function (x) { return x.date === d; }).sort(function (a, b) { return b.cents - a.cents; });
         bills.forEach(function (x) { bal -= x.cents; });
         if (bal < n.floor - 500) {
@@ -5512,6 +5938,7 @@ const C = window.BudgetCore;
 const I = window.BudgetInsights;
 const PL = window.BudgetPlaces;
 const PD = window.StashPayday;
+const CR = window.StashCredit;
 const BL = window.BudgetLink;
 const SEED = window.BudgetSeed;
 const STORE = window.BudgetStorage;
@@ -5720,7 +6147,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.62";
+const BUILD_ID = "2026-12-30.63";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -6048,6 +6475,7 @@ function relayErrorText(e, fallback) {
     return "The In My Stash bank service can't be reached but your bank and login are fine.";
   if (/plaid_sdk/.test(code))
     return "Plaid's sign-in window didn't load so check your connection or ad blocker.";
+  if (/plaid_item_cap/.test(code)) return "You have reached the bank limit so remove one to add another.";
   if (/http_429|rate/i.test(code)) return "Too many tries so wait a minute before trying again.";
   if (/http_5\d\d|internal|server/i.test(code))
     return "The bank service hit a problem on its end so try again in a few minutes.";
@@ -7789,7 +8217,7 @@ function nativeBioLock() {
   } catch (e) {}
   return null;
 }
-function BankConnect({ settings, setSetting, disconnectBank }) {
+function BankConnect({ settings, setSetting, disconnectBank, sfMap, setRole }) {
   // The live default is the mock; a Settings toggle (bankProviderMode) switches
   // to the real SimpleFIN relay. The "mock" SIMULATES connections (no bank
   // login, no real data) — flagged loudly so it's never mistaken for real.
@@ -7856,6 +8284,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
     );
   };
   const [notice, setNotice] = useState("");
+  const [askOff, setAskOff] = useState(null); // the bank row asking "Remove?"
   const saveLink = (res) => {
     // One SimpleFIN connection can cover several banks — show one card per
     // institution, all sharing the same connectionId (that's the relay handle).
@@ -8031,7 +8460,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
           return;
         }
         if (msg === "plaid_item_cap") {
-          setErr("The limit is two connected banks per person.");
+          setErr(relayErrorText(e));
           setPhase("error");
           return;
         }
@@ -8164,30 +8593,99 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
       )
     )
   ) : null;
-  const rows = shownLinks.map((l) => (
-    React.createElement('div', {
-      key: l.id || l.connectionId,
-      className: "bank-row" + (justAdded === (l.id || l.connectionId) ? " just-added" : ""),}
+  // The same bank connected twice uses up a slot and adds nothing. The first
+  // copy has the longest history so the newer one goes.
+  const extras = disconnectBank ? CR.twins(shownLinks) : [];
+  const bankOf = (l) => (l.institution && l.institution.name) || "Your bank";
+  const remove = (l) => {
+    setAskOff(null);
+    disconnect(l);
+    setNotice(bankOf(l) + " was removed.");
+    setTimeout(() => setNotice(""), 6e3);
+  };
+  const twinNote = extras[0] && (
+    React.createElement('div', { className: "bank-ask", role: "status",}
+      , React.createElement('strong', null, bankOf(extras[0]), " is connected twice"   )
+      , React.createElement('span', null, "Removing the extra keeps all your entries and frees a bank slot."           )
+      , React.createElement('div', { className: "btn-row",}
+        , React.createElement('button', {
+          className: "act",
+          onClick: () => {
+            const l = extras[0];
+            disconnect(l);
+            setNotice("The extra " + bankOf(l) + " was removed and your entries are all here.");
+            setTimeout(() => setNotice(""), 8e3);
+          },}
+, "Remove the extra"
 
-      , avatar(l.institution, 34)
-      , React.createElement('div', { className: "bank-main",}
-        , React.createElement('div', { className: "bank-name",}
-          , (l.institution && l.institution.name) || "Bank"
-          , l.readOnly && React.createElement('span', { className: "bank-tag",}, "read-only")
-        )
-        , React.createElement('div', { className: "bank-accts",}
-          , (l.accounts || []).map((a) => a.name + (a.mask ? " ··" + a.mask : "")).join(" · ")
         )
       )
-      , React.createElement('button', {
-        className: "bank-x",
-        onClick: () => disconnect(l),
-        'aria-label': tr("bank_disconnect") + " " + ((l.institution && l.institution.name) || "bank"),}
+    )
+  );
+  const keepsAll = (l) => !Object.keys(CR.only(links, l.connectionId)).length;
+  const rows = shownLinks.map((l) => (
+    React.createElement('div', { key: l.id || l.connectionId,}
+      , React.createElement('div', { className: "bank-row" + (justAdded === (l.id || l.connectionId) ? " just-added" : ""),}
+        , avatar(l.institution, 34)
+        , React.createElement('div', { className: "bank-main",}
+          , React.createElement('div', { className: "bank-name",}
+            , (l.institution && l.institution.name) || "Bank"
+            , l.readOnly && React.createElement('span', { className: "bank-tag",}, "read-only")
+          )
+          , React.createElement('div', { className: "bank-accts",}
+            , (l.accounts || []).map((a) => a.name + (a.mask ? " ··" + a.mask : "")).join(" · ")
+          )
+        )
+        , React.createElement('button', {
+          className: "bank-x",
+          onClick: () => (disconnectBank ? setAskOff(askOff === l.id ? null : l.id) : disconnect(l)),
+          'aria-expanded': disconnectBank ? askOff === l.id : void 0,
+          'aria-label': tr("bank_disconnect") + " " + ((l.institution && l.institution.name) || "bank"),}
 , "×"
 
+        )
+      )
+      , askOff === l.id && (
+        React.createElement('div', { className: "bank-ask",}
+          , React.createElement('strong', null, "Remove " , bankOf(l), "?")
+          , React.createElement('span', null, keepsAll(l) ? "Your entries stay because another connection covers these accounts." : "This erases the entries it brought in.")
+          , React.createElement('div', { className: "btn-row",}
+            , React.createElement('button', { className: "act", onClick: () => remove(l),}, "Remove"
+
+            )
+            , React.createElement('button', { className: "act soft" , onClick: () => setAskOff(null),}, "Keep it"
+
+            )
+          )
+        )
       )
     )
   ));
+  // What each account counts as. Changing it moves what is already here.
+  const seenAcct = {};
+  const accts = setRole
+    ? [].concat(...shownLinks.map((l) => (l.accounts || []).map((a) => ({ ...a, bank: bankOf(l) })))).filter((a) => a.name && (sfMap || {})[a.name] && !seenAcct[a.name] && (seenAcct[a.name] = 1))
+    : [];
+  const roleList = accts.length > 0 && (
+    React.createElement('div', { className: "acct-roles",}
+      , React.createElement('h3', null, "What each account is"   )
+      , accts.map((a) => (
+        React.createElement('label', { key: a.name, className: "acct-role",}
+          , React.createElement('span', null
+            , a.name
+            , a.mask && a.name.indexOf(a.mask) < 0 ? React.createElement('small', null, " ··" + a.mask) : null
+          )
+          , React.createElement('select', { value: sfMap[a.name], onChange: (e) => setRole(a.name, e.target.value),}
+            , React.createElement('option', { value: "bank",}, "In the bank"  )
+            , React.createElement('option', { value: "save",}, "Savings")
+            , React.createElement('option', { value: "credit",}, "Credit card" )
+            , React.createElement('option', { value: "ignore",}, "Ignore")
+          )
+        )
+      ))
+      , React.createElement('p', { className: "hint",}, "Credit card purchases come out of Free to spend and ignored accounts are left out."              )
+    )
+  );
   const picker = phase === "picking" && (
     React.createElement('div', { className: "bank-pick",}
       , demo && (
@@ -8271,6 +8769,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
     links.some((l) => (l.provider || "mock") !== activeProvider);
   return (
     React.createElement('div', { className: "bank-connect",}
+      , twinNote
       , rows.length > 0 && React.createElement('div', { className: "bank-list",}, rows)
       , passPanel
       , notice && (
@@ -8292,6 +8791,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
       , picker
       , tokenPanel
       , cta
+      , roleList
       , demo && phase !== "picking" && (
         React.createElement('div', { className: "bank-preview-note",}, "Connections in this preview are simulated."     )
       )
@@ -8929,10 +9429,13 @@ function Main({
     return out;
   }, [txnsRaw, settings.monthlySavings, settings.planTs, data.deleted, categories, data.sfMap]);
   // What every screen reads: transfers to a savings place shown as stashed.
-  const { txns, income } = useMemo(
+  const { txns: placed, income } = useMemo(
     () => PL.view({ txns: plainTxns, income: plainIncome, places: settings.savePlaces, xferMap: data.xferMap, categories }),
     [plainTxns, plainIncome, settings.savePlaces, data.xferMap, categories],
   );
+  // Card purchases count when they are made and the payment is a transfer.
+  const cards = useMemo(() => CR.cards(settings.bankLinks, data.sfMap, settings.cardOwed), [settings.bankLinks, data.sfMap, settings.cardOwed]);
+  const txns = useMemo(() => CR.view({ txns: placed, cards, xferMap: data.xferMap }), [placed, cards, data.xferMap]);
   const simpleMode = true;
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetKind, setSheetKind] = useState(null);
@@ -9402,10 +9905,18 @@ function Main({
       localStorage.setItem("stash.relay.lastSync", String(Date.now()));
       localStorage.setItem("stash.relay.lastSyncSig", sig);
     } catch (e) {}
+    // After an older build erased a bank's entries, read back as far as the bank
+    // allows. Once per connection.
+    const deep = {},
+      purged = CR.purgeTime(data);
+    if (purged)
+      (settings.bankLinks || []).forEach((l) => {
+        if (l.provider === "plaid" && localStorage.getItem("stash.deep." + l.connectionId) !== String(purged)) deep[l.connectionId] = 1;
+      });
     let live = true;
     Promise.all(
       conns.map((cid) =>
-        P.fetchTransactions(cid)
+        P.fetchTransactions(cid, deep[cid] ? I.addDays(TODAY, -364) : void 0)
           .then((r) => ({
             cid,
             r,
@@ -9511,6 +10022,7 @@ function Main({
       all.forEach(({ cid, r }) => {
         (r.transactions || []).forEach((t) => txns.push(t));
         (r.balances || []).forEach((b) => bals.push(b));
+        if (deep[cid] && (r.transactions || []).length && !r.pending) localStorage.setItem("stash.deep." + cid, String(purged));
         if (r.institutions && r.institutions.length) freshByConn[cid] = r.institutions;
       });
       if (txns.length)
@@ -9570,6 +10082,7 @@ function Main({
   const inboxNew = useMemo(() => {
     if (!inbox || !inbox.length) return [];
     const seen = data.sfSeen || {};
+    const lost = CR.lost(data, inbox); // erased by an older build, not by the person
     const roles = data.sfMap || {};
     // savings/ignored accounts contribute their BALANCE only — offering
     // their transactions would double-count transfers.
@@ -9598,11 +10111,11 @@ function Main({
         roles[r.account] !== "save" &&
         roles[r.account] !== "ignore" &&
         roles[r.account] !== "credit" &&
-        !seen["sf-" + r.id] &&
+        (!seen["sf-" + r.id] || lost[r.id]) &&
         !txnsRaw.some((t) => t.id === "sf-" + r.id) &&
         !incomeRaw.some((e) => e.id === "sf-" + r.id),
     );
-  }, [inbox, data.sfSeen, data.sfMap, txnsRaw, incomeRaw, settings.bankLinks]);
+  }, [inbox, data.sfSeen, data.sfMap, data.deleted, txnsRaw, incomeRaw, settings.bankLinks]);
   // zero-touch: new accounts assign their own role by name (savings-ish
   // names, e.g. "Chime Savings"/"Fidelity", pool into Savings; the rest is
   // In the bank), then bank-role rows auto-import with guessed categories
@@ -9657,7 +10170,7 @@ function Main({
               ? "save"
               : /\b(loan|mortgage|student|heloc|auto\s*loan)\b/i.test(a)
                 ? "ignore"
-                : /credit|builder/i.test(a)
+                : /credit|builder/i.test(a) || CR.isCard(a)
                   ? "credit"
                   : /saving|money\s*market|money\s*mkt|\bmmkt\b|\bcd\b|fidelity|invest|brokerage|\b401k?\b|\bira\b|roth|\bhsa\b|retire|vanguard/i.test(
                         a,
@@ -9747,6 +10260,42 @@ function Main({
       [],
     );
   }, [sfBal, inbox, inboxNew, data.sfMap, settings.bankLinks]);
+  // Purchases on a connected credit card. They are stored apart from bank rows
+  // (see credit.js) and CR.view makes them count.
+  useEffect(() => {
+    if (!inbox || !inbox.length || !cards.length) return;
+    const on = {},
+      have = {},
+      seen = data.sfSeen || {},
+      R = window.BudgetReceipt,
+      PFC = { FOOD_AND_DRINK: "dine", TRANSPORTATION: "trans", TRAVEL: "vac", RENT_AND_UTILITIES: "util", BANK_FEES: "bills" };
+    cards.forEach((c) => (on[c.name] = 1));
+    txnsRaw.forEach((t) => (have[t.id] = 1));
+    const lost = CR.lost(data, inbox);
+    const rows = inbox.filter((r) => r && r.id && r.date && r.cents > 0 && !r.pending && on[r.account] && !have["sf-" + r.id] && (!seen["sf-" + r.id] || lost[r.id]));
+    if (!rows.length) return;
+    const add = rows.map((r) => {
+      const pfc = PFC[r.pfc];
+      return CR.row(r, (R && R.guessCategory(r.label, categories, merchantMap)) || (categories.some((c) => c.id === pfc) ? pfc : ""), Date.now());
+    });
+    setData((d) => {
+      const ids = {},
+        sfSeen = { ...(d.sfSeen || {}) };
+      d.txns.forEach((t) => (ids[t.id] = 1));
+      add.forEach((t) => (sfSeen[t.id] = 1));
+      return { ...d, sfSeen, txns: [...d.txns, ...add.filter((t) => !ids[t.id])] };
+    });
+  }, [inbox, cards, txnsRaw, data.sfSeen, data.deleted, categories, merchantMap, setData]);
+  // Say so once when entries an older build erased come back.
+  const lostNow = useMemo(() => Object.keys(CR.lost(data, (inbox || []).filter((r) => r && (data.sfMap || {})[r.account] === "bank"))).length, [inbox, data.sfSeen, data.sfMap, data.deleted, txnsRaw]);
+  const lostMost = useRef(0);
+  useEffect(() => {
+    if (lostNow) lostMost.current = Math.max(lostMost.current, lostNow);
+    else if (lostMost.current) {
+      say("We brought back " + lostMost.current + (lostMost.current === 1 ? " bank entry" : " bank entries") + " that went missing.");
+      lostMost.current = 0;
+    }
+  }, [lostNow]);
   // source-of-truth: mapped balances auto-apply as anchors whenever the
   // bank reports something newer than what we hold
   useEffect(() => {
@@ -9776,12 +10325,18 @@ function Main({
       saveTs = 0,
       haveSave = false;
     const accts = (settings.later || {}).accts;
+    const owedWas = settings.cardOwed || {},
+      owed = { ...owedWas };
     sfBal.forEach((b) => {
       if (!b || !b.account) return;
       if (gate && !live[b.account]) return; // skip disconnected accounts
       const cents = C.parseDollars(String(b.balance));
       if (cents == null) return;
       const ts = (+b.date || 0) * 1000;
+      if (roles[b.account] === "credit") {
+        const o = CR.owedIn(b, cents);
+        if (o != null && ts >= ((owedWas[b.account] || {})._ts || 0)) owed[b.account] = { cents: o, _ts: ts };
+      }
       if (roles[b.account] === "bank") {
         haveBank = true;
         bank += cents;
@@ -9813,11 +10368,13 @@ function Main({
     // disconnect lowered it) — so the balance never stays stuck high.
     const upB = haveBank && (bankTs > (curB._ts || 0) || bank !== curB.cents);
     const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents || saveInv !== (curS.inv || 0) || later !== (curS.later || 0) || names.join() !== (curS.names || []).join() || JSON.stringify(list) !== JSON.stringify(curS.list || []));
-    if (!upB && !upS) return;
+    const upC = Object.keys(owed).some((n) => (owedWas[n] || {}).cents !== owed[n].cents);
+    if (!upB && !upS && !upC) return;
     setData((d) => ({
       ...d,
       settings: {
         ...d.settings,
+        ...(upC ? { cardOwed: owed } : {}),
         ...(upB
           ? {
               bankAnchor: {
@@ -9841,7 +10398,7 @@ function Main({
           : {}),
       },
     }));
-  }, [sfBal, data.sfMap, settings.bankLinks, settings.bankAnchor, data.settings.savingsAnchor, settings.later, setData]);
+  }, [sfBal, data.sfMap, settings.bankLinks, settings.bankAnchor, data.settings.savingsAnchor, settings.later, settings.cardOwed, setData]);
   // Balance history: each nightly pull is a commit — git history of the
   // inbox file is a day-by-day balance series. Ingest unseen commits into
   // data.sfHist { "YYYY-MM-DD": { bank, save } } (synced, capped).
@@ -10254,14 +10811,8 @@ function Main({
   const disconnectBank = (link) => {
     const cid = link.connectionId;
     const allLinks = (data.settings && data.settings.bankLinks) || [];
-    const names = {};
-    allLinks
-      .filter((l) => l.connectionId === cid)
-      .forEach((l) =>
-        (l.accounts || []).forEach((a) => {
-          if (a && a.name) names[a.name] = 1;
-        }),
-      );
+    // An account another connection still covers keeps everything it has.
+    const names = CR.only(allLinks, cid);
     const lastConn =
       allLinks.filter((l) => l.connectionId !== cid && (l.provider === "simplefin" || l.provider === "plaid"))
         .length === 0;
@@ -10269,7 +10820,7 @@ function Main({
     if (P && P.disconnect) P.disconnect(cid).catch(() => {});
     setData((d) => {
       const isBank = (e) => e && typeof e.id === "string" && e.id.indexOf("sf-") === 0;
-      const drop = (e) => (lastConn ? isBank(e) : e && e.account && names[e.account]);
+      const drop = (e) => (lastConn ? isBank(e) : e && names[e.account || e.card]);
       const removedTx = [],
         removedInc = [];
       const keep = (arr, bag) =>
@@ -10303,6 +10854,7 @@ function Main({
         delete settings.bankAnchor;
         delete settings.savingsAnchor;
       }
+      if (settings.cardOwed) settings.cardOwed = Object.fromEntries(Object.entries(settings.cardOwed).filter(([n]) => !lastConn && !names[n]));
       // Tombstone every purged row — without these, the E2E device sync merges
       // the other device's copy straight back and the data resurrects.
       const deleted = {
@@ -10558,8 +11110,8 @@ function Main({
     const scan = (arr, isInc, bag) => {
       const groups = {};
       (arr || []).forEach((e) => {
-        if (!e || !e.account || !e.id || !e.date) return;
-        const g = e.account + "|" + e.amount + "|" + normXfer(isInc ? e.source : e.merchant);
+        if (!e || !(e.account || e.card) || !e.id || !e.date) return;
+        const g = (e.account || e.card) + "|" + e.amount + "|" + normXfer(isInc ? e.source : e.merchant);
         (groups[g] = groups[g] || []).push(e);
       });
       Object.keys(groups).forEach((g) => {
@@ -10929,8 +11481,8 @@ function Main({
   const runway = burn > 0 ? totalCushion / burn : totalCushion > 0 ? Infinity : 0;
   // The one set of numbers Home, the ask sheet and the Map all read.
   const src = useMemo(
-    () => ({ today: TODAY, txns, income, settings, categories, availableNow, savedTotal, savedReady, invested, totalCushion, burn }),
-    [txns, income, settings, categories, availableNow, savedTotal, savedReady, invested, totalCushion, burn],
+    () => ({ today: TODAY, txns, income, settings, categories, availableNow, savedTotal, savedReady, invested, totalCushion, burn, cards }),
+    [txns, income, settings, categories, availableNow, savedTotal, savedReady, invested, totalCushion, burn, cards],
   );
   const now = useMemo(() => I.now(src), [src]);
   const suggestions = useMemo(() => {
@@ -11171,7 +11723,7 @@ function Main({
     buzz(8);
     setData((d) => {
       const t = (d.txns || []).find((x) => x.id === id);
-      const key = t && normXfer(t.merchant);
+      const key = t && !t.card && normXfer(t.merchant);
       // Counting a savings-bound move ("Transfer to Chime Savings", round-ups)
       // registers it as a SET-ASIDE — money out, routed to the savings
       // category — so it shows under Savings, not General.
@@ -11190,8 +11742,7 @@ function Main({
           x.id === id
             ? {
                 ...x,
-                isTransfer: asSpend ? 0 : 1,
-                xferExempt: 1,
+                ...(x.card ? { skip: asSpend ? 0 : 1 } : { isTransfer: asSpend ? 0 : 1, xferExempt: 1 }),
                 ...(asSpend
                   ? {
                       categoryId: newCat,
@@ -11302,6 +11853,10 @@ function Main({
       }));
     put(() => b.catId);
     say(plural(b.count, "purchase") + " moved to " + ((catById[b.catId] || {}).name || "that category") + ".", () => put((t) => b.was[t.id]));
+  };
+  const setRole = (name, role) => {
+    setData((d) => CR.setRole(d, name, role, Date.now()));
+    bankSyncNow();
   };
   const setSetting = (key, val) =>
     setData((d) => ({
@@ -11459,6 +12014,8 @@ function Main({
     placeAsk,
     data,
     found,
+    setRole,
+    cards,
     totalCushion,
     availableNow,
     allMonths,
@@ -12212,6 +12769,7 @@ function SimpleHome(p) {
                   ["Bank", Math.max(0, n.bank), "stash"],
                   ...(n.held > 0 ? [["Bills", n.held, "bill"]] : []),
                   ...basicsPart,
+                  ...(n.onCards > 0 ? [["On cards", n.onCards, "spend"]] : []),
                   ...(n.floor > 0 ? [["Floor", n.floor, "floor"]] : []),
                 ]
           ,}
@@ -12279,6 +12837,11 @@ function SimpleHome(p) {
           )
         )
       );
+    }
+    // what the cards are owed, or what went on them when the bank won't say
+    if (n.owed > 0 || n.onCards >= 100) {
+      list.push(["owe", "spend", "bill", n.owed != null ? "You owe" : "On cards", wholeUp(n.owed != null ? n.owed : n.onCards)]);
+      views.owe = React.createElement(OweView, { n: n, see: () => p.find({ name: "on card" + (n.cards.length === 1 ? " " + n.cards[0].name : "") }, n.period),} );
     }
     // the category furthest above its usual, or simply the biggest one
     const up = I.above(src, n);
@@ -12367,7 +12930,7 @@ function SimpleHome(p) {
 
   /* coming up: what is being held back, in date order */
   const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents, loop: d.sub, due: d.skip ? d : null, sub: d.late ? "Any day now" : "" }));
-  if (n.nextPay) coming.push({ key: "pay", date: n.nextPay, name: "Payday", cents: n.payAmount || null, pay: true });
+  if (n.nextPay) coming.push({ key: "pay", date: n.nextPay, name: "Payday", cents: n.payAmount || null, pay: true, sub: n.advance ? relDate(n.nextPay) + " · after your " + n.advance.name + " advance" : "" });
   coming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   // No date is promised for a refund so it waits at the end and counts for nothing.
   refunds.forEach((r) => !r.got && coming.push({ key: "rf" + r.id, name: r.name + " refund", cents: r.cents, pay: true, back: true, sub: r.days > 0 ? "Waiting " + plural(r.days, "day") : "Watching for it" }));
@@ -12385,6 +12948,10 @@ function SimpleHome(p) {
   const card = () => {
     if (low && n.free >= 0 && watch.isNew(low.id)) return React.createElement(LowCard, { key: low.id, low: low, act: watch, see: coming.length ? showComing : null,} );
     if (payAsk) return React.createElement(PayAsk, { key: payAsk.key, m: payAsk, act: payAct,} );
+    if (n.advance && watch.isNew("adv:" + n.advance.name + n.advance.date)) return React.createElement(AdvanceCard, { key: n.advance.date, a: n.advance, left: n.payAmount, act: watch,} );
+    const maybeCard = CR.ask(settings.bankLinks, p.sfMap, settings.notCard)[0];
+    if (maybeCard) return React.createElement(CardAsk, { key: maybeCard, name: maybeCard, setRole: p.setRole, say: p.say, no: () => setSetting("notCard", { ...settings.notCard, [maybeCard]: 1 }),} );
+    if (!settings.cardsSeen && src.txns.some((t) => t.onCard && !t.isTransfer)) return React.createElement(CardsNew, { names: n.cards.map((c) => c.name), done: () => setSetting("cardsSeen", 1),} );
     if (n.basics > 0 && !settings.basicsSeen)
       return (
         React.createElement('section', { className: "g tip swap"  , 'aria-label': "How free to spend works"    ,}
@@ -12563,6 +13130,88 @@ function SimpleHome(p) {
           )
         )
       )
+    )
+  );
+}
+/* ---- Credit cards and advances on Home. The rules live in credit.js. ---- */
+const cardList = (names) => (names.length > 2 ? names.length + " cards" : names.map((n) => I.cleanName(n) || n).join(" and "));
+// The view behind the "You owe" button. Only money the app can act on is
+// here: what is owed, what was added this pay cycle and the next payment.
+function OweView({ n, see }) {
+  const since = n.horizon === "pay" ? "payday" : "the start of this pay cycle";
+  const list = n.cards.filter((c) => c.owed != null || n.cardParts[c.name]);
+  const pay = n.due.filter((d) => d.card);
+  return (
+    React.createElement('div', null
+      , React.createElement('h2', null, n.owed != null ? "You owe " + wholeUp(n.owed) + " on " + cardList(n.cards.map((c) => c.name)) : "You put " + wholeUp(n.onCards) + " on cards since " + since)
+      , React.createElement('p', { className: "dim",}
+        , n.onCards >= 100
+          ? n.owed != null
+            ? "You added " + wholeUp(n.onCards) + " since " + since + " and we hold that back for you."
+            : "We hold that back so you can pay it."
+          : n.owed > 0
+            ? "You added nothing since " + since + "."
+            : "Your cards are paid off."
+      )
+      , list.length > 1 && React.createElement(Split, { parts: list.map((c) => [I.cleanName(c.name) || c.name, Math.ceil((c.owed != null ? c.owed : n.cardParts[c.name]) / 100) * 100, "spend"]),} )
+      , pay.map((d) => (
+        React.createElement('p', { key: d.skip,}, "We expect your "
+             , d.name, " of "  , fmt0(d.cents), " " , d.late ? "any day now" : soonDay(d.date), "."
+        )
+      ))
+      , React.createElement('button', { className: "act soft" , onClick: see,}, "See card purchases"
+
+      )
+    )
+  );
+}
+// Before .63 a card without "credit" in its name was read as a bank account.
+function CardAsk({ name, setRole, no, say }) {
+  const nice = I.cleanName(name) || name;
+  return (
+    React.createElement(WatchCard, {
+      label: "Check this account"  ,
+      kind: "spend",
+      icon: "bill",
+      title: "Is " + nice + " a credit card?",
+      buttons: 
+        React.createElement(React.Fragment, null
+          , React.createElement('button', {
+            className: "act",
+            onClick: () => {
+              setRole(name, "credit");
+              say(nice + " counts as a credit card now.");
+            },}
+, "It's a credit card"
+
+          )
+          , React.createElement('button', { className: "act soft" , onClick: no,}, "It's a bank account"
+
+          )
+        )
+      ,}
+
+      , React.createElement('p', { className: "dim",}, "It counts as money in the bank right now."        )
+    )
+  );
+}
+function CardsNew({ names, done }) {
+  return (
+    React.createElement(WatchCard, { label: "How card purchases count"   , kind: "spend", icon: "cart", title: "Your card purchases count now"    , buttons: React.createElement(GotIt, { main: true, onClick: done,} ),}
+      , React.createElement('p', { className: "dim",}, "What you buy on "    , cardList(names), " comes out of Free to spend and the payment is not counted again."             )
+    )
+  );
+}
+function AdvanceCard({ a, left, act }) {
+  return (
+    React.createElement(WatchCard, {
+      label: "Your next check"  ,
+      kind: "spend",
+      icon: "down",
+      title: "Your next check will be about " + fmt0(a.cents) + " smaller",
+      buttons: React.createElement(GotIt, { main: true, onClick: () => act.seen("adv:" + a.name + a.date),} ),}
+
+      , React.createElement('p', { className: "dim",}, left > 0 ? "Your " + a.name + " advance comes out first and leaves about " + fmt0(left) + "." : "Your " + a.name + " advance comes out of it first.")
     )
   );
 }
@@ -14684,7 +15333,7 @@ function Activity(p) {
   };
   const q2 = q.trim().toLowerCase();
   const matchTx = (t) =>
-    !q2 || ((t.merchant || "") + " " + I.cleanName(t.merchant) + " " + (catName(t.categoryId) || "uncategorized")).toLowerCase().indexOf(q2) !== -1;
+    !q2 || ((t.merchant || "") + " " + I.cleanName(t.merchant) + " " + (catName(t.categoryId) || "uncategorized") + (t.onCard ? " on card " + t.card : "")).toLowerCase().indexOf(q2) !== -1;
   const matchIn = (e) => !q2 || ((e.source || "") + " " + I.cleanName(e.source)).toLowerCase().indexOf(q2) !== -1;
   const sortFn =
     sortBy === "amount"
@@ -14828,7 +15477,7 @@ function Activity(p) {
               , isInc ? "+" + money(r.amount) : r.amount < 0 ? "+" + money(-r.amount) : money(r.amount)
             )
             , React.createElement('span', null, shortDate(r.date))
-            , r.account && React.createElement('span', null, "from your bank"  )
+            , r.account && React.createElement('span', null, r.onCard ? "on " + (I.cleanName(r.card) || r.card) : "from your bank")
           )
           , bankName && title !== bankName && React.createElement('p', { className: "es-raw",}, "Your bank calls it "    , bankName)
           , kind === "spend" && (
@@ -14873,7 +15522,7 @@ function Activity(p) {
             )
           )
           , React.createElement('div', { className: "es-actions",}
-            , r.account && kind !== "save" && (
+            , r.account && !r.onCard && kind !== "save" && (
               React.createElement('button', {
                 className: "btn quiet" ,
                 onClick: () => {
@@ -14983,9 +15632,10 @@ function Activity(p) {
     const name = (isInc ? I.cleanName(r.source) || "Deposit" : I.cleanName(r.merchant) || (kind === "save" ? "Savings" : "Unnamed")) || "Entry";
     const subBits = [];
     if (!byDate) subBits.push(shortDate(r.date));
-    if (xfer) subBits.push("transfer · not counted");
+    if (xfer) subBits.push(r.cardPay ? "card payment · not counted again" : "transfer · not counted");
     else if (kind === "save") subBits.push(r.amount < 0 ? "taken back out" : r.categoryId === PL.INVEST.id ? "invested" : "stashed");
     else if (r.amount < 0) subBits.push("refund");
+    else if (r.onCard) subBits.push("on card");
     else if (kind === "spend" && waiting[r.id]) subBits.push("refund on the way");
     const amt =
       kind === "save"
@@ -15981,6 +16631,7 @@ function Settings(p) {
       window.runPaydayTests && window.runPaydayTests(PD, C, I),
       window.runLaterTests && window.runLaterTests(SL, PL),
       window.runPlaceTests && window.runPlaceTests(PL, I),
+      window.runCreditTests && window.runCreditTests(CR, I, W),
     ].filter(Boolean);
     setCheck({
       pass: runs.reduce((n, x) => n + x.pass, 0),
@@ -16490,7 +17141,7 @@ function Settings(p) {
 
             )
           )
-          , React.createElement(BankConnect, { settings: settings, setSetting: setSetting, disconnectBank: disconnectBank,} )
+          , React.createElement(BankConnect, { settings: settings, setSetting: setSetting, disconnectBank: disconnectBank, sfMap: p.sfMap, setRole: p.setRole,} )
         )
       )
       , page === "sync" && (

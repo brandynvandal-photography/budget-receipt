@@ -540,6 +540,11 @@ details.hint-more summary{cursor:pointer;font-size:var(--t-footnote);font-weight
 .bank-tag{font-size:12px;font-weight:600;color:var(--accent);background:rgb(var(--stash)/.3);border-radius:99px;padding:1px 9px}
 .bank-tag.demo{color:var(--warn);background:rgb(var(--coin)/.3)}
 .bank-accts{font-size:var(--t-footnote);color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bank-ask{display:flex;flex-direction:column;gap:4px;margin:8px 0 12px;padding:14px 16px;border-radius:22px;background:rgb(var(--coin)/.2)}
+.bank-ask span{font-size:var(--t-footnote);color:var(--ink2)}
+.acct-roles{margin-top:22px}.acct-roles h3{margin:0 0 4px;font-size:var(--t-body,17px);font-weight:600}
+.acct-role{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:7px 0;border-bottom:1px solid var(--edge)}
+.acct-role span{min-width:0;overflow-wrap:anywhere}.acct-role small{color:var(--ink2)}.acct-role select{flex:none;max-width:150px}
 .bank-pick{border-radius:24px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--rim);padding:14px;display:flex;flex-direction:column;gap:10px}
 .bank-pick-h{font-weight:600}
 .bank-pick-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}

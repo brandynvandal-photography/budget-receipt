@@ -178,10 +178,13 @@ function Main({
     return out;
   }, [txnsRaw, settings.monthlySavings, settings.planTs, data.deleted, categories, data.sfMap]);
   // What every screen reads: transfers to a savings place shown as stashed.
-  const { txns, income } = useMemo(
+  const { txns: placed, income } = useMemo(
     () => PL.view({ txns: plainTxns, income: plainIncome, places: settings.savePlaces, xferMap: data.xferMap, categories }),
     [plainTxns, plainIncome, settings.savePlaces, data.xferMap, categories],
   );
+  // Card purchases count when they are made and the payment is a transfer.
+  const cards = useMemo(() => CR.cards(settings.bankLinks, data.sfMap, settings.cardOwed), [settings.bankLinks, data.sfMap, settings.cardOwed]);
+  const txns = useMemo(() => CR.view({ txns: placed, cards, xferMap: data.xferMap }), [placed, cards, data.xferMap]);
   const simpleMode = true;
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetKind, setSheetKind] = useState(null);
@@ -651,10 +654,18 @@ function Main({
       localStorage.setItem("stash.relay.lastSync", String(Date.now()));
       localStorage.setItem("stash.relay.lastSyncSig", sig);
     } catch (e) {}
+    // After an older build erased a bank's entries, read back as far as the bank
+    // allows. Once per connection.
+    const deep = {},
+      purged = CR.purgeTime(data);
+    if (purged)
+      (settings.bankLinks || []).forEach((l) => {
+        if (l.provider === "plaid" && localStorage.getItem("stash.deep." + l.connectionId) !== String(purged)) deep[l.connectionId] = 1;
+      });
     let live = true;
     Promise.all(
       conns.map((cid) =>
-        P.fetchTransactions(cid)
+        P.fetchTransactions(cid, deep[cid] ? I.addDays(TODAY, -364) : void 0)
           .then((r) => ({
             cid,
             r,
@@ -760,6 +771,7 @@ function Main({
       all.forEach(({ cid, r }) => {
         (r.transactions || []).forEach((t) => txns.push(t));
         (r.balances || []).forEach((b) => bals.push(b));
+        if (deep[cid] && (r.transactions || []).length && !r.pending) localStorage.setItem("stash.deep." + cid, String(purged));
         if (r.institutions && r.institutions.length) freshByConn[cid] = r.institutions;
       });
       if (txns.length)
@@ -819,6 +831,7 @@ function Main({
   const inboxNew = useMemo(() => {
     if (!inbox || !inbox.length) return [];
     const seen = data.sfSeen || {};
+    const lost = CR.lost(data, inbox); // erased by an older build, not by the person
     const roles = data.sfMap || {};
     // savings/ignored accounts contribute their BALANCE only — offering
     // their transactions would double-count transfers.
@@ -847,11 +860,11 @@ function Main({
         roles[r.account] !== "save" &&
         roles[r.account] !== "ignore" &&
         roles[r.account] !== "credit" &&
-        !seen["sf-" + r.id] &&
+        (!seen["sf-" + r.id] || lost[r.id]) &&
         !txnsRaw.some((t) => t.id === "sf-" + r.id) &&
         !incomeRaw.some((e) => e.id === "sf-" + r.id),
     );
-  }, [inbox, data.sfSeen, data.sfMap, txnsRaw, incomeRaw, settings.bankLinks]);
+  }, [inbox, data.sfSeen, data.sfMap, data.deleted, txnsRaw, incomeRaw, settings.bankLinks]);
   // zero-touch: new accounts assign their own role by name (savings-ish
   // names, e.g. "Chime Savings"/"Fidelity", pool into Savings; the rest is
   // In the bank), then bank-role rows auto-import with guessed categories
@@ -906,7 +919,7 @@ function Main({
               ? "save"
               : /\b(loan|mortgage|student|heloc|auto\s*loan)\b/i.test(a)
                 ? "ignore"
-                : /credit|builder/i.test(a)
+                : /credit|builder/i.test(a) || CR.isCard(a)
                   ? "credit"
                   : /saving|money\s*market|money\s*mkt|\bmmkt\b|\bcd\b|fidelity|invest|brokerage|\b401k?\b|\bira\b|roth|\bhsa\b|retire|vanguard/i.test(
                         a,
@@ -996,6 +1009,42 @@ function Main({
       [],
     );
   }, [sfBal, inbox, inboxNew, data.sfMap, settings.bankLinks]);
+  // Purchases on a connected credit card. They are stored apart from bank rows
+  // (see credit.js) and CR.view makes them count.
+  useEffect(() => {
+    if (!inbox || !inbox.length || !cards.length) return;
+    const on = {},
+      have = {},
+      seen = data.sfSeen || {},
+      R = window.BudgetReceipt,
+      PFC = { FOOD_AND_DRINK: "dine", TRANSPORTATION: "trans", TRAVEL: "vac", RENT_AND_UTILITIES: "util", BANK_FEES: "bills" };
+    cards.forEach((c) => (on[c.name] = 1));
+    txnsRaw.forEach((t) => (have[t.id] = 1));
+    const lost = CR.lost(data, inbox);
+    const rows = inbox.filter((r) => r && r.id && r.date && r.cents > 0 && !r.pending && on[r.account] && !have["sf-" + r.id] && (!seen["sf-" + r.id] || lost[r.id]));
+    if (!rows.length) return;
+    const add = rows.map((r) => {
+      const pfc = PFC[r.pfc];
+      return CR.row(r, (R && R.guessCategory(r.label, categories, merchantMap)) || (categories.some((c) => c.id === pfc) ? pfc : ""), Date.now());
+    });
+    setData((d) => {
+      const ids = {},
+        sfSeen = { ...(d.sfSeen || {}) };
+      d.txns.forEach((t) => (ids[t.id] = 1));
+      add.forEach((t) => (sfSeen[t.id] = 1));
+      return { ...d, sfSeen, txns: [...d.txns, ...add.filter((t) => !ids[t.id])] };
+    });
+  }, [inbox, cards, txnsRaw, data.sfSeen, data.deleted, categories, merchantMap, setData]);
+  // Say so once when entries an older build erased come back.
+  const lostNow = useMemo(() => Object.keys(CR.lost(data, (inbox || []).filter((r) => r && (data.sfMap || {})[r.account] === "bank"))).length, [inbox, data.sfSeen, data.sfMap, data.deleted, txnsRaw]);
+  const lostMost = useRef(0);
+  useEffect(() => {
+    if (lostNow) lostMost.current = Math.max(lostMost.current, lostNow);
+    else if (lostMost.current) {
+      say("We brought back " + lostMost.current + (lostMost.current === 1 ? " bank entry" : " bank entries") + " that went missing.");
+      lostMost.current = 0;
+    }
+  }, [lostNow]);
   // source-of-truth: mapped balances auto-apply as anchors whenever the
   // bank reports something newer than what we hold
   useEffect(() => {
@@ -1025,12 +1074,18 @@ function Main({
       saveTs = 0,
       haveSave = false;
     const accts = (settings.later || {}).accts;
+    const owedWas = settings.cardOwed || {},
+      owed = { ...owedWas };
     sfBal.forEach((b) => {
       if (!b || !b.account) return;
       if (gate && !live[b.account]) return; // skip disconnected accounts
       const cents = C.parseDollars(String(b.balance));
       if (cents == null) return;
       const ts = (+b.date || 0) * 1000;
+      if (roles[b.account] === "credit") {
+        const o = CR.owedIn(b, cents);
+        if (o != null && ts >= ((owedWas[b.account] || {})._ts || 0)) owed[b.account] = { cents: o, _ts: ts };
+      }
       if (roles[b.account] === "bank") {
         haveBank = true;
         bank += cents;
@@ -1062,11 +1117,13 @@ function Main({
     // disconnect lowered it) — so the balance never stays stuck high.
     const upB = haveBank && (bankTs > (curB._ts || 0) || bank !== curB.cents);
     const upS = haveSave && (saveTs > (curS._ts || 0) || save !== curS.cents || saveInv !== (curS.inv || 0) || later !== (curS.later || 0) || names.join() !== (curS.names || []).join() || JSON.stringify(list) !== JSON.stringify(curS.list || []));
-    if (!upB && !upS) return;
+    const upC = Object.keys(owed).some((n) => (owedWas[n] || {}).cents !== owed[n].cents);
+    if (!upB && !upS && !upC) return;
     setData((d) => ({
       ...d,
       settings: {
         ...d.settings,
+        ...(upC ? { cardOwed: owed } : {}),
         ...(upB
           ? {
               bankAnchor: {
@@ -1090,7 +1147,7 @@ function Main({
           : {}),
       },
     }));
-  }, [sfBal, data.sfMap, settings.bankLinks, settings.bankAnchor, data.settings.savingsAnchor, settings.later, setData]);
+  }, [sfBal, data.sfMap, settings.bankLinks, settings.bankAnchor, data.settings.savingsAnchor, settings.later, settings.cardOwed, setData]);
   // Balance history: each nightly pull is a commit — git history of the
   // inbox file is a day-by-day balance series. Ingest unseen commits into
   // data.sfHist { "YYYY-MM-DD": { bank, save } } (synced, capped).
@@ -1503,14 +1560,8 @@ function Main({
   const disconnectBank = (link) => {
     const cid = link.connectionId;
     const allLinks = (data.settings && data.settings.bankLinks) || [];
-    const names = {};
-    allLinks
-      .filter((l) => l.connectionId === cid)
-      .forEach((l) =>
-        (l.accounts || []).forEach((a) => {
-          if (a && a.name) names[a.name] = 1;
-        }),
-      );
+    // An account another connection still covers keeps everything it has.
+    const names = CR.only(allLinks, cid);
     const lastConn =
       allLinks.filter((l) => l.connectionId !== cid && (l.provider === "simplefin" || l.provider === "plaid"))
         .length === 0;
@@ -1518,7 +1569,7 @@ function Main({
     if (P && P.disconnect) P.disconnect(cid).catch(() => {});
     setData((d) => {
       const isBank = (e) => e && typeof e.id === "string" && e.id.indexOf("sf-") === 0;
-      const drop = (e) => (lastConn ? isBank(e) : e && e.account && names[e.account]);
+      const drop = (e) => (lastConn ? isBank(e) : e && names[e.account || e.card]);
       const removedTx = [],
         removedInc = [];
       const keep = (arr, bag) =>
@@ -1552,6 +1603,7 @@ function Main({
         delete settings.bankAnchor;
         delete settings.savingsAnchor;
       }
+      if (settings.cardOwed) settings.cardOwed = Object.fromEntries(Object.entries(settings.cardOwed).filter(([n]) => !lastConn && !names[n]));
       // Tombstone every purged row — without these, the E2E device sync merges
       // the other device's copy straight back and the data resurrects.
       const deleted = {
@@ -1807,8 +1859,8 @@ function Main({
     const scan = (arr, isInc, bag) => {
       const groups = {};
       (arr || []).forEach((e) => {
-        if (!e || !e.account || !e.id || !e.date) return;
-        const g = e.account + "|" + e.amount + "|" + normXfer(isInc ? e.source : e.merchant);
+        if (!e || !(e.account || e.card) || !e.id || !e.date) return;
+        const g = (e.account || e.card) + "|" + e.amount + "|" + normXfer(isInc ? e.source : e.merchant);
         (groups[g] = groups[g] || []).push(e);
       });
       Object.keys(groups).forEach((g) => {
@@ -2178,8 +2230,8 @@ function Main({
   const runway = burn > 0 ? totalCushion / burn : totalCushion > 0 ? Infinity : 0;
   // The one set of numbers Home, the ask sheet and the Map all read.
   const src = useMemo(
-    () => ({ today: TODAY, txns, income, settings, categories, availableNow, savedTotal, savedReady, invested, totalCushion, burn }),
-    [txns, income, settings, categories, availableNow, savedTotal, savedReady, invested, totalCushion, burn],
+    () => ({ today: TODAY, txns, income, settings, categories, availableNow, savedTotal, savedReady, invested, totalCushion, burn, cards }),
+    [txns, income, settings, categories, availableNow, savedTotal, savedReady, invested, totalCushion, burn, cards],
   );
   const now = useMemo(() => I.now(src), [src]);
   const suggestions = useMemo(() => {
@@ -2420,7 +2472,7 @@ function Main({
     buzz(8);
     setData((d) => {
       const t = (d.txns || []).find((x) => x.id === id);
-      const key = t && normXfer(t.merchant);
+      const key = t && !t.card && normXfer(t.merchant);
       // Counting a savings-bound move ("Transfer to Chime Savings", round-ups)
       // registers it as a SET-ASIDE — money out, routed to the savings
       // category — so it shows under Savings, not General.
@@ -2439,8 +2491,7 @@ function Main({
           x.id === id
             ? {
                 ...x,
-                isTransfer: asSpend ? 0 : 1,
-                xferExempt: 1,
+                ...(x.card ? { skip: asSpend ? 0 : 1 } : { isTransfer: asSpend ? 0 : 1, xferExempt: 1 }),
                 ...(asSpend
                   ? {
                       categoryId: newCat,
@@ -2551,6 +2602,10 @@ function Main({
       }));
     put(() => b.catId);
     say(plural(b.count, "purchase") + " moved to " + ((catById[b.catId] || {}).name || "that category") + ".", () => put((t) => b.was[t.id]));
+  };
+  const setRole = (name, role) => {
+    setData((d) => CR.setRole(d, name, role, Date.now()));
+    bankSyncNow();
   };
   const setSetting = (key, val) =>
     setData((d) => ({
@@ -2708,6 +2763,8 @@ function Main({
     placeAsk,
     data,
     found,
+    setRole,
+    cards,
     totalCushion,
     availableNow,
     allMonths,

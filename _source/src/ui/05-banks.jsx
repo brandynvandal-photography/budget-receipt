@@ -40,7 +40,7 @@ function nativeBioLock() {
   } catch (e) {}
   return null;
 }
-function BankConnect({ settings, setSetting, disconnectBank }) {
+function BankConnect({ settings, setSetting, disconnectBank, sfMap, setRole }) {
   // The live default is the mock; a Settings toggle (bankProviderMode) switches
   // to the real SimpleFIN relay. The "mock" SIMULATES connections (no bank
   // login, no real data) — flagged loudly so it's never mistaken for real.
@@ -107,6 +107,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
     );
   };
   const [notice, setNotice] = useState("");
+  const [askOff, setAskOff] = useState(null); // the bank row asking "Remove?"
   const saveLink = (res) => {
     // One SimpleFIN connection can cover several banks — show one card per
     // institution, all sharing the same connectionId (that's the relay handle).
@@ -282,7 +283,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
           return;
         }
         if (msg === "plaid_item_cap") {
-          setErr("The limit is two connected banks per person.");
+          setErr(relayErrorText(e));
           setPhase("error");
           return;
         }
@@ -415,30 +416,99 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
       </div>
     </div>
   ) : null;
-  const rows = shownLinks.map((l) => (
-    <div
-      key={l.id || l.connectionId}
-      className={"bank-row" + (justAdded === (l.id || l.connectionId) ? " just-added" : "")}
-    >
-      {avatar(l.institution, 34)}
-      <div className="bank-main">
-        <div className="bank-name">
-          {(l.institution && l.institution.name) || "Bank"}
-          {l.readOnly && <span className="bank-tag">read-only</span>}
-        </div>
-        <div className="bank-accts">
-          {(l.accounts || []).map((a) => a.name + (a.mask ? " ··" + a.mask : "")).join(" · ")}
-        </div>
+  // The same bank connected twice uses up a slot and adds nothing. The first
+  // copy has the longest history so the newer one goes.
+  const extras = disconnectBank ? CR.twins(shownLinks) : [];
+  const bankOf = (l) => (l.institution && l.institution.name) || "Your bank";
+  const remove = (l) => {
+    setAskOff(null);
+    disconnect(l);
+    setNotice(bankOf(l) + " was removed.");
+    setTimeout(() => setNotice(""), 6e3);
+  };
+  const twinNote = extras[0] && (
+    <div className="bank-ask" role="status">
+      <strong>{bankOf(extras[0])} is connected twice</strong>
+      <span>Removing the extra keeps all your entries and frees a bank slot.</span>
+      <div className="btn-row">
+        <button
+          className="act"
+          onClick={() => {
+            const l = extras[0];
+            disconnect(l);
+            setNotice("The extra " + bankOf(l) + " was removed and your entries are all here.");
+            setTimeout(() => setNotice(""), 8e3);
+          }}
+        >
+          Remove the extra
+        </button>
       </div>
-      <button
-        className="bank-x"
-        onClick={() => disconnect(l)}
-        aria-label={tr("bank_disconnect") + " " + ((l.institution && l.institution.name) || "bank")}
-      >
-        ×
-      </button>
+    </div>
+  );
+  const keepsAll = (l) => !Object.keys(CR.only(links, l.connectionId)).length;
+  const rows = shownLinks.map((l) => (
+    <div key={l.id || l.connectionId}>
+      <div className={"bank-row" + (justAdded === (l.id || l.connectionId) ? " just-added" : "")}>
+        {avatar(l.institution, 34)}
+        <div className="bank-main">
+          <div className="bank-name">
+            {(l.institution && l.institution.name) || "Bank"}
+            {l.readOnly && <span className="bank-tag">read-only</span>}
+          </div>
+          <div className="bank-accts">
+            {(l.accounts || []).map((a) => a.name + (a.mask ? " ··" + a.mask : "")).join(" · ")}
+          </div>
+        </div>
+        <button
+          className="bank-x"
+          onClick={() => (disconnectBank ? setAskOff(askOff === l.id ? null : l.id) : disconnect(l))}
+          aria-expanded={disconnectBank ? askOff === l.id : void 0}
+          aria-label={tr("bank_disconnect") + " " + ((l.institution && l.institution.name) || "bank")}
+        >
+          ×
+        </button>
+      </div>
+      {askOff === l.id && (
+        <div className="bank-ask">
+          <strong>Remove {bankOf(l)}?</strong>
+          <span>{keepsAll(l) ? "Your entries stay because another connection covers these accounts." : "This erases the entries it brought in."}</span>
+          <div className="btn-row">
+            <button className="act" onClick={() => remove(l)}>
+              Remove
+            </button>
+            <button className="act soft" onClick={() => setAskOff(null)}>
+              Keep it
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   ));
+  // What each account counts as. Changing it moves what is already here.
+  const seenAcct = {};
+  const accts = setRole
+    ? [].concat(...shownLinks.map((l) => (l.accounts || []).map((a) => ({ ...a, bank: bankOf(l) })))).filter((a) => a.name && (sfMap || {})[a.name] && !seenAcct[a.name] && (seenAcct[a.name] = 1))
+    : [];
+  const roleList = accts.length > 0 && (
+    <div className="acct-roles">
+      <h3>What each account is</h3>
+      {accts.map((a) => (
+        <label key={a.name} className="acct-role">
+          <span>
+            {a.name}
+            {a.mask && a.name.indexOf(a.mask) < 0 ? <small>{" ··" + a.mask}</small> : null}
+          </span>
+          <select value={sfMap[a.name]} onChange={(e) => setRole(a.name, e.target.value)}>
+            <option value="bank">In the bank</option>
+            <option value="save">Savings</option>
+            <option value="credit">Credit card</option>
+            <option value="ignore">Ignore</option>
+          </select>
+        </label>
+      ))}
+      <p className="hint">Credit card purchases come out of Free to spend and ignored accounts are left out.</p>
+    </div>
+  );
   const picker = phase === "picking" && (
     <div className="bank-pick">
       {demo && (
@@ -522,6 +592,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
     links.some((l) => (l.provider || "mock") !== activeProvider);
   return (
     <div className="bank-connect">
+      {twinNote}
       {rows.length > 0 && <div className="bank-list">{rows}</div>}
       {passPanel}
       {notice && (
@@ -543,6 +614,7 @@ function BankConnect({ settings, setSetting, disconnectBank }) {
       {picker}
       {tokenPanel}
       {cta}
+      {roleList}
       {demo && phase !== "picking" && (
         <div className="bank-preview-note">Connections in this preview are simulated.</div>
       )}
