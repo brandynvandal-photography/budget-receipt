@@ -76,6 +76,32 @@
     var low = home([], [], { income: [mp], set: { commitments: [{ id: "r", name: "Rent", amount: 160000, dueDay: 22 }] } });
     eq("the warning counts the smaller check", W.low(low.p, low.n).short / 100, 100);
 
+    /* not using credit */
+    var set = { on: "2026-11-01" }, Q = function (list, cards, s, read) { return CR.quit(P(CR.view({ txns: list, cards: cards || on }), cards), s || set, read === undefined ? T : read); };
+    var early = buy("2026-10-25", 40, "Cafe"), late = buy("2026-11-10", 42, "Shoe Shop");
+    eq("off or no card means no count", [CR.quit(P([early]), null, T), CR.quit(P([early], []), set, T)], [null, null]);
+    eq("days since the last purchase", [Q([early]).days, Q([early, late]).days, Q([]).days], [20, 4, 13]);
+    eq("a payment, a refund, a fee and a skipped row are not purchases", Q([early, buy("2026-11-08", -300, "Payment Thank You"), buy("2026-11-09", -20, "Shoe Shop"), buy("2026-11-09", 12, "INTEREST CHARGE ON PURCHASES"), buy("2026-11-09", 35, "Late Fee"), buy("2026-11-09", 5, "Deli", { skip: 1 })]).days, 20);
+    eq("only new purchases are told", [Q([early]).fresh.length, Q([early, late]).fresh.length, Q([early, late]).ran], [0, 1, 16]);
+    var seen = {}; seen[late.id] = 1;
+    eq("told once", Q([early, late], null, { on: set.on, seen: seen }).fresh.length, 0);
+    eq("a secured card swipe does not count", Q([bank("2026-11-10", 20, "Cafe", { account: "Credit Builder", isTransfer: 1 }), early]).days, 20);
+    eq("the count stops where the bank stopped", [Q([early], null, null, "2026-11-05").days, Q([early], null, null, "2026-11-05").old, Q([buy("2026-10-15", 9, "Cafe")], null, null, "2026-11-05").mark], [11, true, 0]);
+    eq("a week mark shows for a week", [Q([early]).mark, Q([buy("2026-11-06", 9, "Cafe", {})], null, { on: "2026-11-07" }).mark, Q([buy("2026-11-13", 9, "Cafe")], null, { on: "2026-11-13" }).mark], [14, 7, 0]);
+    var dq = Q([early, buy("2026-11-05", -300, "Payment"), buy("2026-11-06", 12, "Interest Charge"), late]);
+    eq("debt since the switch", [dq.down / 100, dq.start / 100, dq.owed / 100], [246, 1146, 900]);
+    eq("debt that grew", Q([late]).down, -4200);
+    eq("no start without a balance", Q([late], [{ name: V, owed: null }]).start, null);
+    var N = function (o) { return Object.assign({ horizon: "pay", makesIt: true, safe: 10000, onCards: 0, due: [], period: { start: "2026-11-07" } }, o); };
+    eq("half of what is safe", CR.canPay(P([]), N()).cents, 5000);
+    eq("purchases held back come on top", CR.canPay(P([]), N({ onCards: 11000, safe: 5500 })).cents, 13500);
+    eq("never more than is owed", [CR.canPay(P([], [{ name: V, owed: 1234 }]), N()), CR.canPay(P([], [{ name: V, owed: 0 }]), N())], [{ cents: 1234, all: true, planned: 0, card: V }, null]);
+    eq("the held payment is not suggested twice", CR.canPay(P([], [{ name: V, owed: 18000 }]), N({ due: [{ card: V, cents: 15000 }] })), { cents: 3000, all: true, planned: 15000, card: V });
+    eq("balance unknown uses only what was bought", [CR.canPay(P([], [{ name: V, owed: null }]), N({ onCards: 4200 })).cents, CR.canPay(P([], [{ name: V, owed: null }]), N())], [4000, null]);
+    eq("quiet when money is short or a payment was made", [CR.canPay(P([]), N({ makesIt: false })), CR.canPay(P([buy("2026-11-09", -50, "Payment")]), N()), CR.canPay(P([]), N({ safe: 500 }))], [null, null, null]);
+    var before = home([buy("2026-11-10", 120, "Shoe Shop")], on).n.free;
+    eq("the switch changes no number", home([buy("2026-11-10", 120, "Shoe Shop")], on, { set: { noCredit: set } }).n.free, before);
+
     /* changing what an account is */
     var d = { settings: { bankLinks: links([V, "Checking"]) }, sfMap: { "Rewards Visa": "bank" }, sfSeen: { "sf-p": 1 }, deleted: { txns: [], income: [] },
       txns: [{ id: "sf-p", date: T, amount: 12000, categoryId: "gen", merchant: "Shoe Shop", account: V }], income: [{ id: "sf-q", date: T, amount: 30000, source: "Payment Thank You", account: V }] };

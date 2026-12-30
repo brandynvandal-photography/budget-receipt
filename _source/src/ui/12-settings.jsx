@@ -39,7 +39,7 @@ function Settings(p) {
       return false;
     }
   });
-  // Other screens land on the right page (stash.open = plan | savings | safety | bills | banks | privacy).
+  // Other screens land on the right page (stash.open = plan | savings | safety | bills | credit | banks | privacy).
   const [openGroup] = useState(() => {
     try {
       const g = localStorage.getItem("stash.open") || "";
@@ -162,7 +162,7 @@ function Settings(p) {
   // One level: a list of rows; each opens its own page with a back button.
   // stash.open / stash.reconnect deep links (Home checklist, Reconnect) land
   // straight on the right page.
-  const LINK_TO_PAGE = { later: "later", plan: "income", savings: "savings", safety: "safety", bills: "bills", banks: "banks", privacy: "lock" };
+  const LINK_TO_PAGE = { later: "later", plan: "income", savings: "savings", safety: "safety", bills: "bills", credit: "credit", banks: "banks", privacy: "lock" };
   const [page, setPageRaw] = useState(() => (reconnOpen ? "banks" : LINK_TO_PAGE[openGroup] || null));
   const setPage = (pg) => {
     setPageRaw(pg);
@@ -191,6 +191,7 @@ function Settings(p) {
   const plan = useMemo(() => (now.empty ? null : I.plan(p.src, now)), [p.src, now]);
   const payAuto = PD.on(p.data.settings, p.found);
   const later = laterView(settings, p.src);
+  const quit = CR.quit(p.src, settings.noCredit, lastRead(settings));
   const PAGES = {
     income: {
       title: "Income & payday",
@@ -226,6 +227,10 @@ function Settings(p) {
       title: "401(k) & later money",
       cap: later.bal ? (later.bal.est ? "about " : "") + fmt0(later.bal.cents) : later.gross ? pctText(later.pct) + " of your pay" : "check your match",
     },
+    credit: {
+      title: "Staying off credit",
+      cap: settings.noCredit ? (quit ? plural(quit.days, "day") + " without a card purchase" : "on") : "off",
+    },
     bills: {
       title: "Bills",
       cap: (settings.commitments || []).length
@@ -250,7 +255,7 @@ function Settings(p) {
     about: { title: "About & self-check", cap: "build " + BUILD_ID },
   };
   const GROUPS = [
-    ["Your plan", ["income", "savings", "safety", "bills", "later"]],
+    ["Your plan", ["income", "savings", "safety", "bills", "credit", "later"]],
     ["Banks & sync", ["banks", "sync"]],
     ["Privacy & security", ["lock", "data"]],
     ["App", ["display", "about"]],
@@ -362,6 +367,7 @@ function Settings(p) {
       </button>
       <h1 className="screen-title">{PAGES[page].title}</h1>
       {page === "later" && <LaterPage p={p} />}
+      {page === "credit" && <CreditPage p={{ ...p, openBanks: () => setPage("banks") }} />}
       {page === "income" && (
         <section className="card setpage">
           <div className="field">
