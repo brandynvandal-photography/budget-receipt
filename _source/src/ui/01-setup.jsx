@@ -4,6 +4,7 @@ const C = window.BudgetCore;
 const I = window.BudgetInsights;
 const PL = window.BudgetPlaces;
 const PD = window.StashPayday;
+const CR = window.StashCredit;
 const BL = window.BudgetLink;
 const SEED = window.BudgetSeed;
 const STORE = window.BudgetStorage;
@@ -212,7 +213,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-29.62";
+const BUILD_ID = "2026-12-30.63";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -540,6 +541,7 @@ function relayErrorText(e, fallback) {
     return "The In My Stash bank service can't be reached but your bank and login are fine.";
   if (/plaid_sdk/.test(code))
     return "Plaid's sign-in window didn't load so check your connection or ad blocker.";
+  if (/plaid_item_cap/.test(code)) return "You have reached the bank limit so remove one to add another.";
   if (/http_429|rate/i.test(code)) return "Too many tries so wait a minute before trying again.";
   if (/http_5\d\d|internal|server/i.test(code))
     return "The bank service hit a problem on its end so try again in a few minutes.";

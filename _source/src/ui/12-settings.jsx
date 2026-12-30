@@ -118,6 +118,7 @@ function Settings(p) {
       window.runPaydayTests && window.runPaydayTests(PD, C, I),
       window.runLaterTests && window.runLaterTests(SL, PL),
       window.runPlaceTests && window.runPlaceTests(PL, I),
+      window.runCreditTests && window.runCreditTests(CR, I, W),
     ].filter(Boolean);
     setCheck({
       pass: runs.reduce((n, x) => n + x.pass, 0),
@@ -627,7 +628,7 @@ function Settings(p) {
               Bank changes apply here at once and reach other devices at the next sync.
             </div>
           </details>
-          <BankConnect settings={settings} setSetting={setSetting} disconnectBank={disconnectBank} />
+          <BankConnect settings={settings} setSetting={setSetting} disconnectBank={disconnectBank} sfMap={p.sfMap} setRole={p.setRole} />
         </section>
       )}
       {page === "sync" && (
