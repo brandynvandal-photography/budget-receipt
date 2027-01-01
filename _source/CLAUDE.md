@@ -127,6 +127,10 @@ the page loads them in template order. Keep that order.
   next cycle (`earlyPay`, from `pay.paid`).
 - **Bills coming up** (`held`) = bills typed in by hand plus subscriptions and bills
   that recent months say are still to come. Every one is a named row in `now().due`.
+  With a payday only bills due before it are held, plus one `later` row: the part of
+  the next 30 days of bills that the coming checks will not cover (`setAside`). It only
+  takes what is left over, so it never causes "Short by". Don't go back to holding the
+  whole month (it jumped on the 1st) or to dropping later bills (people ran out).
 - **The horizon** is the next payday, or month end when there is no payday. On
   payday itself it is the *following* payday. Daily pace counts everyday spending
   only, so rent and utilities don't inflate it.

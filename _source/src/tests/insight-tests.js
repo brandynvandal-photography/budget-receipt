@@ -163,7 +163,13 @@
     };
     var plain = { balanceFloor: 0, paycheck: { payDate: "2026-11-07", schedule: "biweekly" } };
     var h = function (over) { return I.now(base(Object.assign({ settings: plain }, over))).held; };
-    eq("late rent is held before it lands", h({ txns: rentAt("28", [tx("2026-11-09", 60, "bills")]) }), C.c(1500));
+    var late28 = function (more, bank) { return I.now(base({ availableNow: C.c(bank || 2000), settings: Object.assign({}, plain, more), txns: rentAt("28", [tx("2026-11-09", 60, "bills")]) })); };
+    var each = function (n) { return { paycheck: { payDate: "2026-11-07", schedule: "biweekly", amount: C.c(n) } }; };
+    var gap = function (n) { return n.due.filter(function (d) { return d.later; }).map(function (d) { return [d.name, d.cents / 100, d.of / 100]; }); };
+    eq("late rent is held when no check amount is known", gap(late28()), [["Rent", 1500, 1500]]);
+    eq("rent the next check covers is not held", [late28(each(2500)).held, gap(late28(each(2500)))], [0, []]);
+    eq("only the part the next check misses is held", gap(late28(each(1200))), [["Rent", 300, 1500]]);
+    eq("a later bill never makes you short", [late28(each(200), 400).free, late28(each(200), 400).held], [0, C.c(400)]);
     eq("paid rent is not held again", h({ txns: rentAt("01", [tx("2026-11-01", 1500, "rent"), tx("2026-11-09", 55, "bills")]) }), 0);
     eq("rent on the 1st is held when payday is after it", h({ today: "2026-11-28", txns: rentAt("01", [tx("2026-11-01", 1500, "rent"), tx("2026-11-09", 60, "bills")]) }), C.c(1500));
     /* bills nobody typed in */
@@ -187,9 +193,12 @@
     var after = exp({ txns: on("02", [300, 300, 300], "Lease").concat(on("03", [80, 80, 80], "Net Co")), settings: Object.assign({ notDue: no }, pay6) });
     eq("not due frees that one only", [after.free - one.free, after.due.map(function (d) { return d.name; })], [C.c(300), ["Net Co"]]);
     eq("the next one comes back", due({ today: "2027-01-20", txns: on("02", [300, 300, 300], "Lease"), settings: { notDue: no, paycheck: { payDate: "2027-02-05", schedule: "monthly" } } }), [["Lease", 300, "2027-02-02"]]);
+    // the first of the month is not a cliff: same bank and payday, one day apart
+    var turn = function (day) { return exp({ today: day, txns: on("03", [300, 300, 300], "Lease").concat(on("20", [90, 90, 90], "Net Co")), settings: { paycheck: { payDate: "2027-01-06", schedule: "biweekly", amount: C.c(900) } } }).free; };
+    eq("a new month does not change free to spend", turn("2027-01-01"), turn("2026-12-31"));
     eq("not recurring stays away", due({ txns: on("02", [300, 300, 300], "Lease"), settings: Object.assign({ repeatsOff: { "lease@30000": 1 } }, pay6) }), []);
     eq("typed under another name counts once", due({ txns: on("03", [95, 95, 95], "Pge Web Pmt"), settings: Object.assign({ commitments: [{ id: "p", name: "Power", amount: C.c(90), dueDay: 4 }] }, pay6) }), []);
-    eq("rent typed in by hand counts once", h({ txns: rentAt("28", [tx("2026-11-09", 60, "bills")]), settings: Object.assign({ commitments: [{ id: "r", name: "Rent", amount: C.c(1500), dueDay: 28 }] }, plain) }), C.c(1500));
+    eq("rent typed in by hand counts once", h({ txns: rentAt("28", [tx("2026-11-09", 60, "bills")]), settings: Object.assign({ commitments: [{ id: "r", name: "Rent", amount: C.c(1500), dueDay: 28 }] }, plain) }), C.c(1000));
     ok("nothing logged reads as empty", I.now(base({ availableNow: null, income: [], txns: [] })).empty);
 
     /* pace */

@@ -61,7 +61,7 @@
     var c = home(pays.concat(buy("2026-11-10", 120, "Shoe Shop")), on, { set: { paycheck: { payDate: "2026-11-27", schedule: "biweekly", amount: 80000 } } }).n;
     eq("the next payment is held as a bill", [c.due.filter(function (d) { return d.card; }).map(function (d) { return [d.name, d.cents]; }), c.held], [[["Rewards Visa payment", 15000]], 15000]);
     eq("not due hides it", home(pays, on, { set: { notDue: { "card:Rewards Visa@2026-11-20": 1 } } }).n.held, 0);
-    eq("a bill typed for it is not held twice", home(pays, on, { set: { commitments: [{ id: "v", name: "Rewards Visa", amount: 15000, dueDay: 20 }] } }).n.due.length, 1);
+    eq("a bill typed for it is not held twice", home(pays, on, { set: { paycheck: { payDate: "2026-11-27", schedule: "biweekly", amount: 80000 }, commitments: [{ id: "v", name: "Rewards Visa", amount: 15000, dueDay: 20 }] } }).n.due.length, 1);
     eq("without a bank the month already has it", home([buy("2026-11-10", 120, "Shoe Shop")], on, { nobank: 1, income: [{ id: "i", date: "2026-11-02", amount: 50000 }] }).n.free / 100, 380);
     eq("no cards means the same numbers as before", [a.onCards, home([bank("2026-11-10", 5, "Cafe")], []).n.owed], [0, null]);
 
