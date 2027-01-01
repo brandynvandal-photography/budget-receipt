@@ -162,18 +162,19 @@ function Flow({ m, usual, pick, setPick }) {
   );
 }
 function PartDetail({ part, m, n, panel, close, openAsk, find, setTab, month }) {
-  const names = n.due.map((d) => d.name).filter((x, i, a) => a.indexOf(x) === i);
+  const later = n.due.find((d) => d.later);
+  const names = n.due.filter((d) => !d.later).map((d) => d.name).filter((x, i, a) => a.indexOf(x) === i);
   const cycle = m.period.mode === "cycle";
   const key = part.key;
-  const late = n.horizon !== "pay" || n.due.some((d) => d.date >= n.payEnd);
   let line, act;
   if (key === "free") {
     line = m.past ? "This is what you kept in " + monthLabel(month) + "." : "That is " + whole(n.perDay) + " a day until " + horizonEnd(n) + ".";
     if (!m.past) act = ["Stash or spend?", openAsk];
   } else if (key === "held") {
-    line =
+    const next = later ? whole(later.cents) + " is for " + later.name + " on " + shortDay(later.date) + "." : "";
+    line = !names.length ? next :
       (names.length === 1 ? names[0] + " comes" : names.length === 2 ? names[0] + " and " + names[1] + " come" : names[0] + " and " + (names.length - 1) + " more come") +
-      " out before " + (late ? "the month ends." : "payday.");
+      " out before " + (n.horizon === "pay" ? "payday." : "the month ends.") + (next && " " + next);
     act = n.due.some((d) => d.skip)
       ? ["Check each one", () => (setTab("home"), setTimeout(showComing, 60))]
       : ["Edit bills", () => openSettings(setTab, "bills")];

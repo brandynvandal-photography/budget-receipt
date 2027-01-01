@@ -661,7 +661,7 @@ function SimpleHome(p) {
   if (!(settings.lock && settings.lock.enabled)) steps.push(["privacy", "lock", "Turn on a PIN", "Your balances stay private."]);
 
   /* coming up: what is being held back, in date order */
-  const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents, loop: d.sub, due: d.skip ? d : null, sub: d.late ? "Any day now" : "" }));
+  const coming = n.due.map((d) => ({ key: d.id + d.date, date: d.date, name: d.name, cents: d.cents, loop: d.sub, due: d.skip ? d : null, sub: d.later ? relDate(d.date) + " · " + (d.cents < d.of ? "part of " + fmt0(d.of) : "set aside early") : d.late ? "Any day now" : "" }));
   if (n.nextPay) coming.push({ key: "pay", date: n.nextPay, name: "Payday", cents: n.payAmount || null, pay: true, sub: n.advance ? relDate(n.nextPay) + " · after your " + n.advance.name + " advance" : "" });
   coming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   // No date is promised for a refund so it waits at the end and counts for nothing.

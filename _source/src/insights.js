@@ -353,6 +353,29 @@
     return [Object.assign({}, pay, { more: null })].concat(pay.more).reduce(function (s, x) { return C.payNext(x, day) === day ? s + (x.amount || 0) : s; }, 0);
   }
 
+  // Bills after payday come out of later checks. When those checks will not
+  // cover them, the gap has to be kept from this one: rent on the 1st with half
+  // of it due from each check. Walks 30 days past payday at the usual daily
+  // spend and returns the deepest gap as one row, named after the biggest bill.
+  function setAside(p, all, payEnd, nextMonth, rate, onCards) {
+    var pay = (p.settings || {}).paycheck || {}, known = landing(pay, payEnd) > 0;
+    // Without a check amount the rest of the month is all there is to go on.
+    var end = known ? addDays(payEnd, 30) : nextMonth, bal = 0, low = 0, big = null, best = null;
+    if (end <= payEnd) return null;
+    var list = upcoming(p, all, end).filter(function (x) { return x.date >= payEnd; });
+    for (var d = payEnd; d < end; d = addDays(d, 1)) {
+      if (known && C.payNext(pay, d) === d) bal += landing(pay, d);
+      list.forEach(function (x) {
+        if (x.date !== d) return;
+        bal -= Math.max(0, x.cents - (x.card ? onCards[x.card] || 0 : 0));
+        if (!big || x.cents > big.cents) big = x;
+      });
+      if (big && bal < low) { low = bal; best = big; }
+      if (known) bal -= rate;
+    }
+    return best ? Object.assign({}, best, { cents: Math.round(-low), of: best.cents, later: true }) : null;
+  }
+
   /* ---------- the one basis ---------- */
   function now(p) {
     var today = p.today, month = today.slice(0, 7), txns = p.txns || [], income = p.income || [];
@@ -374,9 +397,11 @@
     var days = horizon === "pay" ? toPay : dim - dayNum + 1; // counting today
     var paceDays = horizon === "pay" ? toPay : dim - dayNum;
 
-    // Bills: dated ones still to come this month or before payday, plus the
-    // rent, utilities and other bills recent months say are still coming.
-    var until = horizon === "pay" && payEnd > nextMonth ? payEnd : nextMonth;
+    // Bills: dated ones due before payday, plus the rent, utilities and other
+    // bills recent months say are still coming. Without a payday it is the
+    // rest of the month. Bills after payday are left to setAside below. Holding
+    // all of them made this jump on the 1st.
+    var until = horizon === "pay" ? payEnd : nextMonth;
     // Subscriptions with a known next charge are held like a bill, and leave the
     // daily pace so the same charge is never counted twice.
     var all = series(p), subIds = {}, due = upcoming(p, all, until);
@@ -411,6 +436,12 @@
     // and the forecast is a replay of past stretches. Without it the daily
     // pace is used, as before.
     var pot = base - held, re = replay(p, everyday, byId, days);
+    var later = horizon === "pay" ? setAside(p, all, payEnd, nextMonth, re ? enough(re.sums, 0.5) / days : pace || 0, onCards.by) : null;
+    if (later) {
+      // It only takes what is left over, so a later bill never says "short by".
+      later.cents = Math.min(later.cents, Math.max(0, pot - (re ? re.basics : 0)));
+      if (later.cents >= 100) { due.push(later); held += later.cents; pot -= later.cents; }
+    }
     var basics = re ? Math.min(re.basics, Math.max(0, pot)) : 0, basicsShort = re ? re.basics - basics : 0;
     if (pot < 0) basicsShort = 0;
     var free = pot - basics, end, lasts, spare;
