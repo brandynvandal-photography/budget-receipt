@@ -49,7 +49,7 @@
   --rim:rgb(255 255 255/.95); --line:rgb(58 44 32/.10); --edge:rgb(58 44 32/.16); --veil:rgb(247 240 228/.55);
   --shade:rgb(110 80 45/.11); --shade2:rgb(110 80 45/.22);
   --good-text:#4a6529; --warn:#76540c; --crit:#a43f22;
-  --sky-a:.42; --water:.5;
+  --sky-a:.42; --water:.5; --nv-spark:#fffdf9;
   --display:"Funnel Display","Avenir Next",system-ui,sans-serif;
   --body:Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;
   --spring:cubic-bezier(.2,1.5,.4,1); --ease:cubic-bezier(.2,.8,.2,1);
@@ -264,7 +264,26 @@ button.hero:active{transform:scale(.98)}
 .flow text{fill:var(--ink);font:500 14.5px var(--body)}
 .flow .a{font:500 16.5px var(--display);font-variant-numeric:tabular-nums}
 .flow g[role=button]{cursor:pointer;transition:opacity .4s;outline-offset:2px}
-.flow .off{opacity:.25}
+.flow .off{opacity:.2}
+.flow g[role=button]:focus{outline:none}
+.flow g[role=button]:focus-visible .nv-halo{stroke:var(--ink);stroke-width:2}
+.flow .s{font:500 12.5px var(--body);fill:var(--ink2)}
+.flow .n{font-variant-numeric:tabular-nums}
+.flow path{fill:none;stroke-linecap:round}
+.flow .nv-cell{fill:url(#nv-cell);stroke:rgb(var(--stash));stroke-width:1.2}
+.flow .nv-back{fill:var(--bg)}
+.flow .nv-arms{stroke:rgb(var(--stash)/.6);stroke-width:1.1}
+.flow .nv-hair{stroke:rgb(var(--c)/.5);stroke-width:.7}
+.flow .nv-strand{stroke:rgb(var(--c)/.45);stroke-width:.7}
+.flow .nv-sheath{stroke:rgb(var(--c)/.55);stroke-linecap:butt}
+.flow .nv-core{stroke:rgb(var(--c))}
+.flow .nv-twig{stroke:rgb(var(--c)/.85)}
+.flow .nv-stalk{stroke:rgb(var(--c)/.7);stroke-width:.8}
+.flow .nv-dot{fill:rgb(var(--c));stroke:var(--bg);stroke-width:.8}
+.flow .nv-usual{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-dasharray:3 3}
+.flow .nv-total{font:600 14px var(--display);font-variant-numeric:tabular-nums}
+.flow .nv-signal{stroke:var(--nv-spark);stroke-dasharray:5 95;stroke-dashoffset:5;animation:nv-signal 4s linear infinite}
+@keyframes nv-signal{0%{stroke-dashoffset:5;opacity:0}8%,88%{opacity:1}100%{stroke-dashoffset:-96;opacity:0}}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:14px}
 .cal .dow{text-align:center;font-size:12.5px;color:var(--ink2)}
 .cal button{display:grid;grid-template-rows:auto 1fr;justify-items:center;padding:6px 0 7px;border:0;border-radius:18px;background:none;font-size:13px;color:var(--ink2);height:62px;transition:background .3s}
@@ -4322,6 +4341,37 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
       total: parts.reduce(function (s, c) { return s + c.cents; }, 0),
     };
   }
+  // What is inside one part: its stores, bills or basics, biggest first, with
+  // every purchase in `list`. The rows add up to the part. Rows past `max` are
+  // joined into one. A part that is a single amount (free, floor) has none.
+  function leaves(p, n, m, part, max) {
+    var rows = [], key = part.key, by = {};
+    if (key === "held") {
+      rows = n.due.map(function (d) { return { name: d.name, cents: d.cents, list: [{ cents: d.cents, date: d.date }] }; });
+      // bills the bank cannot cover yet
+      if (n.held > part.cents) rows.push({ name: "Still short", cents: part.cents - n.held, list: [], gap: true });
+    } else if (key === "basics") {
+      if (!n.basicsShort) rows = n.basicsParts.map(function (c) { return { name: c.name, cents: c.cents, list: [{ cents: c.cents }] }; });
+    } else if (key !== "free" && key !== "floor") {
+      var byId = indexCats(p.categories), stop = m.past ? m.period.end : addDays(n.today, 1);
+      if (stop > m.period.end) stop = m.period.end;
+      (p.txns || []).forEach(function (t) {
+        if (!counts(t) || t.date < m.period.start || t.date >= stop) return;
+        var k = kindOf(byId[t.categoryId]) === "stash" ? "_stash" : t.categoryId && byId[t.categoryId] ? t.categoryId : "_un";
+        if (k !== key) return;
+        var name = cleanName(t.merchant) || part.name, id = name.toLowerCase();
+        if (!by[id]) rows.push(by[id] = { name: name, cents: 0, list: [] });
+        by[id].cents += t.amount;
+        by[id].list.push({ cents: t.amount, date: t.date });
+      });
+    }
+    rows.sort(function (a, b) { return b.cents - a.cents; });
+    if (rows.length > max) {
+      var rest = rows.splice(max - 1);
+      rows.push({ name: rest.length + " more", more: true, cents: rest.reduce(function (s, r) { return s + r.cents; }, 0), list: [].concat.apply([], rest.map(function (r) { return r.list; })) });
+    }
+    return rows;
+  }
   // What a month kept: everything that came in and was not spent. Stashed money
   // counts as kept. stashed is the part of it that was put away.
   function kept(p, month) {
@@ -4694,7 +4744,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
   root.BudgetInsights = {
     upcoming: upcoming, landing: landing, isEveryday: isEveryday, counts: counts, placeKey: placeKey,
     addDays: addDays, dayDiff: dayDiff, addMonths: addMonths, kindOf: kindOf, lastPayday: lastPayday,
-    periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, plan: plan, planDue: planDue, reach: reach, byCategory: byCategory, map: map, kept: kept,
+    periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, plan: plan, planDue: planDue, reach: reach, byCategory: byCategory, map: map, leaves: leaves, kept: kept,
     blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim, cleanName: cleanName,
     covers: covers, stashLine: stashLine, cap: cap, spentToday: spentToday,
   };
@@ -4930,6 +4980,14 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
     eq("a short bank shows only money that exists", [m2.total, m2.short], [C.c(240), C.c(25)]);
     var m3 = I.map(p1, I.now(p1), "2026-10");
     eq("a past month stands alone", [m3.past, m3.total], [true, 0]);
+    /* what is inside each part */
+    var inside = function (p, m, max) { var n = I.now(p); return m.parts.map(function (x) { return [x.key, x.cents, I.leaves(p, n, m, x, max || 5)]; }).filter(function (x) { return x[2].length; }); };
+    var adds = function (list) { return list.filter(function (x) { return x[2].reduce(function (s, r) { return s + r.cents; }, 0) !== x[1]; }).map(function (x) { return x[0]; }); };
+    eq("stores, bills and basics add up to their part", [adds(inside(p1, m1)), adds(inside(p1, m1, 2)), adds(inside(p1, m3))], [[], [], []]);
+    eq("every spending part has something inside", m1.parts.filter(function (x) { return !/^(free|floor|basics)$/.test(x.key); }).map(function (x) { return I.leaves(p1, I.now(p1), m1, x, 5).length > 0; }).indexOf(false), -1);
+    eq("bills the bank can't cover still add up", adds(inside(base({ availableNow: C.c(240) }), m2)), []);
+    var lp = base({ txns: [tx("2026-11-10", 5, "dine", "SQ *Blue Door"), tx("2026-11-11", 9, "dine", "Blue Door"), tx("2026-11-11", 4, "dine", "Deli"), tx("2026-11-12", 3, "dine", "Pho"), tx("2026-11-12", 2, "dine", "Taco")] }), lm = I.map(lp, I.now(lp));
+    eq("one store is one row and small ones are joined", I.leaves(lp, I.now(lp), lm, lm.parts.filter(function (x) { return x.key === "dine"; })[0], 3).map(function (r) { return [r.name, r.cents / 100, r.list.length]; }), [["Blue Door", 14, 2], ["Deli", 4, 1], ["2 more", 5, 2]]);
     var r = I.blocks(m1.parts, 300, 400);
     eq("every part gets a block", r.length, m1.parts.length);
     ok("blocks fill the box", Math.abs(r.reduce(function (s, b) { return s + b.w * b.h; }, 0) - 120000) < 1);
@@ -6275,7 +6333,7 @@ const TODAY = todayISO();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && todayISO() !== TODAY) location.reload();
 });
-const BUILD_ID = "2026-12-31.66";
+const BUILD_ID = "2027-01-02.67";
 const CURRENT_MONTH = TODAY.slice(0, 7);
 
 /* ---- i18n: follows the device language by default; the core experience is
@@ -13486,6 +13544,302 @@ function AdvanceCard({ a, left, act }) {
     )
   );
 }
+/* ---- Flow: the money map drawn as a neuron. The cell body is all the money in
+   the period, each nerve fiber is a part (thicker means more), each branch is a
+   store or bill inside it and each dot at the end is one purchase. Everything
+   drawn in a part's color is real data. Only the hairs, the cell's own short
+   arms and the specks are texture, and they stay faint. ---- */
+// The same part always grows the same way: random numbers seeded by its name.
+function seeded(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+}
+const px = (v) => Math.round(v * 10) / 10;
+const curve = (c) => "M" + px(c[0]) + " " + px(c[1]) + "C" + c.slice(2).map(px).join(" ");
+// A point on a curve and the direction across it.
+function along(c, t) {
+  const u = 1 - t,
+    f = (i) => u * u * u * c[i] + 3 * u * u * t * c[i + 2] + 3 * u * t * t * c[i + 4] + t * t * t * c[i + 6],
+    g = (i) => 3 * u * u * (c[i + 2] - c[i]) + 6 * u * t * (c[i + 4] - c[i + 2]) + 3 * t * t * (c[i + 6] - c[i + 4]),
+    dx = g(0),
+    dy = g(1),
+    l = Math.hypot(dx, dy) || 1;
+  return { x: f(0), y: f(1), nx: -dy / l, ny: dx / l };
+}
+// Short hairs growing out of a curve.
+function hairs(c, n, len, rnd, from, to) {
+  let d = "";
+  for (let i = 0; i < n; i++) {
+    const at = along(c, from + ((to - from) * (i + rnd() * 0.8)) / n),
+      side = rnd() < 0.5 ? -1 : 1,
+      l = len * (0.5 + rnd()) * side,
+      lean = (rnd() - 0.3) * len * 0.8;
+    d += "M" + px(at.x) + " " + px(at.y) + "q" + px(at.nx * l * 0.5) + " " + px(at.ny * l * 0.5) + " " + px(at.nx * l + at.ny * lean) + " " + px(at.ny * l - at.nx * lean);
+  }
+  return d;
+}
+// Cut a name to the room it has, measured in the font it is drawn in.
+const ruler = {};
+function fitText(text, room, font) {
+  const c = (ruler.c = ruler.c || document.createElement("canvas").getContext("2d"));
+  c.font = font;
+  if (c.measureText(text).width <= room) return text;
+  let s = text;
+  while (s.length > 2 && c.measureText(s + "…").width > room) s = s.slice(0, -1);
+  return s.trim() + "…";
+}
+const FLOW_SHORT = { free: "Free", held: "Bills due", basics: "Basics", floor: "Floor", _un: "Unsorted" };
+const ROW = 21, HEAD = 25, BODY = 31, MAX_LEAVES = 5;
+// One dot for each amount, biggest next to the name. Small ones bunch into two
+// or three lanes only when one line is too long. Null when they don't all fit,
+// unless `some` is set.
+const LANES = [[0], [-4, 4], [0, -6.2, 6.2]];
+function cluster(list, max, biggest, end, room, some) {
+  const all = list.map((t) => ({ t, r: Math.max(1.7, Math.sqrt(t.cents / biggest) * max) }));
+  for (const lanes of LANES) {
+    const dots = [];
+    let x = end,
+      i = 0;
+    while (i < all.length) {
+      const big = all[i].r > 3.1,
+        col = all.slice(i, i + (big ? 1 : lanes.length)),
+        wide = col[0].r * 2;
+      if (end - x + wide > room) break;
+      // lanes are staggered so a bunch looks grown and not like a grid
+      col.forEach((d, j) => dots.push({ ...d, x: x - wide / 2 - (j ? 1.9 : 0), dy: col.length > 1 ? lanes[j] : lanes.length > 1 || big ? 0 : ((i * 7) % 5) - 2 }));
+      i += col.length;
+      x -= wide + 1.5;
+    }
+    if (i >= all.length || (some && lanes === LANES[2])) return dots;
+  }
+  return null;
+}
+function neuron(src, n, m, usual, W) {
+  const hubX = Math.round(W * 0.345),
+    endX = Math.round(W * 0.53),
+    textX = endX + 13,
+    bodyX = 36,
+    top = Math.max(1, ...m.parts.map((p) => p.cents)),
+    thick = (c) => Math.max(1.8, (c / top) * 20),
+    size = (c) => Math.max(3.5, Math.sqrt(Math.max(0, c) / top) * 14);
+  let y = 10;
+  const parts = m.parts.map((p) => {
+    const rows = I.leaves(src, n, m, p, MAX_LEAVES),
+      was = usual && p.usual != null ? p.usual : null,
+      head = HEAD + (was != null ? 17 : 0),
+      h = Math.max(46, head + rows.length * ROW),
+      a = { p, rows, was, head, y0: y, h, hub: y + (rows.length ? head + (rows.length * ROW) / 2 - 4 : h / 2) };
+    y += h + 16;
+    return a;
+  });
+  const H = y,
+    bodyY = Math.min(H / 2, 235),
+    biggest = Math.max(1, ...parts.flatMap((a) => a.rows.flatMap((r) => r.list.map((t) => t.cents)))),
+    bought = (r) => r.list.filter((t) => t.cents > 0).sort((x, z) => z.cents - x.cents),
+    room = (a) => endX - hubX - size(a.p.cents) - 11;
+  // the largest dots that still leave space for every purchase
+  let max = 7;
+  const fits = (v) => parts.every((a) => a.rows.every((r) => cluster(bought(r), v, biggest, endX, room(a))));
+  while (max > 2.4 && !fits(max)) max -= 0.5;
+  const all = fits(max);
+  if (!all) max = 4.5;
+  parts.forEach((a, i) => {
+    const rnd = seeded(a.p.key),
+      // fibers leave the cell in the order they end, so they never cross
+      turn = ((parts.length < 2 ? 0 : i / (parts.length - 1) - 0.5) * 150 + (a.hub < bodyY ? 0 : 6)) * (Math.PI / 180),
+      sx = bodyX + Math.cos(turn) * (BODY - 7),
+      sy = bodyY + Math.sin(turn) * (BODY - 7),
+      hx = hubX + (rnd() - 0.5) * 10,
+      far = a.hub - sy;
+    a.hx = hx;
+    a.r = size(a.p.cents);
+    a.w = thick(a.p.cents);
+    a.axon = [sx, sy, sx + 26 + rnd() * 10, sy + far * 0.42, hx - 52 - rnd() * 8, a.hub, hx, a.hub];
+    a.base = along(a.axon, 0.16);
+    a.hair = hairs(a.axon, Math.round(9 + Math.hypot(hx - sx, far) / 16), 6 + a.w * 0.5, rnd, 0.12, 0.92);
+    // fine strands that run beside the fiber
+    a.strands = [-1, 1].map((s) => {
+      const o = s * (a.w / 2 + 2 + rnd() * 3),
+        c = a.axon;
+      return curve([c[0], c[1], c[2] + o, c[3] - o * 2, c[4], c[5] + o * 1.6, c[6], c[7]]);
+    });
+    a.twigs = a.rows.map((r, j) => {
+      const ly = a.y0 + a.head + ROW * j + ROW / 2,
+        dots = cluster(bought(r), max, biggest, endX, room(a), true),
+        // a short stalk ties each dot to its branch
+        stalks = dots.map((q) => (Math.abs(q.dy) < 2 ? "" : "M" + px(q.x - 5) + " " + px(ly) + "Q" + px(q.x - 1) + " " + px(ly) + " " + px(q.x) + " " + px(ly + q.dy))).join("");
+      const c = [hx, a.hub, hx + 16 + rnd() * 10, a.hub, endX - 34 - rnd() * 10, ly, endX - 3, ly];
+      return { r, ly, dots, stalks, c, w: Math.max(0.9, (r.cents / top) * 9), hair: hairs(c, 5, 4.5, rnd, 0.25, 0.8) };
+    });
+  });
+  // the cell body: an uneven outline, its short arms and its specks
+  const rnd = seeded("cell"),
+    rim = Array.from({ length: 14 }, (_, i) => {
+      const t = (i / 14) * Math.PI * 2,
+        r = BODY * (0.93 + rnd() * 0.16);
+      return [bodyX + Math.cos(t) * r, bodyY + Math.sin(t) * r];
+    }),
+    half = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
+    cell = rim.reduce((d, q, i) => {
+      const e = half(q, rim[(i + 1) % 14]);
+      return d + "Q" + px(q[0]) + " " + px(q[1]) + " " + px(e[0]) + " " + px(e[1]);
+    }, "M" + half(rim[13], rim[0]).map(px).join(" ")) + "Z";
+  let arms = "";
+  const grow = (x, yy, t, l, left) => {
+    const ex = x + Math.cos(t) * l,
+      ey = yy + Math.sin(t) * l,
+      b = (rnd() - 0.5) * l * 0.5;
+    arms += "M" + px(x) + " " + px(yy) + "Q" + px((x + ex) / 2 - Math.sin(t) * b) + " " + px((yy + ey) / 2 + Math.cos(t) * b) + " " + px(ex) + " " + px(ey);
+    if (left) [-1, 1].forEach((s) => grow(ex, ey, t + s * (0.35 + rnd() * 0.4), l * 0.68, left - 1));
+  };
+  [112, 142, 172, 200, 228, 256].forEach((t) => {
+    const q = (t * Math.PI) / 180;
+    grow(bodyX + Math.cos(q) * (BODY - 2), bodyY + Math.sin(q) * (BODY - 2), q, t > 150 && t < 215 ? 7 : 17, 3);
+  });
+  const specks = Array.from({ length: 26 }, () => {
+    const t = rnd() * 6.28,
+      r = BODY * (0.55 + rnd() * 0.36);
+    return { x: bodyX + Math.cos(t) * r, y: bodyY + Math.sin(t) * r, r: 0.6 + rnd() * 0.9 };
+  });
+  return { H, parts, bodyX, bodyY, cell, arms, specks, textX, all };
+}
+function Flow({ src, n, m, usual, pick, setPick }) {
+  const [box, W] = useWidth(350);
+  const g = useMemo(() => neuron(src, n, m, usual, W), [src, n, m, usual, W]);
+  const calm = prefersReduced();
+  const title = (p, room) => {
+    const name = partName(p);
+    return fitText(name, room, "500 14.5px Figtree") === name || m.past || !FLOW_SHORT[p.key] ? fitText(name, room, "500 14.5px Figtree") : FLOW_SHORT[p.key];
+  };
+  const signals = g.parts.reduce((s, a) => s + Math.max(1, a.twigs.length), 0);
+  let beat = 0;
+  return (
+    React.createElement('div', { ref: box,}
+      , React.createElement('svg', { className: "flow swap" , viewBox: "0 0 " + W + " " + g.H, width: W, height: g.H, role: "group", 'aria-label': "Money flowing from " + whole(m.total) + " to each part",}
+        , React.createElement('defs', null
+          , React.createElement('radialGradient', { id: "nv-cell", cx: "38%", cy: "32%",}
+            , React.createElement('stop', { offset: "0", stopColor: "rgb(var(--coin))", stopOpacity: "0.95",} )
+            , React.createElement('stop', { offset: "0.55", stopColor: "rgb(var(--stash))", stopOpacity: "0.9",} )
+            , React.createElement('stop', { offset: "1", stopColor: "rgb(var(--stash))", stopOpacity: "0.55",} )
+          )
+          , React.createElement('radialGradient', { id: "nv-glow",}
+            , React.createElement('stop', { offset: "0", stopColor: "rgb(var(--coin))", stopOpacity: "0.34",} )
+            , React.createElement('stop', { offset: "1", stopColor: "rgb(var(--coin))", stopOpacity: "0",} )
+          )
+        )
+        , React.createElement('circle', { cx: g.bodyX, cy: g.bodyY, r: 74, fill: "url(#nv-glow)",} )
+        , React.createElement('path', { className: "nv-arms", d: g.arms,} )
+        , g.parts.map((a) => {
+          const p = a.p,
+            id = p.key,
+            toggle = () => setPick(pick === id ? null : id),
+            amount = whole(p.cents);
+          return (
+            React.createElement('g', {
+              key: id,
+              className: "k-" + partKind(p) + (pick && pick !== id ? " off" : ""),
+              role: "button",
+              tabIndex: 0,
+              'aria-pressed': pick === id,
+              'aria-label': partName(p) + " " + amount + (a.rows.length ? ": " + a.rows.map((r) => r.name + " " + fmt0(r.cents)).join(", ") : ""),
+              'data-part': id,
+              onClick: toggle,
+              onKeyDown: (e) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                toggle();
+              },}
+
+              , React.createElement('rect', { x: a.hx - 18, y: a.y0 - 6, width: W - a.hx + 18, height: a.h + 10, fill: "transparent",} )
+              , React.createElement('path', { className: "nv-hair", d: a.hair,} )
+              , a.strands.map((d, i) => (
+                React.createElement('path', { key: i, className: "nv-strand", d: d,} )
+              ))
+              , React.createElement('path', { className: "nv-sheath", d: curve(a.axon), strokeWidth: a.w, strokeDasharray: a.w > 3 ? "15 2.5" : null,} )
+              , React.createElement('path', { className: "nv-core", d: curve(a.axon), strokeWidth: Math.max(0.8, a.w * 0.16),} )
+              , a.twigs.map((t, i) => (
+                React.createElement('g', { key: i,}
+                  , React.createElement('path', { className: "nv-hair", d: t.hair,} )
+                  , React.createElement('path', { className: "nv-twig", d: curve(t.c), strokeWidth: t.w, strokeDasharray: t.r.gap ? "2 3" : null,} )
+                  , React.createElement('path', { className: "nv-stalk", d: t.stalks,} )
+                )
+              ))
+              , !calm &&
+                (a.twigs.length ? a.twigs : [null]).map((t, i) => {
+                  const k = beat++;
+                  if (signals > 24 && i > 1) return null;
+                  return (
+                    React.createElement('path', {
+                      key: i,
+                      className: "nv-signal",
+                      d: curve(a.axon) + (t ? "C" + t.c.slice(2).map(px).join(" ") : ""),
+                      pathLength: 100,
+                      strokeWidth: Math.min(3, 1.4 + a.w * 0.08),
+                      style: { animationDuration: 3.4 + ((k * 7) % 5) * 0.5 + "s", animationDelay: "-" + ((k * 1.37) % 5) + "s" },}
+                    )
+                  );
+                })
+              , React.createElement('circle', { className: "nv-halo", cx: a.hx, cy: a.hub, r: a.r + 3.5, fill: "rgb(var(--c))", fillOpacity: 0.22,} )
+              , React.createElement('circle', { cx: a.hx, cy: a.hub, r: a.r, fill: "rgb(var(--c))",} )
+              , a.was > 0 ? (
+                React.createElement('circle', { cx: a.hx, cy: a.hub, r: Math.max(2.5, Math.min(24, Math.sqrt(a.was / Math.max(1, p.cents)) * a.r)), className: "nv-usual",} )
+              ) : (
+                React.createElement('circle', { cx: a.hx - a.r * 0.2, cy: a.hub - a.r * 0.2, r: a.r * 0.42, fill: "var(--sheet)", fillOpacity: 0.5,} )
+              )
+              , a.twigs.map((t, i) =>
+                t.dots.map((q, j) => (
+                  React.createElement('circle', { key: i + "." + j, cx: px(q.x), cy: px(t.ly + q.dy), r: px(q.r), className: "nv-dot",}
+                    , React.createElement('title', null, t.r.name + " " + fmt0(q.t.cents) + (q.t.date ? " on " + shortDay(q.t.date) : ""))
+                  )
+                )),
+              )
+              , React.createElement('text', { x: g.textX, y: a.rows.length ? a.y0 + 14 : a.hub + 5,}
+                , title(p, W - g.textX - amount.length * 9.4 - 8)
+              )
+              , React.createElement('text', { className: "a", x: W, y: a.rows.length ? a.y0 + 14 : a.hub + 5, textAnchor: "end",}
+                , amount
+              )
+              , a.was != null && (
+                React.createElement('text', { className: "s", x: W, y: (a.rows.length ? a.y0 + 14 : a.hub + 5) + 17, textAnchor: "end",}
+                  , "usually " + fmt0(a.was)
+                )
+              )
+              , a.twigs.map((t, i) => {
+                const v = t.r.cents < 0 ? fmt0(t.r.cents) : whole(t.r.cents);
+                return (
+                  React.createElement(React.Fragment, { key: i,}
+                    , React.createElement('text', { className: "s", x: g.textX, y: t.ly + 4.5,}
+                      , fitText(t.r.name, W - g.textX - v.length * 7.2 - 8, "500 12.5px Figtree")
+                    )
+                    , React.createElement('text', { className: "s n" , x: W, y: t.ly + 4.5, textAnchor: "end",}
+                      , v
+                    )
+                  )
+                );
+              })
+            )
+          );
+        })
+        , React.createElement('g', { 'aria-hidden': "true",}
+          , React.createElement('path', { d: g.cell, className: "nv-back",} )
+          , React.createElement('path', { d: g.cell, className: "nv-cell",} )
+          , g.specks.map((s, i) => (
+            React.createElement('circle', { key: i, cx: px(s.x), cy: px(s.y), r: px(s.r), fill: "var(--ink)", fillOpacity: 0.28,} )
+          ))
+          , React.createElement('ellipse', { cx: g.bodyX, cy: g.bodyY, rx: 25, ry: 14, fill: "var(--sheet)", fillOpacity: 0.86,} )
+          , React.createElement('text', { className: "nv-total", x: g.bodyX, y: g.bodyY + 4.5, textAnchor: "middle", style: { fontSize: whole(m.total).length > 6 ? 11.5 : 14 },}
+            , whole(m.total)
+          )
+        )
+      )
+      , React.createElement('p', { className: "hint",}, g.all ? "Each dot is one purchase or bill." : "The dots are your biggest purchases.", " Bigger dots cost more."    )
+    )
+  );
+}
 /* ---- For later: 401(k), IRA and pension money (rules in later.js). It has its
    own card and page and stays out of every other number. The balance comes from
    the bank. One pay stub, as a photo or a PDF, fills in the rest. It is read on the
@@ -14191,7 +14545,7 @@ function LinkDevices({ settings, setSetting, data, cloudSync, exportJSON }) {
   );
 }
 /* ---- Map: where the money went, as parts that add up. Blocks (a treemap) or
-   Flow (one stream per part) for the current pay cycle or any past month, then
+   Flow (a neuron, in 09-flow.jsx) for the current pay cycle or any past month, then
    the same period day by day, then month against month. The numbers come from
    BudgetInsights.map / days, so they match Home. ---- */
 function useWidth(start) {
@@ -14272,83 +14626,6 @@ function Blocks({ m, usual, pick, setPick }) {
             )
           ))
         )
-      )
-    )
-  );
-}
-function Flow({ m, usual, pick, setPick }) {
-  const [box, W] = useWidth(350);
-  const k = 230 / Math.max(1, m.total),
-    x0 = 26,
-    x1 = Math.round(W * 0.5),
-    fit = Math.floor((W - x1 - 24) / 7.8);
-  const calm = prefersReduced();
-  let y = 6;
-  const rows = m.parts.map((p) => {
-    const h = Math.max(3, p.cents * k),
-      slot = Math.max(46, h + 8),
-      top = y + (slot - h) / 2;
-    y += slot;
-    return { p, h, top };
-  });
-  const H = y + 6,
-    sum = rows.reduce((s, r) => s + r.h, 0);
-  let c = (H - sum) / 2;
-  const mx = (x0 + x1) / 2;
-  return (
-    React.createElement('div', { ref: box,}
-      , React.createElement('svg', { className: "flow swap" , viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "group", 'aria-label': "Money flowing to each part"    ,}
-        , React.createElement('rect', { x: 4, y: c, width: 22, height: sum, rx: 11, fill: "var(--accent)", fillOpacity: 0.85,} )
-        , rows.map(({ p, h, top: a }, i) => {
-          const at = c;
-          c += h;
-          const mid = "M" + x0 + " " + (at + h / 2) + "C" + mx + " " + (at + h / 2) + " " + mx + " " + (a + h / 2) + " " + x1 + " " + (a + h / 2);
-          const was = usual && p.usual > 0 ? Math.max(4, p.usual * k) : 0;
-          const toggle = () => setPick(pick === p.key ? null : p.key);
-          return (
-            React.createElement('g', {
-              key: p.key,
-              className: "k-" + partKind(p) + (pick && pick !== p.key ? " off" : ""),
-              role: "button",
-              tabIndex: 0,
-              'aria-pressed': pick === p.key,
-              'aria-label': partName(p) + " " + whole(p.cents),
-              'data-part': p.key,
-              onClick: toggle,
-              onKeyDown: (e) => {
-                if (e.key !== "Enter" && e.key !== " ") return;
-                e.preventDefault();
-                toggle();
-              },}
-
-              , React.createElement('path', {
-                d: 
-                  "M" + x0 + " " + at + "C" + mx + " " + at + " " + mx + " " + a + " " + x1 + " " + a + "V" + (a + h) +
-                  "C" + mx + " " + (a + h) + " " + mx + " " + (at + h) + " " + x0 + " " + (at + h) + "Z"
-                ,
-                fill: "rgb(var(--c))",
-                fillOpacity: 0.5,}
-              )
-              , !calm &&
-                [0, 1].map((z) => (
-                  React.createElement('circle', { key: z, r: Math.min(5, Math.max(2, h * 0.16)), fill: "#fff", fillOpacity: 0.9,}
-                    , React.createElement('animateMotion', { dur: 3.2 + i * 0.25 + "s", begin: "-" + (z * 1.7 + i * 0.4) + "s", repeatCount: "indefinite", path: mid,} )
-                  )
-                ))
-              , React.createElement('rect', { x: x1, y: a, width: 8, height: h, rx: Math.min(4, h / 2), fill: "rgb(var(--c))",} )
-              , was > 0 && (
-                React.createElement('rect', { x: x1 - 3, y: a + h / 2 - was / 2, width: 14, height: was, rx: 5, fill: "none", stroke: "var(--ink)", strokeWidth: 1.7, strokeDasharray: "3 3" ,} )
-              )
-              , React.createElement('rect', { x: x1, y: a + h / 2 - 22, width: W - x1, height: 44, fill: "transparent",} )
-              , React.createElement('text', { x: x1 + 22, y: a + h / 2 - 3,}
-                , partName(p).length > fit ? partName(p).slice(0, fit - 1) + "…" : partName(p)
-              )
-              , React.createElement('text', { className: "a", x: x1 + 22, y: a + h / 2 + 16,}
-                , whole(p.cents) + (was > 0 ? " / " + fmt0(p.usual) : "")
-              )
-            )
-          );
-        })
       )
     )
   );
@@ -14622,9 +14899,9 @@ function MoneyMap(p) {
       )
       , m.total > 0 ? (
         React.createElement('div', null
-          , style === "flow" ? React.createElement(Flow, { ...{ m, usual, pick, setPick },} ) : React.createElement(Blocks, { ...{ m, usual, pick, setPick },} )
+          , style === "flow" ? React.createElement(Flow, { ...{ src, n, m, usual, pick, setPick },} ) : React.createElement(Blocks, { ...{ m, usual, pick, setPick },} )
           , usual && canCompare && (
-            React.createElement('p', { className: "hint",}, style === "flow" ? "The dashed outline is your usual." : "Plus means above your usual and minus means below.")
+            React.createElement('p', { className: "hint",}, style === "flow" ? "The dashed ring is your usual." : "Plus means above your usual and minus means below.")
           )
           , part && React.createElement(PartDetail, { key: part.key, ...{ part, m, n, openAsk, find, setTab, month }, panel: over, close: () => setPick(null),} )
         )
