@@ -228,6 +228,14 @@
     eq("a short bank shows only money that exists", [m2.total, m2.short], [C.c(240), C.c(25)]);
     var m3 = I.map(p1, I.now(p1), "2026-10");
     eq("a past month stands alone", [m3.past, m3.total], [true, 0]);
+    /* what is inside each part */
+    var inside = function (p, m, max) { var n = I.now(p); return m.parts.map(function (x) { return [x.key, x.cents, I.leaves(p, n, m, x, max || 5)]; }).filter(function (x) { return x[2].length; }); };
+    var adds = function (list) { return list.filter(function (x) { return x[2].reduce(function (s, r) { return s + r.cents; }, 0) !== x[1]; }).map(function (x) { return x[0]; }); };
+    eq("stores, bills and basics add up to their part", [adds(inside(p1, m1)), adds(inside(p1, m1, 2)), adds(inside(p1, m3))], [[], [], []]);
+    eq("every spending part has something inside", m1.parts.filter(function (x) { return !/^(free|floor|basics)$/.test(x.key); }).map(function (x) { return I.leaves(p1, I.now(p1), m1, x, 5).length > 0; }).indexOf(false), -1);
+    eq("bills the bank can't cover still add up", adds(inside(base({ availableNow: C.c(240) }), m2)), []);
+    var lp = base({ txns: [tx("2026-11-10", 5, "dine", "SQ *Blue Door"), tx("2026-11-11", 9, "dine", "Blue Door"), tx("2026-11-11", 4, "dine", "Deli"), tx("2026-11-12", 3, "dine", "Pho"), tx("2026-11-12", 2, "dine", "Taco")] }), lm = I.map(lp, I.now(lp));
+    eq("one store is one row and small ones are joined", I.leaves(lp, I.now(lp), lm, lm.parts.filter(function (x) { return x.key === "dine"; })[0], 3).map(function (r) { return [r.name, r.cents / 100, r.list.length]; }), [["Blue Door", 14, 2], ["Deli", 4, 1], ["2 more", 5, 2]]);
     var r = I.blocks(m1.parts, 300, 400);
     eq("every part gets a block", r.length, m1.parts.length);
     ok("blocks fill the box", Math.abs(r.reduce(function (s, b) { return s + b.w * b.h; }, 0) - 120000) < 1);

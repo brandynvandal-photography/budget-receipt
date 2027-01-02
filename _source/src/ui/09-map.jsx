@@ -1,5 +1,5 @@
 /* ---- Map: where the money went, as parts that add up. Blocks (a treemap) or
-   Flow (one stream per part) for the current pay cycle or any past month, then
+   Flow (a neuron, in 09-flow.jsx) for the current pay cycle or any past month, then
    the same period day by day, then month against month. The numbers come from
    BudgetInsights.map / days, so they match Home. ---- */
 function useWidth(start) {
@@ -81,83 +81,6 @@ function Blocks({ m, usual, pick, setPick }) {
           ))}
         </div>
       )}
-    </div>
-  );
-}
-function Flow({ m, usual, pick, setPick }) {
-  const [box, W] = useWidth(350);
-  const k = 230 / Math.max(1, m.total),
-    x0 = 26,
-    x1 = Math.round(W * 0.5),
-    fit = Math.floor((W - x1 - 24) / 7.8);
-  const calm = prefersReduced();
-  let y = 6;
-  const rows = m.parts.map((p) => {
-    const h = Math.max(3, p.cents * k),
-      slot = Math.max(46, h + 8),
-      top = y + (slot - h) / 2;
-    y += slot;
-    return { p, h, top };
-  });
-  const H = y + 6,
-    sum = rows.reduce((s, r) => s + r.h, 0);
-  let c = (H - sum) / 2;
-  const mx = (x0 + x1) / 2;
-  return (
-    <div ref={box}>
-      <svg className="flow swap" viewBox={"0 0 " + W + " " + H} width={W} height={H} role="group" aria-label="Money flowing to each part">
-        <rect x={4} y={c} width={22} height={sum} rx={11} fill="var(--accent)" fillOpacity={0.85} />
-        {rows.map(({ p, h, top: a }, i) => {
-          const at = c;
-          c += h;
-          const mid = "M" + x0 + " " + (at + h / 2) + "C" + mx + " " + (at + h / 2) + " " + mx + " " + (a + h / 2) + " " + x1 + " " + (a + h / 2);
-          const was = usual && p.usual > 0 ? Math.max(4, p.usual * k) : 0;
-          const toggle = () => setPick(pick === p.key ? null : p.key);
-          return (
-            <g
-              key={p.key}
-              className={"k-" + partKind(p) + (pick && pick !== p.key ? " off" : "")}
-              role="button"
-              tabIndex={0}
-              aria-pressed={pick === p.key}
-              aria-label={partName(p) + " " + whole(p.cents)}
-              data-part={p.key}
-              onClick={toggle}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter" && e.key !== " ") return;
-                e.preventDefault();
-                toggle();
-              }}
-            >
-              <path
-                d={
-                  "M" + x0 + " " + at + "C" + mx + " " + at + " " + mx + " " + a + " " + x1 + " " + a + "V" + (a + h) +
-                  "C" + mx + " " + (a + h) + " " + mx + " " + (at + h) + " " + x0 + " " + (at + h) + "Z"
-                }
-                fill="rgb(var(--c))"
-                fillOpacity={0.5}
-              />
-              {!calm &&
-                [0, 1].map((z) => (
-                  <circle key={z} r={Math.min(5, Math.max(2, h * 0.16))} fill="#fff" fillOpacity={0.9}>
-                    <animateMotion dur={3.2 + i * 0.25 + "s"} begin={"-" + (z * 1.7 + i * 0.4) + "s"} repeatCount="indefinite" path={mid} />
-                  </circle>
-                ))}
-              <rect x={x1} y={a} width={8} height={h} rx={Math.min(4, h / 2)} fill="rgb(var(--c))" />
-              {was > 0 && (
-                <rect x={x1 - 3} y={a + h / 2 - was / 2} width={14} height={was} rx={5} fill="none" stroke="var(--ink)" strokeWidth={1.7} strokeDasharray="3 3" />
-              )}
-              <rect x={x1} y={a + h / 2 - 22} width={W - x1} height={44} fill="transparent" />
-              <text x={x1 + 22} y={a + h / 2 - 3}>
-                {partName(p).length > fit ? partName(p).slice(0, fit - 1) + "…" : partName(p)}
-              </text>
-              <text className="a" x={x1 + 22} y={a + h / 2 + 16}>
-                {whole(p.cents) + (was > 0 ? " / " + fmt0(p.usual) : "")}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
     </div>
   );
 }
@@ -430,9 +353,9 @@ function MoneyMap(p) {
       </div>
       {m.total > 0 ? (
         <div>
-          {style === "flow" ? <Flow {...{ m, usual, pick, setPick }} /> : <Blocks {...{ m, usual, pick, setPick }} />}
+          {style === "flow" ? <Flow {...{ src, n, m, usual, pick, setPick }} /> : <Blocks {...{ m, usual, pick, setPick }} />}
           {usual && canCompare && (
-            <p className="hint">{style === "flow" ? "The dashed outline is your usual." : "Plus means above your usual and minus means below."}</p>
+            <p className="hint">{style === "flow" ? "The dashed ring is your usual." : "Plus means above your usual and minus means below."}</p>
           )}
           {part && <PartDetail key={part.key} {...{ part, m, n, openAsk, find, setTab, month }} panel={over} close={() => setPick(null)} />}
         </div>

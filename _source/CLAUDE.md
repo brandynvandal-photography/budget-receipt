@@ -60,7 +60,8 @@ Node 18+.
                                 04-lock 05-banks 06-onboarding (+ CommitmentsSetup)
                                 07-main       Main: derived money state, mutations, tab routing, toasts
                                 08-home       SimpleHome, AskSheet (the "Stash or spend?" answer), Kpi
-                                09-map        MapTab, MoneyMap: Blocks, Flow, DayGrid, NetChart
+                                09-flow       Flow: the money map as a neuron (data from BudgetInsights.leaves)
+                                09-map        MapTab, MoneyMap: Blocks, DayGrid, NetChart
                                 09-repeats    Repeats screen, TipCard, what the person chose about them
                                 10-activity   Activity      11-add-sheet  AddSheet (+ OCR)
                                 12-settings   the Stash tab: stash front page + Settings pages

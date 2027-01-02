@@ -663,6 +663,37 @@
       total: parts.reduce(function (s, c) { return s + c.cents; }, 0),
     };
   }
+  // What is inside one part: its stores, bills or basics, biggest first, with
+  // every purchase in `list`. The rows add up to the part. Rows past `max` are
+  // joined into one. A part that is a single amount (free, floor) has none.
+  function leaves(p, n, m, part, max) {
+    var rows = [], key = part.key, by = {};
+    if (key === "held") {
+      rows = n.due.map(function (d) { return { name: d.name, cents: d.cents, list: [{ cents: d.cents, date: d.date }] }; });
+      // bills the bank cannot cover yet
+      if (n.held > part.cents) rows.push({ name: "Still short", cents: part.cents - n.held, list: [], gap: true });
+    } else if (key === "basics") {
+      if (!n.basicsShort) rows = n.basicsParts.map(function (c) { return { name: c.name, cents: c.cents, list: [{ cents: c.cents }] }; });
+    } else if (key !== "free" && key !== "floor") {
+      var byId = indexCats(p.categories), stop = m.past ? m.period.end : addDays(n.today, 1);
+      if (stop > m.period.end) stop = m.period.end;
+      (p.txns || []).forEach(function (t) {
+        if (!counts(t) || t.date < m.period.start || t.date >= stop) return;
+        var k = kindOf(byId[t.categoryId]) === "stash" ? "_stash" : t.categoryId && byId[t.categoryId] ? t.categoryId : "_un";
+        if (k !== key) return;
+        var name = cleanName(t.merchant) || part.name, id = name.toLowerCase();
+        if (!by[id]) rows.push(by[id] = { name: name, cents: 0, list: [] });
+        by[id].cents += t.amount;
+        by[id].list.push({ cents: t.amount, date: t.date });
+      });
+    }
+    rows.sort(function (a, b) { return b.cents - a.cents; });
+    if (rows.length > max) {
+      var rest = rows.splice(max - 1);
+      rows.push({ name: rest.length + " more", more: true, cents: rest.reduce(function (s, r) { return s + r.cents; }, 0), list: [].concat.apply([], rest.map(function (r) { return r.list; })) });
+    }
+    return rows;
+  }
   // What a month kept: everything that came in and was not spent. Stashed money
   // counts as kept. stashed is the part of it that was put away.
   function kept(p, month) {
@@ -1035,7 +1066,7 @@
   root.BudgetInsights = {
     upcoming: upcoming, landing: landing, isEveryday: isEveryday, counts: counts, placeKey: placeKey,
     addDays: addDays, dayDiff: dayDiff, addMonths: addMonths, kindOf: kindOf, lastPayday: lastPayday,
-    periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, plan: plan, planDue: planDue, reach: reach, byCategory: byCategory, map: map, kept: kept,
+    periodAt: periodAt, earlier: earlier, dues: dues, now: now, decide: decide, mostYes: mostYes, plan: plan, planDue: planDue, reach: reach, byCategory: byCategory, map: map, leaves: leaves, kept: kept,
     blocks: blocks, days: days, above: above, series: series, repeating: repeating, habits: habits, repeats: repeats, goalNow: goalNow, tips: tips, canTrim: canTrim, cleanName: cleanName,
     covers: covers, stashLine: stashLine, cap: cap, spentToday: spentToday,
   };

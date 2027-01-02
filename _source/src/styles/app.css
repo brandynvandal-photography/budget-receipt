@@ -17,7 +17,7 @@
   --rim:rgb(255 255 255/.95); --line:rgb(58 44 32/.10); --edge:rgb(58 44 32/.16); --veil:rgb(247 240 228/.55);
   --shade:rgb(110 80 45/.11); --shade2:rgb(110 80 45/.22);
   --good-text:#4a6529; --warn:#76540c; --crit:#a43f22;
-  --sky-a:.42; --water:.5;
+  --sky-a:.42; --water:.5; --nv-spark:#fffdf9;
   --display:"Funnel Display","Avenir Next",system-ui,sans-serif;
   --body:Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;
   --spring:cubic-bezier(.2,1.5,.4,1); --ease:cubic-bezier(.2,.8,.2,1);
@@ -232,7 +232,26 @@ button.hero:active{transform:scale(.98)}
 .flow text{fill:var(--ink);font:500 14.5px var(--body)}
 .flow .a{font:500 16.5px var(--display);font-variant-numeric:tabular-nums}
 .flow g[role=button]{cursor:pointer;transition:opacity .4s;outline-offset:2px}
-.flow .off{opacity:.25}
+.flow .off{opacity:.2}
+.flow g[role=button]:focus{outline:none}
+.flow g[role=button]:focus-visible .nv-halo{stroke:var(--ink);stroke-width:2}
+.flow .s{font:500 12.5px var(--body);fill:var(--ink2)}
+.flow .n{font-variant-numeric:tabular-nums}
+.flow path{fill:none;stroke-linecap:round}
+.flow .nv-cell{fill:url(#nv-cell);stroke:rgb(var(--stash));stroke-width:1.2}
+.flow .nv-back{fill:var(--bg)}
+.flow .nv-arms{stroke:rgb(var(--stash)/.6);stroke-width:1.1}
+.flow .nv-hair{stroke:rgb(var(--c)/.5);stroke-width:.7}
+.flow .nv-strand{stroke:rgb(var(--c)/.45);stroke-width:.7}
+.flow .nv-sheath{stroke:rgb(var(--c)/.55);stroke-linecap:butt}
+.flow .nv-core{stroke:rgb(var(--c))}
+.flow .nv-twig{stroke:rgb(var(--c)/.85)}
+.flow .nv-stalk{stroke:rgb(var(--c)/.7);stroke-width:.8}
+.flow .nv-dot{fill:rgb(var(--c));stroke:var(--bg);stroke-width:.8}
+.flow .nv-usual{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-dasharray:3 3}
+.flow .nv-total{font:600 14px var(--display);font-variant-numeric:tabular-nums}
+.flow .nv-signal{stroke:var(--nv-spark);stroke-dasharray:5 95;stroke-dashoffset:5;animation:nv-signal 4s linear infinite}
+@keyframes nv-signal{0%{stroke-dashoffset:5;opacity:0}8%,88%{opacity:1}100%{stroke-dashoffset:-96;opacity:0}}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:14px}
 .cal .dow{text-align:center;font-size:12.5px;color:var(--ink2)}
 .cal button{display:grid;grid-template-rows:auto 1fr;justify-items:center;padding:6px 0 7px;border:0;border-radius:18px;background:none;font-size:13px;color:var(--ink2);height:62px;transition:background .3s}
